@@ -1,30 +1,32 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
+  variable: "--font-jakarta",
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-mono",
 });
 
 export const metadata: Metadata = {
   title: "Parallax · Solana Copy-Trade Reality Checker",
   description:
-    "Audit Solana top traders, detect bot and insider patterns, and simulate real copy-trade PnL under execution delay using CoinGecko onchain data.",
+    "Strip bots, routers, and transfer dumpers from Solana top-trader leaderboards and simulate real copy-trade PnL under execution latency. Data by CoinGecko API.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}
+      className={`${jakarta.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#090b0f] text-zinc-100">
+      <body className="min-h-full flex flex-col bg-[#F4F5F9] text-[#181C2E]">
         {children}
       </body>
     </html>

@@ -289,3 +289,44 @@ export interface WalletBalancesResponse {
     };
   };
 }
+
+export interface TokenOverviewResponse {
+  data: {
+    id: string;
+    type: string;
+    attributes: {
+      address: string;
+      name: string;
+      symbol: string;
+      decimals: number;
+      image_url: string | null;
+      coingecko_coin_id: string | null;
+      total_supply?: string | null;
+      normalized_total_supply?: string | null;
+      price_usd: string | null;
+      fdv_usd: string | null;
+      total_reserve_in_usd: string | null;
+      volume_usd?: {
+        h24?: string | null;
+      };
+      market_cap_usd: string | null;
+    };
+    relationships?: {
+      top_pools?: {
+        data?: Array<{ id: string; type: string }>;
+      };
+    };
+  };
+  included?: MegafilterPoolItem[];
+}
+
+export interface ApiXrayTrace {
+  label: string;
+  endpoint: string;
+  latencyMs: number;
+  fetchedAt: string;
+  docsUrl: string;
+  ok: boolean;
+  note?: string;
+}
+

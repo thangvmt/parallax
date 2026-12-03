@@ -1,9 +1,11 @@
 import "server-only";
 import type {
+  ApiXrayTrace,
   MegafilterResponse,
   PoolOhlcvResponse,
   SolanaTokenPriceResponse,
   TokenInfoResponse,
+  TokenOverviewResponse,
   TopHoldersResponse,
   TopTradersResponse,
   WalletBalancesResponse,
@@ -11,6 +13,8 @@ import type {
   WalletTradesResponse,
   WalletTransfersResponse,
 } from "./coingecko-types";
+
+export type { ApiXrayTrace };
 
 export const COINGECKO_PLACEHOLDER_KEY = "your_coingecko_pro_api_key_here";
 const DEFAULT_BASE_URL = "https://pro-api.coingecko.com/api/v3";
@@ -247,6 +251,14 @@ export async function getSolanaWalletBalances(walletAddress: string) {
   );
 }
 
+export async function getSolanaTokenOverview(tokenAddress: string) {
+  return cgFetch<TokenOverviewResponse>(
+    `/onchain/networks/${SOLANA_NETWORK}/tokens/${encodeURIComponent(tokenAddress)}`,
+    { include: "top_pools" },
+    { revalidateSeconds: 60 }
+  );
+}
+
 export async function getSolanaPoolOhlcv(
   poolAddress: string,
   timeframe: "minute" | "hour" | "day" = "minute",
@@ -258,4 +270,21 @@ export async function getSolanaPoolOhlcv(
     { aggregate, limit },
     { revalidateSeconds: 60 }
   );
+}
+
+export function toXrayTrace(
+  label: string,
+  docsUrl: string,
+  response: Pick<CoinGeckoResponse<unknown>, "endpoint" | "latencyMs" | "fetchedAt">,
+  note?: string
+): ApiXrayTrace {
+  return {
+    label,
+    endpoint: response.endpoint,
+    latencyMs: response.latencyMs,
+    fetchedAt: response.fetchedAt,
+    docsUrl,
+    ok: true,
+    ...(note ? { note } : {}),
+  };
 }

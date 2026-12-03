@@ -1,0 +1,393 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Flame, Loader2, Radar, Search, Wallet } from "lucide-react";
+import type { ApiXrayTrace } from "@/lib/coingecko-types";
+import {
+  type TokenAuditResult,
+  type WalletAuditResult,
+  formatCompactUsd,
+} from "@/lib/forensics";
+import type { TrendingPoolToken } from "@/app/api/trending/route";
+import { ApiXrayDrawer } from "./ApiXrayDrawer";
+import { TokenAuditView } from "./TokenAuditView";
+import { WalletAuditView } from "./WalletAuditView";
+
+const DEFAULT_TOKEN_ADDRESS = "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx"; // STONK
+const FEATURED_HUMAN_WALLET = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq"; // STONK #6
+
+export function ParallaxApp() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  const initialWallet = searchParams.get("wallet")?.trim() || "";
+  const initialToken = searchParams.get("token")?.trim() || "";
+  const initialTarget = initialWallet || initialToken || DEFAULT_TOKEN_ADDRESS;
+  const initialMode: "token" | "wallet" = initialWallet ? "wallet" : "token";
+
+  const [mode, setMode] = useState<"token" | "wallet">(initialMode);
+  const [inputAddress, setInputAddress] = useState<string>(initialTarget);
+  const [trending, setTrending] = useState<TrendingPoolToken[]>([]);
+  const [tokenAudit, setTokenAudit] = useState<TokenAuditResult | null>(null);
+  const [walletAudit, setWalletAudit] = useState<WalletAuditResult | null>(null);
+  const [xrayTraces, setXrayTraces] = useState<ApiXrayTrace[]>([]);
+  const [xrayOpen, setXrayOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const runTokenAudit = useCallback(
+    async (address: string, pushUrl = true) => {
+      setLoading(true);
+      setError(null);
+      setMode("token");
+      setInputAddress(address);
+      if (pushUrl) {
+        router.replace(`/?token=${encodeURIComponent(address)}`, {
+          scroll: false,
+        });
+      }
+      try {
+        const res = await fetch(
+          `/api/audit/token?address=${encodeURIComponent(address)}`
+        );
+        const json = (await res.json()) as {
+          audit?: TokenAuditResult;
+          xray?: ApiXrayTrace[];
+          error?: string;
+        };
+        if (!res.ok || !json.audit) {
+          throw new Error(json.error || "Failed to audit Solana token.");
+        }
+        setTokenAudit(json.audit);
+        setWalletAudit(null);
+        setXrayTraces(json.xray ?? []);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to run audit.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [router]
+  );
+
+  const runWalletAudit = useCallback(
+    async (address: string, pushUrl = true) => {
+      setLoading(true);
+      setError(null);
+      setMode("wallet");
+      setInputAddress(address);
+      if (pushUrl) {
+        router.replace(`/?wallet=${encodeURIComponent(address)}`, {
+          scroll: false,
+        });
+      }
+      try {
+        const res = await fetch(
+          `/api/audit/wallet?address=${encodeURIComponent(address)}`
+        );
+        const json = (await res.json()) as {
+          audit?: WalletAuditResult;
+          xray?: ApiXrayTrace[];
+          error?: string;
+        };
+        if (!res.ok || !json.audit) {
+          throw new Error(json.error || "Failed to audit Solana wallet.");
+        }
+        setWalletAudit(json.audit);
+        setTokenAudit(null);
+        setXrayTraces(json.xray ?? []);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to run audit.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [router]
+  );
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/trending");
+        if (!res.ok) return;
+        const json = (await res.json()) as { items?: TrendingPoolToken[] };
+        if (active && Array.isArray(json.items)) {
+          setTrending(json.items);
+        }
+      } catch {
+        // Trending bar is progressive enhancement
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const endpoint =
+          initialMode === "wallet"
+            ? `/api/audit/wallet?address=${encodeURIComponent(initialTarget)}`
+            : `/api/audit/token?address=${encodeURIComponent(initialTarget)}`;
+        const res = await fetch(endpoint);
+        const json = (await res.json()) as {
+          audit?: TokenAuditResult | WalletAuditResult;
+          xray?: ApiXrayTrace[];
+          error?: string;
+        };
+        if (!active) return;
+        if (!res.ok || !json.audit) {
+          throw new Error(json.error || "Failed to load initial Solana audit.");
+        }
+        if (initialMode === "wallet") {
+          setWalletAudit(json.audit as WalletAuditResult);
+          setTokenAudit(null);
+        } else {
+          setTokenAudit(json.audit as TokenAuditResult);
+          setWalletAudit(null);
+        }
+        setXrayTraces(json.xray ?? []);
+      } catch (err) {
+        if (active) {
+          setError(err instanceof Error ? err.message : "Failed to run audit.");
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [initialMode, initialTarget]);
+
+  async function handleSearchSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = inputAddress.trim();
+    if (!trimmed) {
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/resolve?address=${encodeURIComponent(trimmed)}`
+      );
+      const json = (await res.json()) as {
+        kind?: "token" | "wallet";
+        error?: string;
+      };
+      if (!res.ok || !json.kind) {
+        throw new Error(json.error || "Invalid Solana address.");
+      }
+      if (json.kind === "token") {
+        await runTokenAudit(trimmed);
+      } else {
+        await runWalletAudit(trimmed);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to resolve address.");
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col justify-between">
+      <div>
+        {/* Top Bar */}
+        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-[#F4F5F9]/85 backdrop-blur-md">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-3.5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#181C2E] font-mono text-sm font-bold text-white shadow-xs">
+                P/
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-base font-extrabold tracking-tight text-[#181C2E]">
+                    Parallax
+                  </span>
+                  <span className="hidden sm:inline-block rounded-full bg-[#EEF0FF] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#4F5BFF]">
+                    Solana Analytics
+                  </span>
+                </div>
+                <p className="text-[11px] font-medium text-slate-500">
+                  Copy-Trade Reality Checker
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => void runWalletAudit(FEATURED_HUMAN_WALLET)}
+                className="hidden md:inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+              >
+                <Wallet className="h-3.5 w-3.5" />
+                Sample Whale
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setXrayOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#181C2E] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#252B46] transition"
+              >
+                <Radar className="h-3.5 w-3.5 text-[#818CF8]" />
+                API X-Ray ({xrayTraces.length})
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="mx-auto max-w-6xl px-5 py-8 space-y-6">
+          {/* Headline + Search */}
+          <section className="space-y-4">
+            <div className="max-w-3xl">
+              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-[-0.035em] leading-[1.08]">
+                <span className="text-[#181C2E] block">
+                  Leaderboard PnL is not the trade you get.
+                </span>
+                <span className="text-[#4F5BFF] block">
+                  Check who’s real before you copy.
+                </span>
+              </h1>
+            </div>
+
+            <form
+              onSubmit={handleSearchSubmit}
+              className="ceramic-card rounded-2xl p-2 flex flex-col sm:flex-row gap-2"
+            >
+              <div className="relative flex-1 flex items-center">
+                <Search className="h-4 w-4 text-slate-400 ml-3 shrink-0" />
+                <input
+                  type="text"
+                  value={inputAddress}
+                  onChange={(e) => setInputAddress(e.target.value)}
+                  placeholder="Paste any Solana token mint or wallet address..."
+                  className="w-full bg-transparent px-3 py-2.5 font-mono text-xs sm:text-sm text-[#181C2E] placeholder:text-slate-400 focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => void runTokenAudit(inputAddress.trim())}
+                    className={`rounded-lg px-3 py-1.5 transition ${
+                      mode === "token"
+                        ? "bg-white text-[#181C2E] shadow-xs"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    Token Audit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void runWalletAudit(inputAddress.trim())}
+                    className={`rounded-lg px-3 py-1.5 transition ${
+                      mode === "wallet"
+                        ? "bg-white text-[#181C2E] shadow-xs"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    Wallet Replay
+                  </button>
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#4F5BFF] px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#3E4AE8] disabled:opacity-60 transition"
+                >
+                  {loading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    "Audit"
+                  )}
+                </button>
+              </div>
+            </form>
+
+            {/* Trending Quick-Pick Strip */}
+            {trending.length > 0 ? (
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                <span className="inline-flex items-center gap-1 shrink-0 text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">
+                  <Flame className="h-3.5 w-3.5 text-orange-500" /> Trending
+                  Solana:
+                </span>
+                {trending.map((item) => {
+                  const active =
+                    mode === "token" &&
+                    tokenAudit?.tokenAddress === item.tokenAddress;
+                  return (
+                    <button
+                      key={item.tokenAddress}
+                      type="button"
+                      onClick={() => void runTokenAudit(item.tokenAddress)}
+                      className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition tabular-nums ${
+                        active
+                          ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
+                          : "border-slate-200 bg-white text-[#181C2E] hover:border-slate-300"
+                      }`}
+                    >
+                      <span>${item.symbol}</span>
+                      <span className="text-[11px] font-medium text-slate-400">
+                        {formatCompactUsd(item.h24VolumeUsd)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </section>
+
+          {/* Error Banner */}
+          {error ? (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm font-medium text-rose-800">
+              {error}
+            </div>
+          ) : null}
+
+          {/* Loading Skeleton */}
+          {loading ? (
+            <div className="ceramic-card rounded-[22px] p-12 flex flex-col items-center justify-center gap-3 text-slate-500">
+              <Loader2 className="h-7 w-7 animate-spin text-[#4F5BFF]" />
+              <p className="text-sm font-semibold">
+                Querying live CoinGecko Analyst onchain endpoints...
+              </p>
+            </div>
+          ) : mode === "token" && tokenAudit ? (
+            <TokenAuditView
+              audit={tokenAudit}
+              onSelectWallet={(addr) => void runWalletAudit(addr)}
+            />
+          ) : mode === "wallet" && walletAudit ? (
+            <WalletAuditView audit={walletAudit} />
+          ) : null}
+        </main>
+      </div>
+
+      {/* Attribution Footer */}
+      <footer className="border-t border-slate-200/80 bg-white/70">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4 text-xs text-slate-500">
+          <span>
+            <strong className="text-slate-700">Data by CoinGecko API</strong> ·
+            Built for Long Tail Hackathon on Solana
+          </span>
+          <span>
+            Scores &amp; delay simulations are Parallax heuristics ·
+            Informational only, not financial advice.
+          </span>
+        </div>
+      </footer>
+
+      <ApiXrayDrawer
+        open={xrayOpen}
+        onClose={() => setXrayOpen(false)}
+        traces={xrayTraces}
+      />
+    </div>
+  );
+}
