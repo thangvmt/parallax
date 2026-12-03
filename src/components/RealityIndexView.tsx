@@ -124,7 +124,7 @@ export function RealityIndexView({
   const threeGroups = [
     {
       name: "Bots & App Relayers",
-      sub: ">=1,000 swaps on one token",
+      sub: ">=1,000 swaps or >=350 buys on one token, or known relayer/bot",
       slots: tier.botsAndAppsSlots,
       slotPct: tier.botsAndAppsSlotPct,
       pnl: tier.botsAndAppsPnlUsd,
@@ -207,7 +207,9 @@ export function RealityIndexView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF0FF] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#4F5BFF]">
                 <Layers className="h-3 w-3" />
-                {activeCohort.tokenCount}-Pool View · 30-Pool Snapshot
+                {cohortId === "all_30"
+                  ? "All 30 Pools · Snapshot"
+                  : `${activeCohort.tokenCount}-Pool View · 30-Pool Snapshot`}
               </span>
               <span className="font-mono text-[11px] text-slate-400">
                 Snapshot {summary.meta.snapshotAt.slice(0, 10)} · Heuristic filter log
@@ -379,6 +381,9 @@ export function RealityIndexView({
             <p className="text-xs text-slate-500">
               Measures Top-20 DEX leaderboard copyability (bots/arb vs human-paced buyers) — not a token scam score. Click any token to inspect.
             </p>
+            <p className="mt-1 text-[11px] font-semibold text-[#4F5BFF] sm:hidden">
+              Swipe horizontally to view Human / 20, Non-Human Top 20 &amp; Check &rarr;
+            </p>
           </div>
           <span className="text-[11px] font-semibold text-slate-400">
             Heuristic copyability filter · Informational only
@@ -463,7 +468,7 @@ export function RealityIndexView({
                   <td className="py-3 px-3 text-right">
                     {row.cohort !== "memecoin" ? (
                       <span className="inline-flex rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-bold text-slate-600">
-                        {row.uncopyablePct}% · Arb/MM
+                        {row.uncopyablePct}% · Non-Human
                       </span>
                     ) : (
                       <span

@@ -25,6 +25,7 @@ import {
   analyzePoolTradesForMakerBot,
   classifyTokenAssetProfile,
   finalizeTokenPreBuyChecks,
+  getVerifiedAssetLabel,
 } from "./forensics";
 
 export type { TokenCohortTag };
@@ -312,10 +313,7 @@ export function classifyTokenCohort(
   tokenAddress?: string
 ): TokenCohortTag {
   if (tokenAddress) {
-    const profile = classifyTokenAssetProfile(tokenAddress);
-    if (profile.cohortTag !== "memecoin") {
-      return profile.cohortTag;
-    }
+    return classifyTokenAssetProfile(tokenAddress).cohortTag;
   }
   if (STABLE_OR_MAJOR_SYMBOLS.has(symbol)) {
     return "major_stable";
@@ -535,7 +533,7 @@ export function getRealityIndexSummary(): RealityIndexSummary {
     majors_equities_8: buildCohortSummary(
       "majors_equities_8",
       "8 Bridged Majors, Stables & Equities",
-      "Control group: bridged majors ($HYPE, $cbBTC), stables ($PYUSD, $USD1, $CASH) & tokenized equities ($SPCXx, $CRCLx, $ANT) — 100% arb/MM pools",
+      "Control group: bridged majors ($HYPE, $cbBTC), stables ($PYUSD, $USD1, $CASH) & tokenized equities ($SPCXx, $CRCLx, $ANT) — 0/20 human-paced DEX slots",
       majorsEquities8
     ),
     all_30: buildCohortSummary(
@@ -748,6 +746,9 @@ export function getDemoTokenAudit(
     symbol: match.symbol,
     poolReserveUsd: match.reserveUsd,
     totalLiquidityUsd: totalLiqCandidate > 0 ? totalLiqCandidate : null,
+    volume24hUsd: match.h24VolumeUsd,
+    holderCount,
+    gtVerified,
     marketCapUsd,
     fdvUsd,
     gtScore,
@@ -755,6 +756,7 @@ export function getDemoTokenAudit(
     coingeckoCoinId: checkEntry?.tokenInfo?.data?.attributes?.coingecko_coin_id ?? null,
     mintAuthority,
     freezeAuthority,
+    referenceNowMs: Date.parse(demoTokenChecks.snapshotAt) || 1796299200000,
     assetProfile,
     searchPools: checkEntry?.searchPools ?? null,
   });
@@ -815,6 +817,10 @@ export function getDemoTokenAudit(
     makerBot,
     cloneAndLiquidity,
     hasRpcBalances: Boolean(rpcBals),
+    gtVerified,
+    effectiveLiquidityUsd: totalLiqCandidate > 0 ? totalLiqCandidate : match.reserveUsd,
+    mintAuthority,
+    freezeAuthority,
     degraded: !rpcBals,
   });
 
@@ -942,6 +948,31 @@ export function getDemoTrending(): {
   };
 }
 
+export function getSnapshotTokenSearchItem(
+  tokenAddress: string
+): SearchTokenItem | null {
+  const t = snapshot.tokens.find((tok) => tok.tokenAddress === tokenAddress);
+  if (!t) return null;
+  const skewedLiquidity =
+    t.reserveUsd >= 1_000_000 && t.h24VolumeUsd < t.reserveUsd * 0.01;
+  return {
+    tokenAddress: t.tokenAddress,
+    poolAddress: t.poolAddress,
+    symbol: t.symbol,
+    name: t.name,
+    dex: t.dex,
+    priceUsd: t.spotPriceUsd,
+    reserveUsd: t.reserveUsd,
+    h24VolumeUsd: t.h24VolumeUsd,
+    poolCreatedAt: null,
+    imageUrl: t.imageUrl,
+    cohortTag: classifyTokenCohort(t.symbol, t.tokenAddress),
+    verifiedAssetLabel: getVerifiedAssetLabel(t.tokenAddress),
+    skewedLiquidity,
+    matchingPoolCount: 1,
+  };
+}
+
 export function searchDemoSnapshotTokens(query: string): SearchTokenItem[] {
   const q = query.trim().replace(/^\$+/, "").toLowerCase();
   if (!q) {
@@ -955,13 +986,13 @@ export function searchDemoSnapshotTokens(query: string): SearchTokenItem[] {
       return sym.includes(q) || name.includes(q) || addr.startsWith(q);
     })
     .sort((a, b) => {
+      const aVerified = getVerifiedAssetLabel(a.tokenAddress) ? 1 : 0;
+      const bVerified = getVerifiedAssetLabel(b.tokenAddress) ? 1 : 0;
       const aExact = a.symbol.toLowerCase() === q ? 1 : 0;
       const bExact = b.symbol.toLowerCase() === q ? 1 : 0;
       if (aExact !== bExact) return bExact - aExact;
-      const aPrefix = a.symbol.toLowerCase().startsWith(q) ? 1 : 0;
-      const bPrefix = b.symbol.toLowerCase().startsWith(q) ? 1 : 0;
-      if (aPrefix !== bPrefix) return bPrefix - aPrefix;
-      return b.h24VolumeUsd + b.reserveUsd - (a.h24VolumeUsd + a.reserveUsd);
+      if (aVerified !== bVerified) return bVerified - aVerified;
+      return b.h24VolumeUsd - a.h24VolumeUsd;
     })
     .slice(0, 8);
 
@@ -977,6 +1008,9 @@ export function searchDemoSnapshotTokens(query: string): SearchTokenItem[] {
     poolCreatedAt: null,
     imageUrl: t.imageUrl,
     cohortTag: classifyTokenCohort(t.symbol, t.tokenAddress),
+    verifiedAssetLabel: getVerifiedAssetLabel(t.tokenAddress),
+    skewedLiquidity:
+      t.reserveUsd >= 1_000_000 && t.h24VolumeUsd < t.reserveUsd * 0.01,
     matchingPoolCount: 1,
   }));
 }

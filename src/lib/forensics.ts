@@ -75,7 +75,8 @@ export type TokenAssetClass =
   | "protocol_alt"
   | "bridged_major"
   | "stablecoin"
-  | "tokenized_equity";
+  | "tokenized_equity"
+  | "unclassified";
 
 export type TokenCohortTag =
   | "memecoin"
@@ -103,6 +104,8 @@ export interface SearchTokenItem {
   poolCreatedAt: string | null;
   imageUrl: string | null;
   cohortTag: TokenCohortTag;
+  verifiedAssetLabel?: string | null;
+  skewedLiquidity?: boolean;
   matchingPoolCount: number;
 }
 
@@ -269,6 +272,12 @@ export const KNOWN_MANAGED_SOLANA_MINTS: Record<
     expectedManagedAuthority: true,
     issuerNote: "Paxos USDG (issuer-managed mint/freeze)",
   },
+  JuprjznTrTSp2UFa3ZBUFgwdAmtZCq4MQCwysN55USD: {
+    assetClass: "stablecoin",
+    cohortTag: "major_stable",
+    expectedManagedAuthority: true,
+    issuerNote: "Jupiter USD ($JupUSD, issuer-managed mint/freeze)",
+  },
   // Tokenized Equities
   Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8: {
     assetClass: "tokenized_equity",
@@ -319,7 +328,82 @@ export const KNOWN_PROTOCOL_SOLANA_MINTS: Record<string, string> = {
     "Render protocol token (CEX & MM-traded)",
   hntyVP6YFm1Hg25TN9WGLqM12b8TQmcknKrdu1oxWux:
     "Helium protocol token (CEX & MM-traded)",
+  jupSoLaHXQiZZTSfEWMTRRgpnyFm8f6sZdosWBjx93v:
+    "Jupiter Staked SOL (LST & MM-traded)",
 };
+
+export interface CanonicalMintRef {
+  mint: string;
+  symbol: string;
+  name: string;
+  label: string;
+}
+
+const CANONICAL_EXACT_TICKER_MINTS: Record<string, CanonicalMintRef[]> = {
+  HYPE: [{ mint: "98sMhvDwXj1RQi5c5Mndm3vPe9cBqPrbLaufMXFNMh5g", symbol: "HYPE", name: "HYPE (Wormhole Bridged)", label: "Verified Major" }],
+  CBBTC: [{ mint: "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij", symbol: "cbBTC", name: "Coinbase Wrapped BTC", label: "Verified Major" }],
+  WETH: [{ mint: "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", symbol: "WETH", name: "Wrapped Ether (Wormhole)", label: "Verified Major" }],
+  WBTC: [{ mint: "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh", symbol: "WBTC", name: "Wrapped BTC (Portal)", label: "Verified Major" }],
+  WSOL: [{ mint: "So11111111111111111111111111111111111111112", symbol: "SOL", name: "Wrapped SOL", label: "Verified Major" }],
+  USDC: [{ mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", name: "USD Coin", label: "Verified Stable" }],
+  USDT: [{ mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", symbol: "USDT", name: "USDT", label: "Verified Stable" }],
+  PYUSD: [{ mint: "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo", symbol: "PYUSD", name: "PayPal USD", label: "Verified Stable" }],
+  USD1: [{ mint: "USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB", symbol: "USD1", name: "World Liberty Financial USD", label: "Verified Stable" }],
+  CASH: [{ mint: "CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH", symbol: "CASH", name: "CASH", label: "Verified Stable" }],
+  USDS: [{ mint: "USDSwr9ApdHk5bvJKMjzff41FfuX8bSxdKcR81vTwcA", symbol: "USDS", name: "USDS", label: "Verified Stable" }],
+  USDG: [{ mint: "2u1tszSeqZ3qBWF3uNGPFc8TzMk2tdiwknnRMWGWjGWH", symbol: "USDG", name: "Global Dollar", label: "Verified Stable" }],
+  JUPUSD: [{ mint: "JuprjznTrTSp2UFa3ZBUFgwdAmtZCq4MQCwysN55USD", symbol: "JupUSD", name: "Jupiter USD", label: "Verified Stable" }],
+  SPCXX: [{ mint: "Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8", symbol: "SPCXx", name: "SpaceX xStock", label: "Verified Equity" }],
+  CRCLX: [{ mint: "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1", symbol: "CRCLx", name: "Circle xStock", label: "Verified Equity" }],
+  ANT: [{ mint: "ANTBTZQ1EUuTxUs3tfeampxdqTWPHmwyJmcWj4xoAyNe", symbol: "ANT", name: "Anthropic - Backpack Securities", label: "Verified Equity" }],
+  MET: [{ mint: "METvsvVRapdj9cFLzq4Tr43xK4tAjQfwX76z3n6mWQL", symbol: "MET", name: "Meteora", label: "Verified Protocol" }],
+  CLOUD: [{ mint: "CLoUDKc4Ane7HeQcPpE3YHnznRxhMimJ4MyaUqyHFzAu", symbol: "CLOUD", name: "Cloud", label: "Verified Protocol" }],
+  BP: [{ mint: "BPxxfRCXkUVhig4HS1Lh7kZqV6SPJhzfEk4x6fVBjPCy", symbol: "BP", name: "Backpack", label: "Verified Protocol" }],
+  CARDS: [{ mint: "CARDSccUMFKoPRZxt5vt3ksUbxEFEcnZ3H2pd3dKxYjp", symbol: "CARDS", name: "Collector Crypt", label: "Verified Protocol" }],
+  BIRB: [{ mint: "G7vQWurMkMMm2dU3iZpXYFTHT9Biio4F4gZCrwFpKNwG", symbol: "BIRB", name: "Moonbirds", label: "Verified Protocol" }],
+  JUP: [{ mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", symbol: "JUP", name: "Jupiter", label: "Verified Protocol" }],
+  RAY: [{ mint: "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R", symbol: "RAY", name: "Raydium", label: "Verified Protocol" }],
+  ORCA: [{ mint: "orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE", symbol: "ORCA", name: "Orca", label: "Verified Protocol" }],
+  JTO: [{ mint: "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL", symbol: "JTO", name: "Jito", label: "Verified Protocol" }],
+  PYTH: [{ mint: "HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3", symbol: "PYTH", name: "Pyth Network", label: "Verified Protocol" }],
+  MSOL: [{ mint: "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So", symbol: "mSOL", name: "Marinade staked SOL", label: "Verified Protocol" }],
+  JITOSOL: [{ mint: "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn", symbol: "JitoSOL", name: "Jito Staked SOL", label: "Verified Protocol" }],
+  JUPSOL: [{ mint: "jupSoLaHXQiZZTSfEWMTRRgpnyFm8f6sZdosWBjx93v", symbol: "JupSOL", name: "Jupiter Staked SOL", label: "Verified Protocol" }],
+  RENDER: [{ mint: "rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof", symbol: "RENDER", name: "Render Token", label: "Verified Protocol" }],
+  HNT: [{ mint: "hntyVP6YFm1Hg25TN9WGLqM12b8TQmcknKrdu1oxWux", symbol: "HNT", name: "Helium", label: "Verified Protocol" }],
+};
+
+export const CANONICAL_VERIFIED_MINTS_BY_QUERY: Record<string, CanonicalMintRef[]> = {
+  ...CANONICAL_EXACT_TICKER_MINTS,
+  ETH: CANONICAL_EXACT_TICKER_MINTS.WETH,
+  BTC: [
+    ...CANONICAL_EXACT_TICKER_MINTS.CBBTC,
+    ...CANONICAL_EXACT_TICKER_MINTS.WBTC,
+  ],
+  SOL: CANONICAL_EXACT_TICKER_MINTS.WSOL,
+  HYPERLIQUID: CANONICAL_EXACT_TICKER_MINTS.HYPE,
+  JUPITER: [
+    ...CANONICAL_EXACT_TICKER_MINTS.JUP,
+    ...CANONICAL_EXACT_TICKER_MINTS.JUPUSD,
+    ...CANONICAL_EXACT_TICKER_MINTS.JUPSOL,
+  ],
+  METEORA: CANONICAL_EXACT_TICKER_MINTS.MET,
+  SANCTUM: CANONICAL_EXACT_TICKER_MINTS.CLOUD,
+  ANTHROPIC: CANONICAL_EXACT_TICKER_MINTS.ANT,
+};
+
+export function getVerifiedAssetLabel(tokenAddress: string): string | null {
+  const managed = KNOWN_MANAGED_SOLANA_MINTS[tokenAddress];
+  if (managed) {
+    if (managed.assetClass === "stablecoin") return "Verified Stable";
+    if (managed.assetClass === "tokenized_equity") return "Verified Equity";
+    return "Verified Major";
+  }
+  if (KNOWN_PROTOCOL_SOLANA_MINTS[tokenAddress]) {
+    return "Verified Protocol";
+  }
+  return null;
+}
 
 export function classifyTokenAssetProfile(
   tokenAddress: string
@@ -342,7 +426,7 @@ export function classifyTokenAssetProfile(
     };
   }
   return {
-    assetClass: "memecoin",
+    assetClass: "unclassified",
     cohortTag: "memecoin",
     expectedManagedAuthority: false,
     isArbDominatedPoolClass: false,
@@ -721,6 +805,10 @@ export function formatTokenPriceUsd(price: number | null): string {
   if (price >= 0.0001) {
     return `$${price.toFixed(5)}`;
   }
+  if (price >= 0.00000001) {
+    const fixed = price.toFixed(8).replace(/0+$/, "");
+    return `$${fixed}`;
+  }
   return `$${price.toExponential(2)}`;
 }
 
@@ -1070,7 +1158,9 @@ export function analyzePoolTradesForMakerBot(
     buyCount >= 10 &&
     ((microBuyPct >= 60 && buysPerWallet >= 2.5) ||
       (microBuyPct >= 80 && medianBuyUsd < 10) ||
-      (buyCount >= 25 && uniqueBuyerRatio <= 0.18))
+      (buyCount >= 25 &&
+        uniqueBuyerRatio <= 0.18 &&
+        (microBuyPct >= 30 || medianBuyUsd < 20)))
   ) {
     return {
       status: "fail",
@@ -1092,13 +1182,15 @@ export function analyzePoolTradesForMakerBot(
   if (
     microBuyPct >= 50 ||
     medianBuyUsd < 15 ||
-    (buyCount >= 20 && buysPerWallet >= 3.0)
+    (buyCount >= 20 && buysPerWallet >= 3.0) ||
+    (buyCount >= 25 && uniqueBuyerRatio <= 0.18)
   ) {
     return {
       status: "warn",
       headline:
-        buyCount >= 20 && buysPerWallet >= 3.0 && microBuyPct < 50
-          ? `Repeated buyer wallets: ${buyCount} buys / ${uniqueBuyers} wallets`
+        (buyCount >= 20 && buysPerWallet >= 3.0 && microBuyPct < 50) ||
+        (buyCount >= 25 && uniqueBuyerRatio <= 0.18 && microBuyPct < 30)
+          ? `Repeated buyer wallets: ${buyCount} buys / ${uniqueBuyers} wallets (median ${medianLabel})`
           : `Small buy sizes: ${microBuyPct.toFixed(0)}% under $15 (${uniqueBuyers} wallets)`,
       detail: `${microBuyPct.toFixed(0)}% of ${buyCount} recent buys are under $15 across ${uniqueBuyers} unique buyer wallets (median ${medianLabel}, ${buysPerWallet.toFixed(1)} buys/wallet).`,
       sampleTrades,
@@ -1130,6 +1222,9 @@ export function analyzeCopycatClones(params: {
   symbol: string;
   poolReserveUsd: number;
   totalLiquidityUsd?: number | null;
+  volume24hUsd?: number | null;
+  holderCount?: number | null;
+  gtVerified?: boolean;
   marketCapUsd?: number | null;
   fdvUsd: number | null;
   gtScore?: number | null;
@@ -1137,6 +1232,7 @@ export function analyzeCopycatClones(params: {
   coingeckoCoinId?: string | null;
   mintAuthority: string;
   freezeAuthority: string;
+  referenceNowMs?: number | null;
   assetProfile?: TokenAssetProfile;
   searchPools:
     | {
@@ -1214,13 +1310,43 @@ export function analyzeCopycatClones(params: {
     }
   }
 
+  const isZeroLiquidity = effectiveLiquidityUsd <= 0;
+  const isThinTurnoverSpoof =
+    effectiveLiquidityUsd >= 1_000_000 &&
+    typeof params.volume24hUsd === "number" &&
+    Number.isFinite(params.volume24hUsd) &&
+    params.volume24hUsd < effectiveLiquidityUsd * 0.01 &&
+    !assetProfile.expectedManagedAuthority &&
+    (!params.gtVerified || effectiveLiquidityUsd >= 25_000_000);
+  const isSparseHolderValuationSpoof =
+    !params.gtVerified &&
+    typeof params.holderCount === "number" &&
+    params.holderCount > 0 &&
+    params.holderCount < 100 &&
+    valuationUsd !== null &&
+    valuationUsd > 100_000_000;
+  const isSelfSpoofedLp = isThinTurnoverSpoof || isSparseHolderValuationSpoof;
+
+  const canonicalMintsForTicker = normSymbol
+    ? CANONICAL_EXACT_TICKER_MINTS[normSymbol]
+    : undefined;
+  const canonicalMismatchMint =
+    canonicalMintsForTicker &&
+    canonicalMintsForTicker.length > 0 &&
+    !canonicalMintsForTicker.some((c) => c.mint === params.tokenAddress)
+      ? canonicalMintsForTicker[0].mint
+      : null;
+
   const otherCloneMintsCount = cloneMints.size;
   const searchAvailable = Boolean(
     params.searchPools && Array.isArray(params.searchPools.data)
   );
   const isLargestLiquidityPool = searchAvailable
-    ? largestOtherReserveUsd === null ||
-      effectiveLiquidityUsd >= largestOtherReserveUsd
+    ? effectiveLiquidityUsd > 0 &&
+      !isSelfSpoofedLp &&
+      !canonicalMismatchMint &&
+      (largestOtherReserveUsd === null ||
+        effectiveLiquidityUsd >= largestOtherReserveUsd)
     : null;
 
   const hasMutableAuth =
@@ -1234,7 +1360,11 @@ export function analyzeCopycatClones(params: {
     params.mintAuthority.toLowerCase() === "unknown" ||
     params.freezeAuthority.toLowerCase() === "unknown";
 
-  const nowMs = Date.now();
+  const nowMs =
+    typeof params.referenceNowMs === "number" &&
+    Number.isFinite(params.referenceNowMs)
+      ? params.referenceNowMs
+      : Date.now();
   const currentCreatedMs = params.primaryPoolCreatedAt
     ? Date.parse(params.primaryPoolCreatedAt)
     : NaN;
@@ -1285,13 +1415,31 @@ export function analyzeCopycatClones(params: {
 
   if (
     hasUnexpectedMutableAuth ||
+    Boolean(canonicalMismatchMint) ||
+    isSelfSpoofedLp ||
     cloneFail ||
     isStretchedLiquidityFail ||
+    isZeroLiquidity ||
     isLowGtFail
   ) {
     const reasons: string[] = [];
     if (hasUnexpectedMutableAuth) {
       reasons.push("mint or freeze authority is still active");
+    }
+    if (canonicalMismatchMint) {
+      reasons.push(
+        `this mint is not the canonical verified ${ticker} Solana contract; compare against the verified mint`
+      );
+    }
+    if (isSelfSpoofedLp) {
+      reasons.push(
+        isThinTurnoverSpoof
+          ? `skewed/single-sided LP suspected (${formatCompactUsd(effectiveLiquidityUsd)} LP vs ${formatCompactUsd(params.volume24hUsd)} 24h vol)`
+          : `${params.holderCount} holders on ${formatCompactUsd(valuationUsd)} valuation without verification`
+      );
+    }
+    if (isZeroLiquidity) {
+      reasons.push("primary pool liquidity is $0; cannot verify market depth");
     }
     if (cloneFail && largestOtherReserveUsd !== null) {
       reasons.push(
@@ -1312,17 +1460,23 @@ export function analyzeCopycatClones(params: {
       status: "fail",
       headline: hasUnexpectedMutableAuth
         ? "Contract authority risk (mint/freeze active)"
-        : cloneFail
-          ? `Possible clone: larger ${ticker} pool exists`
-          : isLowGtFail
-            ? `Very low trust score (GT ${gtScore})`
-            : "Thin liquidity relative to valuation",
+        : canonicalMismatchMint
+          ? `Unverified ${ticker} clone (canonical mint differs)`
+          : isSelfSpoofedLp
+            ? `Spoofed / skewed LP detected (${formatCompactUsd(effectiveLiquidityUsd)} LP vs ${formatCompactUsd(params.volume24hUsd)} 24h vol)`
+            : cloneFail
+              ? `Possible clone: larger ${ticker} pool exists`
+              : isZeroLiquidity
+                ? "No verified pool liquidity ($0)"
+                : isLowGtFail
+                  ? `Very low trust score (GT ${gtScore})`
+                  : "Thin liquidity relative to valuation",
       detail: `${reasons.join("; ")}.`,
       matchingPoolsCount,
       otherCloneMintsCount,
       isLargestLiquidityPool,
       largestOtherReserveUsd,
-      largestOtherTokenAddress,
+      largestOtherTokenAddress: canonicalMismatchMint ?? largestOtherTokenAddress,
       fdvToLiquidityRatio,
     };
   }
@@ -1413,6 +1567,10 @@ export function finalizeTokenPreBuyChecks(params: {
   makerBot: TokenPreBuyChecks["makerBot"];
   cloneAndLiquidity: TokenPreBuyChecks["cloneAndLiquidity"];
   hasRpcBalances: boolean;
+  gtVerified?: boolean;
+  effectiveLiquidityUsd?: number;
+  mintAuthority?: string;
+  freezeAuthority?: string;
   topTradersUnavailableReason?: string | null;
   degraded?: boolean;
 }): {
@@ -1431,7 +1589,14 @@ export function finalizeTokenPreBuyChecks(params: {
   const traders = params.traders;
 
   let makerBot = params.makerBot;
-  if (
+  if (assetProfile.assetClass === "stablecoin" && makerBot.status === "fail") {
+    makerBot = {
+      ...makerBot,
+      status: "warn",
+      headline: `Routine stablecoin swap flow (${makerBot.buyCount} buys / ${makerBot.uniqueBuyers} wallets)`,
+      detail: `Small swaps (<$15) are normal on regulated stablecoin pools (${assetProfile.issuerNote ?? "stablecoin"}); not memecoin maker-bot spam.`,
+    };
+  } else if (
     assetProfile.isArbDominatedPoolClass &&
     makerBot.status === "fail" &&
     (makerBot.microBuyPct === null || makerBot.microBuyPct < 45)
@@ -1468,6 +1633,14 @@ export function finalizeTokenPreBuyChecks(params: {
     }
   }
 
+  const isCleanDeepVerifiedToken =
+    Boolean(params.gtVerified) &&
+    (params.effectiveLiquidityUsd ?? 0) >= 500_000 &&
+    params.mintAuthority?.toLowerCase() === "no" &&
+    params.freezeAuthority?.toLowerCase() === "no" &&
+    makerBot.status !== "fail" &&
+    params.cloneAndLiquidity.status !== "fail";
+
   const leaderboardQuality: TokenPreBuyChecks["leaderboardQuality"] =
     traders.length === 0
       ? {
@@ -1495,25 +1668,37 @@ export function finalizeTokenPreBuyChecks(params: {
             realHumanCount,
             realHumanPnlUsd,
           }
-        : {
-            status:
-              realHumanCount === 0
-                ? "fail"
-                : realHumanCount <= 3
-                  ? "warn"
-                  : "pass",
-            headline:
-              realHumanCount === 0
-                ? `0 of ${traders.length} top traders look human`
-                : `${realHumanCount} of ${traders.length} top traders look human`,
-            detail: `${botsAndAppsCount} bots/app relayers (${formatCompactUsd(botsAndAppsPnlUsd)}), ${noDexBuyCount} non-DEX sellers (${formatCompactUsd(noDexBuyPnlUsd)}), ${realHumanCount} human-paced (${formatCompactUsd(realHumanPnlUsd)}).`,
-            botsAndAppsCount,
-            botsAndAppsPnlUsd,
-            noDexBuyCount,
-            noDexBuyPnlUsd,
-            realHumanCount,
-            realHumanPnlUsd,
-          };
+        : realHumanCount === 0 && isCleanDeepVerifiedToken
+          ? {
+              status: "warn",
+              headline: `0 of ${traders.length} top traders look human (skip copy-trading)`,
+              detail: `${botsAndAppsCount} bots/app relayers (${formatCompactUsd(botsAndAppsPnlUsd)}), ${noDexBuyCount} non-DEX sellers (${formatCompactUsd(noDexBuyPnlUsd)}). Contract & LP checks pass, but Top-20 DEX wallets are unsuitable for copy-trading.`,
+              botsAndAppsCount,
+              botsAndAppsPnlUsd,
+              noDexBuyCount,
+              noDexBuyPnlUsd,
+              realHumanCount,
+              realHumanPnlUsd,
+            }
+          : {
+              status:
+                realHumanCount === 0
+                  ? "fail"
+                  : realHumanCount <= 3
+                    ? "warn"
+                    : "pass",
+              headline:
+                realHumanCount === 0
+                  ? `0 of ${traders.length} top traders look human`
+                  : `${realHumanCount} of ${traders.length} top traders look human`,
+              detail: `${botsAndAppsCount} bots/app relayers (${formatCompactUsd(botsAndAppsPnlUsd)}), ${noDexBuyCount} non-DEX sellers (${formatCompactUsd(noDexBuyPnlUsd)}), ${realHumanCount} human-paced (${formatCompactUsd(realHumanPnlUsd)}).`,
+              botsAndAppsCount,
+              botsAndAppsPnlUsd,
+              noDexBuyCount,
+              noDexBuyPnlUsd,
+              realHumanCount,
+              realHumanPnlUsd,
+            };
 
   const humanTraders = traders.filter((t) => t.copyable);
   let stillHoldingCount = 0;
@@ -1553,6 +1738,18 @@ export function finalizeTokenPreBuyChecks(params: {
             headline: "Not applicable (Arb/MM leaderboard)",
             detail:
               "Top-20 DEX PnL on this pool comes from cross-chain/CEX arbitrageurs and market makers rather than copyable retail DEX buyers.",
+            stillHoldingCount: 0,
+            dustCount: 0,
+            soldOutCount: 0,
+            totalHoldingUsd: 0,
+            holdingSource: params.hasRpcBalances ? "rpc_ata" : "unavailable",
+          }
+        : humanTraders.length === 0 && isCleanDeepVerifiedToken
+        ? {
+            status: "unavailable",
+            headline: "No human-paced Top-20 wallets to track",
+            detail:
+              "No human-paced retail buyers appear in this token's Top-20 DEX leaderboard.",
             stillHoldingCount: 0,
             dustCount: 0,
             soldOutCount: 0,
@@ -1618,7 +1815,20 @@ export function finalizeTokenPreBuyChecks(params: {
     verdict = {
       tone: "neutral",
       title: "Bridge / Issuer Asset · Arb-Dominated Pool",
-      summary: `${assetProfile.issuerNote ?? "Verified managed mint"}. Top-20 DEX PnL is dominated by cross-chain/CEX arbitrageurs (normal for this asset class, not a scam signal; do not copy-trade the leaderboard).`,
+      summary:
+        traders.length === 0
+          ? `${assetProfile.issuerNote ?? "Verified managed mint"}. CoinGecko Top Traders is unavailable for this asset; verified canonical contract checked.`
+          : `${assetProfile.issuerNote ?? "Verified managed mint"}. Top-20 DEX PnL is dominated by cross-chain/CEX arbitrageurs (normal for this asset class, not a scam signal; do not copy-trade the leaderboard).`,
+    };
+  } else if (
+    !hasFail &&
+    assetProfile.assetClass === "protocol_alt" &&
+    traders.length === 0
+  ) {
+    verdict = {
+      tone: params.cloneAndLiquidity.status === "pass" ? "neutral" : "amber",
+      title: "Protocol Token · Top-20 Unavailable",
+      summary: `${params.cloneAndLiquidity.headline} · CoinGecko Top Traders is unavailable for this token; contract & recent pool flow checked.`,
     };
   } else if (
     !hasFail &&
@@ -1851,6 +2061,18 @@ export function summarizeTokenAudit(params: {
   const coingeckoCoinId =
     params.coingeckoCoinId ?? infoAttrs?.coingecko_coin_id ?? null;
 
+  const gtVerified = Boolean(infoAttrs?.gt_verified) && rawGtScore !== null;
+  const holderCount = rawHolderCount !== null ? Math.round(rawHolderCount) : null;
+  const rawMeasuredVol24h = parseOptionalNum(
+    overviewAttrs?.volume_usd?.h24 ?? primaryPool?.attributes?.volume_usd?.h24
+  );
+  const measuredVolume24hUsd =
+    rawMeasuredVol24h !== null ? Math.max(0, rawMeasuredVol24h) : null;
+  const effectiveLiquidityUsd = Math.max(
+    poolReserveUsd,
+    totalLiquidityUsd ?? 0
+  );
+
   const assetProfile = classifyTokenAssetProfile(params.tokenAddress);
   const makerBot = analyzePoolTradesForMakerBot(params.poolTrades);
   const cloneAndLiquidity = analyzeCopycatClones({
@@ -1858,6 +2080,9 @@ export function summarizeTokenAudit(params: {
     symbol,
     poolReserveUsd,
     totalLiquidityUsd,
+    volume24hUsd: measuredVolume24hUsd,
+    holderCount,
+    gtVerified,
     marketCapUsd,
     fdvUsd,
     gtScore,
@@ -1877,6 +2102,10 @@ export function summarizeTokenAudit(params: {
     makerBot,
     cloneAndLiquidity,
     hasRpcBalances,
+    gtVerified,
+    effectiveLiquidityUsd,
+    mintAuthority,
+    freezeAuthority,
     topTradersUnavailableReason: params.topTradersUnavailableReason,
     degraded: params.degraded,
   });
@@ -1893,11 +2122,11 @@ export function summarizeTokenAudit(params: {
     fetchedAt: params.fetchedAt ?? new Date().toISOString(),
     safety: {
       gtScore,
-      gtVerified: Boolean(infoAttrs?.gt_verified) && rawGtScore !== null,
+      gtVerified,
       mintAuthority,
       freezeAuthority,
       isHoneypot: sanitizeDisplayText(infoAttrs?.is_honeypot, "unknown", 16),
-      holderCount: rawHolderCount !== null ? Math.round(rawHolderCount) : null,
+      holderCount,
       devHoldingPct: rawDevPct,
       nonLpTop10Pct: computeNonLpTop10Pct(params.topHolders),
       poolReserveUsd,

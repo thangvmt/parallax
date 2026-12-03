@@ -112,7 +112,7 @@ export function CleanWalletsView({
             .
           </h2>
           <p className="text-xs text-slate-500">
-            Removed {stats.excludedBotCount} hidden high-frequency bot(s) after CoinGecko wallet-level PnL screening (incl. GgbCFR...ymsT &amp; 2NVzrX...jJ85). Run Pre-Copy Check on any wallet before copying.{" "}
+            Pre-screened across {stats.watchlistPoolCount} meme &amp; protocol pools (removed {stats.excludedBotCount} hidden automated, burst &amp; inbound-funded sellers). Run Pre-Copy Check on any wallet before copying.{" "}
             <button
               type="button"
               onClick={onOpenScanLog}
@@ -217,6 +217,10 @@ export function CleanWalletsView({
             Showing {filteredWallets.length} / {summary.cleanHumanWallets.length} candidates
           </span>
         </div>
+
+        <p className="px-5 py-2 border-b border-slate-100 bg-slate-50/40 text-[11px] font-semibold text-[#4F5BFF] sm:hidden">
+          Swipe horizontally to view Holding, Buys/Sells &amp; Pre-Copy Check &rarr;
+        </p>
 
         {filteredWallets.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">

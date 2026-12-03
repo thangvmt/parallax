@@ -9,8 +9,8 @@ const SNAP_PATH = path.join(ROOT_DIR, "src", "data", "reality-index-snapshot.jso
 const DEMO_TOKENS_PATH = path.join(ROOT_DIR, "src", "data", "demo-token-checks.json");
 const OUT_PATH = path.join(ROOT_DIR, "src", "data", "snapshot-wallet-verifications.json");
 
-const STABLE_OR_MAJOR = new Set(["USD1", "CASH", "PYUSD", "cbBTC"]);
-const XSTOCKS = new Set(["SPCXx", "CRCLx"]);
+const STABLE_OR_MAJOR = new Set(["USD1", "CASH", "PYUSD", "cbBTC", "HYPE"]);
+const XSTOCKS = new Set(["SPCXx", "CRCLx", "ANT"]);
 const BENCHMARK_MINTS = new Set([
   "So11111111111111111111111111111111111111112",
   "11111111111111111111111111111111",
@@ -119,36 +119,147 @@ async function batchAtaBalances(rpcUrl, mintAddress, tokenProgramId, owners) {
   return out;
 }
 
-async function screenWalletPnl(baseUrl, apiKey, address) {
-  const url = `${baseUrl.replace(/\/+$/, "")}/onchain/wallets/${encodeURIComponent(address)}/pnl?networks=solana&sort=total_buy_usd_desc&per_page=30`;
-  const res = await fetch(url, {
-    headers: { accept: "application/json", "x-cg-pro-api-key": apiKey },
-    signal: AbortSignal.timeout(8_000),
-  });
-  if (!res.ok) return null;
-  const json = await res.json();
-  const attrs = json?.data?.attributes;
+async function cgGetJson(baseUrl, apiKey, endpointPath) {
+  const url = `${baseUrl.replace(/\/+$/, "")}${endpointPath}`;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const res = await fetch(url, {
+      headers: { accept: "application/json", "x-cg-pro-api-key": apiKey },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (res.status === 429 && attempt === 0) {
+      await sleep(1_200);
+      continue;
+    }
+    if (!res.ok) return null;
+    return await res.json();
+  }
+  return null;
+}
+
+async function screenWalletFull(baseUrl, apiKey, address) {
+  const [pnlJson, tradesJson, transfersJson] = await Promise.all([
+    cgGetJson(
+      baseUrl,
+      apiKey,
+      `/onchain/wallets/${encodeURIComponent(address)}/pnl?networks=solana&sort=total_buy_usd_desc&per_page=30`
+    ),
+    cgGetJson(
+      baseUrl,
+      apiKey,
+      `/onchain/networks/solana/wallets/${encodeURIComponent(address)}/trades`
+    ),
+    cgGetJson(
+      baseUrl,
+      apiKey,
+      `/onchain/networks/solana/wallets/${encodeURIComponent(address)}/transfers`
+    ),
+  ]);
+
+  const attrs = pnlJson?.data?.attributes;
   if (!attrs || !Array.isArray(attrs.token_stats)) return null;
-  const nonBench = attrs.token_stats.filter((s) => s?.address && !BENCHMARK_MINTS.has(s.address));
+  const nonBench = attrs.token_stats.filter(
+    (s) => s?.address && !BENCHMARK_MINTS.has(s.address)
+  );
   let totalSwaps = 0;
   let maxSingleSwaps = 0;
   let maxSingleBuys = 0;
+  const soldMints = new Set();
   for (const s of nonBench) {
     const b = Math.max(0, Number(s.total_buy_count ?? 0) || 0);
     const sl = Math.max(0, Number(s.total_sell_count ?? 0) || 0);
     totalSwaps += b + sl;
     maxSingleSwaps = Math.max(maxSingleSwaps, b + sl);
     maxSingleBuys = Math.max(maxSingleBuys, b);
+    if (sl > 0 && s.address) soldMints.add(s.address);
   }
   const totalTokens = Number(attrs.total_tokens ?? 0) || 0;
-  const isBot =
+  const isAutomatedBot =
     (totalTokens >= 2_500 && totalSwaps >= 10_000) ||
     maxSingleSwaps >= 1_000 ||
     maxSingleBuys >= 350;
-  return { totalTokens, totalSwaps, maxSingleSwaps, maxSingleBuys, isBot };
+
+  // Detect >= 6 distinct tx_hash swaps inside any 120s window (burst bot)
+  const txTimes = new Map();
+  const tradeRows = Array.isArray(tradesJson?.data) ? tradesJson.data : [];
+  for (const row of tradeRows) {
+    const a = row?.attributes;
+    if (!a || a.is_anomalous) continue;
+    const txHash = typeof a.tx_hash === "string" ? a.tx_hash : "";
+    const ts = Date.parse(a.block_timestamp ?? "");
+    if (txHash && Number.isFinite(ts) && !txTimes.has(txHash)) {
+      txTimes.set(txHash, Math.floor(ts / 1000));
+    }
+    if (a.kind === "sell" && typeof a.from_token_address === "string") {
+      if (!BENCHMARK_MINTS.has(a.from_token_address)) {
+        soldMints.add(a.from_token_address);
+      }
+    }
+  }
+  const sortedTimes = Array.from(txTimes.values()).sort((a, b) => a - b);
+  let hasBurst = false;
+  let left = 0;
+  for (let right = 0; right < sortedTimes.length; right += 1) {
+    while (sortedTimes[right] - sortedTimes[left] > 120) {
+      left += 1;
+    }
+    if (right - left + 1 >= 6) {
+      hasBurst = true;
+      break;
+    }
+  }
+
+  // Detect inbound-funded sellers (>=2 non-benchmark tokens received via transfer and sold on DEX)
+  const inboundMints = new Set();
+  const transferRows = Array.isArray(transfersJson?.data)
+    ? transfersJson.data
+    : [];
+  const addrLower = address.toLowerCase();
+  for (const row of transferRows) {
+    const a = row?.attributes;
+    if (!a) continue;
+    const toAddr =
+      typeof a.to_address === "string" ? a.to_address.toLowerCase() : "";
+    const tokenAddr =
+      typeof a.token_address === "string" ? a.token_address : "";
+    const volUsd = Math.max(0, Number(a.volume_in_usd ?? 0) || 0);
+    if (
+      toAddr === addrLower &&
+      tokenAddr &&
+      !BENCHMARK_MINTS.has(tokenAddr) &&
+      volUsd >= 1
+    ) {
+      inboundMints.add(tokenAddr);
+    }
+  }
+  let inboundSoldCount = 0;
+  for (const m of inboundMints) {
+    if (soldMints.has(m)) inboundSoldCount += 1;
+  }
+  const isInboundFundedDumper = inboundSoldCount >= 2;
+
+  const isBot = isAutomatedBot || hasBurst || isInboundFundedDumper;
+  const reason = isAutomatedBot
+    ? `Automated cadence (${totalSwaps.toLocaleString("en-US")} sampled swaps, max single coin ${maxSingleSwaps.toLocaleString("en-US")})`
+    : hasBurst
+      ? "Burst cadence (>=6 distinct tx swaps within 2 minutes)"
+      : isInboundFundedDumper
+        ? `Inbound-funded seller (${inboundSoldCount} tokens transferred in & sold)`
+        : "clean";
+
+  return {
+    totalTokens,
+    totalSwaps,
+    maxSingleSwaps,
+    maxSingleBuys,
+    hasBurst,
+    inboundSoldCount,
+    isBot,
+    reason,
+  };
 }
 
 async function main() {
+  const screenOnly = process.argv.includes("--screen-only");
   loadEnvFile(path.join(ROOT_DIR, ".env.local"));
   const rpcUrl = process.env.SOLANA_RPC_URL?.trim() || DEFAULT_RPC_URL;
   const cgKey = process.env.COINGECKO_API_KEY?.trim() || "";
@@ -156,27 +267,34 @@ async function main() {
 
   const snap = JSON.parse(fs.readFileSync(SNAP_PATH, "utf8"));
   const demoTokens = JSON.parse(fs.readFileSync(DEMO_TOKENS_PATH, "utf8"));
+  const existingVerifications = fs.existsSync(OUT_PATH)
+    ? JSON.parse(fs.readFileSync(OUT_PATH, "utf8"))
+    : {};
 
-  const memes24 = snap.tokens.filter(
+  const memes22 = snap.tokens.filter(
     (t) => !STABLE_OR_MAJOR.has(t.symbol) && !XSTOCKS.has(t.symbol)
   );
 
-  // Collect owners per mint: all copyable human candidates across memes_24 + all traders for featured demo tokens
+  // Collect owners per mint: all copyable human candidates across memes + protocol pools
   const featuredMints = new Set(Object.keys(demoTokens.tokens ?? {}));
-  const balancesByMint = {};
+  const balancesByMint = screenOnly
+    ? { ...(existingVerifications.balancesByMint ?? {}) }
+    : {};
   const candidateMap = new Map();
 
-  for (const tok of memes24) {
-    const isFeatured = featuredMints.has(tok.tokenAddress);
-    const owners = tok.traders
-      .filter((t) => isFeatured || t.copyable)
-      .map((t) => t.address);
+  for (const tok of memes22) {
+    if (!screenOnly) {
+      const isFeatured = featuredMints.has(tok.tokenAddress);
+      const owners = tok.traders
+        .filter((t) => isFeatured || t.copyable)
+        .map((t) => t.address);
 
-    if (owners.length > 0) {
-      const progId = await getMintTokenProgram(rpcUrl, tok.tokenAddress);
-      const bals = await batchAtaBalances(rpcUrl, tok.tokenAddress, progId, owners);
-      balancesByMint[tok.tokenAddress] = bals;
-      await sleep(160);
+      if (owners.length > 0) {
+        const progId = await getMintTokenProgram(rpcUrl, tok.tokenAddress);
+        const bals = await batchAtaBalances(rpcUrl, tok.tokenAddress, progId, owners);
+        balancesByMint[tok.tokenAddress] = bals;
+        await sleep(160);
+      }
     }
 
     for (const t of tok.traders) {
@@ -195,17 +313,19 @@ async function main() {
   }
 
   // Also ensure any non-meme featured token gets its demo RPC balances
-  for (const mint of featuredMints) {
-    if (balancesByMint[mint]) continue;
-    const tok = snap.tokens.find((t) => t.tokenAddress === mint);
-    if (!tok) continue;
-    const owners = tok.traders.map((t) => t.address);
-    const progId = await getMintTokenProgram(rpcUrl, mint);
-    balancesByMint[mint] = await batchAtaBalances(rpcUrl, mint, progId, owners);
-    await sleep(160);
+  if (!screenOnly) {
+    for (const mint of featuredMints) {
+      if (balancesByMint[mint]) continue;
+      const tok = snap.tokens.find((t) => t.tokenAddress === mint);
+      if (!tok) continue;
+      const owners = tok.traders.map((t) => t.address);
+      const progId = await getMintTokenProgram(rpcUrl, mint);
+      balancesByMint[mint] = await batchAtaBalances(rpcUrl, mint, progId, owners);
+      await sleep(160);
+    }
   }
 
-  // Screen all candidates via CoinGecko /pnl so hidden bots like GgbCFR...ymsT are excluded from Watchlist
+  // Screen all candidates via CoinGecko /pnl + /trades + /transfers
   const screenedWallets = {};
   const excludedBots = {};
   if (cgKey) {
@@ -214,13 +334,19 @@ async function main() {
     );
     for (const cand of candidates) {
       try {
-        const res = await screenWalletPnl(cgBase, cgKey, cand.address);
+        const res = await screenWalletFull(cgBase, cgKey, cand.address);
         if (res) {
           screenedWallets[cand.address] = res;
           if (res.isBot) {
             excludedBots[cand.address] = {
-              reason: `Automated cadence (${res.totalSwaps.toLocaleString("en-US")} sampled swaps, max single coin ${res.maxSingleSwaps.toLocaleString("en-US")})`,
-              ...res,
+              reason: res.reason,
+              totalTokens: res.totalTokens,
+              totalSwaps: res.totalSwaps,
+              maxSingleSwaps: res.maxSingleSwaps,
+              maxSingleBuys: res.maxSingleBuys,
+              hasBurst: res.hasBurst,
+              inboundSoldCount: res.inboundSoldCount,
+              isBot: true,
             };
           }
         }
@@ -231,7 +357,9 @@ async function main() {
     }
   }
 
-  const verifiedAt = new Date().toISOString();
+  const verifiedAt = screenOnly
+    ? existingVerifications.verifiedAt || new Date().toISOString()
+    : new Date().toISOString();
   const payload = {
     verifiedAt,
     balancesByMint,
@@ -241,16 +369,18 @@ async function main() {
   fs.writeFileSync(OUT_PATH, JSON.stringify(payload, null, 2) + "\n", "utf8");
 
   // Inject verified rpcBalancesByOwner into demo-token-checks.json so demo matches on-chain truth too
-  for (const [mint, entry] of Object.entries(demoTokens.tokens ?? {})) {
-    if (balancesByMint[mint]) {
-      entry.rpcBalancesByOwner = balancesByMint[mint];
+  if (!screenOnly) {
+    for (const [mint, entry] of Object.entries(demoTokens.tokens ?? {})) {
+      if (balancesByMint[mint]) {
+        entry.rpcBalancesByOwner = balancesByMint[mint];
+      }
     }
+    demoTokens.snapshotAt = verifiedAt;
+    fs.writeFileSync(DEMO_TOKENS_PATH, JSON.stringify(demoTokens, null, 2) + "\n", "utf8");
   }
-  demoTokens.snapshotAt = verifiedAt;
-  fs.writeFileSync(DEMO_TOKENS_PATH, JSON.stringify(demoTokens, null, 2) + "\n", "utf8");
 
   console.log(
-    `Verified ${Object.keys(balancesByMint).length} mints via Solana RPC; screened ${payload.screenedCount} human candidates -> excluded ${Object.keys(excludedBots).length} bot(s):`,
+    `${screenOnly ? "[screen-only] " : ""}Verified ${Object.keys(balancesByMint).length} mints; screened ${payload.screenedCount} human candidates -> excluded ${Object.keys(excludedBots).length} bot/burst/dumper wallets:`,
     Object.keys(excludedBots)
   );
 }

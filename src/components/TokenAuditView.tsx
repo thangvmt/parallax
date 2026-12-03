@@ -10,6 +10,7 @@ import {
   Download,
   ExternalLink,
   HelpCircle,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   XCircle,
@@ -31,6 +32,8 @@ import { exportTokenReceiptPng } from "@/lib/export-receipt";
 interface TokenAuditViewProps {
   audit: TokenAuditResult;
   demoMode: boolean;
+  isSnapshot?: boolean;
+  onRefreshLive?: () => void;
   demoWalletAddresses: Set<string>;
   onSelectToken?: (tokenAddress: string) => void;
   onSelectWallet: (walletAddress: string) => void;
@@ -100,6 +103,8 @@ function getAuthorityStyle(value: string): string {
 export function TokenAuditView({
   audit,
   demoMode,
+  isSnapshot = false,
+  onRefreshLive,
   demoWalletAddresses,
   onSelectToken,
   onSelectWallet,
@@ -136,13 +141,14 @@ export function TokenAuditView({
   const gmgnTokenUrl = buildGmgnTokenUrl(audit.tokenAddress);
   const checks = audit.preBuyChecks;
   const ticker = formatTicker(audit.symbol);
+  const showSnapshotTag = demoMode || isSnapshot;
   const fetchedLabel = audit.fetchedAt
-    ? demoMode
+    ? showSnapshotTag
       ? `Snapshot ${audit.fetchedAt.slice(0, 10)}`
-      : `Live · ${audit.fetchedAt.slice(11, 16)} UTC`
-    : demoMode
+      : `Fetched ${audit.fetchedAt.slice(11, 16)} UTC`
+    : showSnapshotTag
       ? "Snapshot"
-      : "Live";
+      : "Fetched";
 
   const verdictBadge =
     checks.verdict.tone === "red"
@@ -269,16 +275,31 @@ export function TokenAuditView({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                void exportTokenReceiptPng(audit, demoMode ? "demo" : "live")
-              }
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#181C2E] shadow-xs hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export PNG
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {isSnapshot && !demoMode && onRefreshLive ? (
+                <button
+                  type="button"
+                  onClick={onRefreshLive}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#3E4AE8] transition"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Refresh Live
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() =>
+                  void exportTokenReceiptPng(
+                    audit,
+                    showSnapshotTag ? "demo" : "live"
+                  )
+                }
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#181C2E] shadow-xs hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export PNG
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 pt-2 border-t border-slate-100 tabular-nums">
@@ -349,20 +370,28 @@ export function TokenAuditView({
           <div className="grid grid-cols-3 gap-3 border-t border-white/10 pt-3 text-xs">
             <div>
               <span className="text-slate-400 block">Real Humans</span>
-              <span className="text-sm font-bold text-emerald-300">
-                {audit.humanCount} / {audit.totalTradersAnalyzed}
-              </span>
+              {audit.totalTradersAnalyzed === 0 ? (
+                <span className="text-sm font-bold text-slate-300">N/A</span>
+              ) : (
+                <span className="text-sm font-bold text-emerald-300">
+                  {audit.humanCount} / {audit.totalTradersAnalyzed}
+                </span>
+              )}
             </div>
             <div>
               <span className="text-slate-400 block">Still Holding</span>
               <span className="text-sm font-bold text-white">
-                {checks.humanHolding.stillHoldingCount} human(s)
+                {audit.totalTradersAnalyzed === 0
+                  ? "N/A"
+                  : `${checks.humanHolding.stillHoldingCount} human(s)`}
               </span>
             </div>
             <div>
               <span className="text-slate-400 block">Human Realized</span>
               <span className="text-sm font-bold text-white">
-                {formatCompactUsd(audit.humanCopyablePnlUsd, true)}
+                {audit.totalTradersAnalyzed === 0
+                  ? "N/A"
+                  : formatCompactUsd(audit.humanCopyablePnlUsd, true)}
               </span>
             </div>
           </div>
@@ -477,7 +506,10 @@ export function TokenAuditView({
               Top 20 Profitable Wallets on {ticker}
             </h3>
             <p className="text-xs text-slate-500">
-              Showing human-paced candidates first · Live holdings verified via Solana RPC ATA balances.
+              Heuristic pace on this token — click Check Wallet to verify cross-token cadence &amp; burst activity · Live holdings verified via Solana RPC ATA balances.
+            </p>
+            <p className="mt-1 text-[11px] font-semibold text-[#4F5BFF] sm:hidden">
+              Swipe horizontally to view Holding, Classification &amp; Check Wallet &rarr;
             </p>
           </div>
 

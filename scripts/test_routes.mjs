@@ -164,9 +164,23 @@ test("reality-index cohorts match clean 4-way partition (17 memes, 5 protocol, 8
   const metDemo = realityIndex.getDemoTokenAudit("METvsvVRapdj9cFLzq4Tr43xK4tAjQfwX76z3n6mWQL");
   assert.notEqual(metDemo?.audit.preBuyChecks.verdict.tone, "red");
 
-  assert.equal(summary.cleanHumanWallets.length, 77);
+  assert.equal(
+    realityIndex.classifyTokenCohort(
+      "HYPE",
+      "D9U424Wi8QQJukgppJqJ8FybbgJnvzaS1GzTH2BHWGLT"
+    ),
+    "memecoin"
+  );
+
+  assert.equal(summary.cleanHumanWallets.length, 70);
   assert.equal(
     summary.cleanHumanWallets.some((w) => w.address === EXCLUDED_BOT_WALLET),
+    false
+  );
+  assert.equal(
+    summary.cleanHumanWallets.some(
+      (w) => w.address === "257NW6dpsweSLuWuCzn2NhYmwRKkZ152me9h7hxZwqJr"
+    ),
     false
   );
   assert.ok(summary.verifiedTransferDumpers[0].matchedInboundTransferCount > 0);
@@ -821,6 +835,91 @@ test("mixed OHLCV pool coverage (1 matched, 1 empty) fails closed with <=69 and 
     assert.equal(liveSearchJson.items[0].dex, "orca");
     assert.equal(liveSearchJson.items[0].matchingPoolCount, 2);
     assert.equal(liveSearchJson.items[0].reserveUsd, 4500000);
+
+    // /api/search rejects EVM 0x address with HTTP 400
+    const evmSearch = await searchRoute.GET(
+      makeMockRequest(
+        "http://localhost/api/search?q=0x6982508145454ce325ddbe47a25d4ec3d2311933",
+        "203.0.113.47"
+      )
+    );
+    assert.equal(evmSearch.status, 400);
+
+    // /api/search ranks canonical HYPE ahead of $1.98B spoof LP clones and never stamps verifiedAssetLabel onto clones
+    const canonicalHypeMint = "98sMhvDwXj1RQi5c5Mndm3vPe9cBqPrbLaufMXFNMh5g";
+    const fakeHypeMint = "D9U424Wi8QQJukgppJqJ8FybbgJnvzaS1GzTH2BHWGLT";
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes("/onchain/search/pools")) {
+        return jsonRes({
+          data: [
+            {
+              id: "solana_fake_hype_pool",
+              type: "pool",
+              attributes: {
+                address: "FakeHypePool1111111111111111111111111111111",
+                name: "HYPE / USDC",
+                base_token_price_usd: "60.0",
+                reserve_in_usd: "1982305769",
+                volume_usd: { h24: "53.96" },
+                pool_created_at: "2025-12-01T00:00:00Z",
+              },
+              relationships: {
+                base_token: { data: { id: `solana_${fakeHypeMint}`, type: "token" } },
+                dex: { data: { id: "raydium-clmm", type: "dex" } },
+              },
+            },
+          ],
+          included: [
+            {
+              id: `solana_${fakeHypeMint}`,
+              type: "token",
+              attributes: { symbol: "HYPE", name: "HYPE" },
+            },
+          ],
+        });
+      }
+      if (u.includes(`/tokens/${canonicalHypeMint}`)) {
+        return jsonRes({
+          data: {
+            id: `solana_${canonicalHypeMint}`,
+            type: "token",
+            attributes: {
+              address: canonicalHypeMint,
+              name: "HYPE",
+              symbol: "HYPE",
+              price_usd: "59.8",
+              total_reserve_in_usd: "5470000",
+              volume_usd: { h24: "38290000" },
+            },
+          },
+          included: [
+            {
+              id: "solana_canonical_hype_pool",
+              type: "pool",
+              attributes: {
+                address: "CanonHypePool111111111111111111111111111111",
+                name: "HYPE / SOL",
+                reserve_in_usd: "5470000",
+                volume_usd: { h24: "38290000" },
+              },
+              relationships: { dex: { data: { id: "orca", type: "dex" } } },
+            },
+          ],
+        });
+      }
+      return jsonRes({ error: "not found" }, 404);
+    };
+    const hypeSearch = await searchRoute.GET(
+      makeMockRequest("http://localhost/api/search?q=HYPE", "203.0.113.48")
+    );
+    assert.equal(hypeSearch.status, 200);
+    const hypeSearchJson = await hypeSearch.json();
+    assert.equal(hypeSearchJson.items[0].tokenAddress, canonicalHypeMint);
+    assert.equal(hypeSearchJson.items[0].verifiedAssetLabel, "Verified Major");
+    assert.equal(hypeSearchJson.items[1].tokenAddress, fakeHypeMint);
+    assert.equal(hypeSearchJson.items[1].verifiedAssetLabel, null);
+    assert.equal(hypeSearchJson.items[1].skewedLiquidity, true);
   } finally {
     globalThis.fetch = prevFetch;
     if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;

@@ -1238,7 +1238,7 @@ test("verified bridged/issuer mints ($HYPE, $cbBTC, $MET) avoid false red trap v
     searchPools: { data: [] },
   });
 
-  assert.equal(fakeHypeAudit.assetProfile?.assetClass, "memecoin");
+  assert.equal(fakeHypeAudit.assetProfile?.assetClass, "unclassified");
   assert.equal(fakeHypeAudit.preBuyChecks.cloneAndLiquidity.status, "fail");
   assert.equal(
     fakeHypeAudit.preBuyChecks.cloneAndLiquidity.headline,
@@ -1299,5 +1299,299 @@ test("verified bridged/issuer mints ($HYPE, $cbBTC, $MET) avoid false red trap v
   assert.equal(
     metAudit.preBuyChecks.verdict.title,
     "Protocol Token · MM / Arb Leaderboard"
+  );
+});
+
+test("Round 2 anti-spoof, canonical ticker clone, $PYUSD/$WIF/$POPCAT/$RAY calibration, and sub-cent pricing", () => {
+  assert.equal(forensics.formatTokenPriceUsd(0.00000209), "$0.00000209");
+
+  const humanRow = {
+    address: "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
+    realized_pnl_usd: "100000",
+    unrealized_pnl_usd: "0",
+    token_balance: "0",
+    average_buy_price_usd: "0.10",
+    average_sell_price_usd: "0.50",
+    total_buy_count: 10,
+    total_sell_count: 10,
+    total_buy_token_amount: "100000",
+    total_sell_token_amount: "100000",
+    total_buy_usd: "10000",
+    total_sell_usd: "110000",
+  };
+  const botRow = {
+    address: "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51",
+    realized_pnl_usd: "500000",
+    unrealized_pnl_usd: "0",
+    token_balance: "0",
+    average_buy_price_usd: "1.0",
+    average_sell_price_usd: "1.01",
+    total_buy_count: 2000,
+    total_sell_count: 2000,
+    total_buy_token_amount: "500000",
+    total_sell_token_amount: "500000",
+    total_buy_usd: "500000",
+    total_sell_usd: "505000",
+  };
+
+  // 1) Spoofed high-LP clone with clean authorities ($1.57B LP, $147K vol) MUST fail RED and never say "this LP leads"
+  const spoofCloneAudit = summarizeTokenAudit({
+    tokenAddress: "HqPK7w3TYYHBjAkBN9BVZsLWzURhsE9APeCXhEko1CdT",
+    tokenOverview: {
+      data: {
+        id: "solana_HqPK7w3TYYHBjAkBN9BVZsLWzURhsE9APeCXhEko1CdT",
+        type: "token",
+        attributes: {
+          address: "HqPK7w3TYYHBjAkBN9BVZsLWzURhsE9APeCXhEko1CdT",
+          name: "HYPE",
+          symbol: "HYPE",
+          price_usd: "60.0",
+          volume_usd: { h24: "147329" },
+          total_reserve_in_usd: "1569963933",
+        },
+      },
+    },
+    tokenInfo: null,
+    topHolders: null,
+    topTraders: {
+      data: { id: "spoof", type: "top_trader", attributes: { traders: [humanRow] } },
+    },
+    rpcMintCheck: { mintAuthorityPresent: false, freezeAuthorityPresent: false },
+    poolTrades: { data: [] },
+    searchPools: { data: [] },
+  });
+  assert.equal(spoofCloneAudit.preBuyChecks.cloneAndLiquidity.status, "fail");
+  assert.equal(spoofCloneAudit.preBuyChecks.cloneAndLiquidity.isLargestLiquidityPool, false);
+  assert.match(
+    spoofCloneAudit.preBuyChecks.cloneAndLiquidity.headline,
+    /Unverified \$HYPE clone/
+  );
+  assert.equal(spoofCloneAudit.preBuyChecks.verdict.tone, "red");
+
+  // 2) Self-spoofed non-canonical ticker ($USDC-ERC20, $330M LP vs $147K vol) fails RED
+  const spoofOtherTickerAudit = summarizeTokenAudit({
+    tokenAddress: "Htgg8GCZV3xh8UfYxAgcDQs6kWogX34xdFjB6kY4ruNV",
+    tokenOverview: {
+      data: {
+        id: "solana_Htgg8GCZV3xh8UfYxAgcDQs6kWogX34xdFjB6kY4ruNV",
+        type: "token",
+        attributes: {
+          address: "Htgg8GCZV3xh8UfYxAgcDQs6kWogX34xdFjB6kY4ruNV",
+          name: "USDC-ERC20",
+          symbol: "USDC-ERC20",
+          price_usd: "1.0",
+          volume_usd: { h24: "147240" },
+          total_reserve_in_usd: "330010000",
+        },
+      },
+    },
+    tokenInfo: null,
+    topHolders: null,
+    topTraders: {
+      data: { id: "spoof2", type: "top_trader", attributes: { traders: [humanRow] } },
+    },
+    rpcMintCheck: { mintAuthorityPresent: false, freezeAuthorityPresent: false },
+    poolTrades: { data: [] },
+    searchPools: { data: [] },
+  });
+  assert.equal(spoofOtherTickerAudit.preBuyChecks.cloneAndLiquidity.status, "fail");
+  assert.match(
+    spoofOtherTickerAudit.preBuyChecks.cloneAndLiquidity.headline,
+    /Spoofed \/ skewed LP/
+  );
+  assert.equal(spoofOtherTickerAudit.preBuyChecks.verdict.tone, "red");
+
+  // 3) $0 LP token fails RED ("No verified pool liquidity ($0)") and never claims "this LP leads"
+  const zeroLpAudit = summarizeTokenAudit({
+    tokenAddress: "ZeroLpMint1111111111111111111111111111111111",
+    tokenOverview: {
+      data: {
+        id: "solana_ZeroLpMint1111111111111111111111111111111111",
+        type: "token",
+        attributes: {
+          address: "ZeroLpMint1111111111111111111111111111111111",
+          name: "Milton",
+          symbol: "MILTON",
+          price_usd: "0.0001",
+          total_reserve_in_usd: "0",
+        },
+      },
+    },
+    tokenInfo: null,
+    topHolders: null,
+    topTraders: {
+      data: { id: "zlp", type: "top_trader", attributes: { traders: [humanRow] } },
+    },
+    rpcMintCheck: { mintAuthorityPresent: false, freezeAuthorityPresent: false },
+    poolTrades: { data: [] },
+    searchPools: { data: [] },
+  });
+  assert.equal(zeroLpAudit.preBuyChecks.cloneAndLiquidity.status, "fail");
+  assert.equal(zeroLpAudit.preBuyChecks.cloneAndLiquidity.isLargestLiquidityPool, false);
+  assert.match(
+    zeroLpAudit.preBuyChecks.cloneAndLiquidity.headline,
+    /No verified pool liquidity \(\$0\)/
+  );
+
+  // 4) $PYUSD with 65% sub-$15 swaps stays neutral (NOT red)
+  const pyusdTrades = Array.from({ length: 40 }, (_, i) => ({
+    id: `p-${i}`,
+    type: "trade",
+    attributes: {
+      kind: "buy",
+      volume_in_usd: i < 26 ? "1.38" : "500",
+      tx_from_address: `StableUser${i % 15}`,
+      is_anomalous: false,
+      block_timestamp: "2026-12-03T10:00:00Z",
+      tx_hash: `ptx-${i}`,
+    },
+  }));
+  const pyusdAudit = summarizeTokenAudit({
+    tokenAddress: "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo",
+    tokenOverview: {
+      data: {
+        id: "solana_2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo",
+        type: "token",
+        attributes: {
+          address: "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo",
+          name: "PayPal USD",
+          symbol: "PYUSD",
+          price_usd: "1.0",
+          total_reserve_in_usd: "29823911",
+        },
+      },
+    },
+    tokenInfo: null,
+    topHolders: null,
+    topTraders: {
+      data: { id: "pyusd", type: "top_trader", attributes: { traders: [botRow] } },
+    },
+    rpcMintCheck: { mintAuthorityPresent: true, freezeAuthorityPresent: true },
+    poolTrades: { data: pyusdTrades },
+    searchPools: { data: [] },
+  });
+  assert.equal(pyusdAudit.preBuyChecks.makerBot.status, "warn");
+  assert.equal(pyusdAudit.preBuyChecks.verdict.tone, "neutral");
+
+  // 5) $WIF 49 buys / 7 wallets, median ~$61, 6% <$15 -> makerBot warns instead of red fail
+  const wifTrades = Array.from({ length: 49 }, (_, i) => ({
+    id: `w-${i}`,
+    type: "trade",
+    attributes: {
+      kind: "buy",
+      volume_in_usd: i < 3 ? "5" : "61.21",
+      tx_from_address: `ArbBuyer${i % 7}`,
+      is_anomalous: false,
+      block_timestamp: "2026-12-03T10:00:00Z",
+      tx_hash: `wtx-${i}`,
+    },
+  }));
+  const wifAudit = summarizeTokenAudit({
+    tokenAddress: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+    tokenOverview: {
+      data: {
+        id: "solana_EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+        type: "token",
+        attributes: {
+          address: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+          name: "dogwifhat",
+          symbol: "WIF",
+          price_usd: "1.2",
+          market_cap_usd: "137000000",
+          total_reserve_in_usd: "4004497",
+        },
+      },
+    },
+    tokenInfo: {
+      data: {
+        id: "w-info",
+        type: "token_info",
+        attributes: {
+          gt_score: 84,
+          gt_verified: true,
+          mint_authority: "no",
+          freeze_authority: "no",
+        },
+      },
+    },
+    topHolders: null,
+    topTraders: {
+      data: { id: "wif", type: "top_trader", attributes: { traders: [humanRow] } },
+    },
+    poolTrades: { data: wifTrades },
+    searchPools: { data: [] },
+  });
+  assert.equal(wifAudit.preBuyChecks.makerBot.status, "warn");
+  assert.notEqual(wifAudit.preBuyChecks.verdict.tone, "red");
+
+  // 6) $POPCAT clean GT-verified deep-LP coin with 0/20 retail gets amber (skip copy-trading) instead of red trap
+  const popcatAudit = summarizeTokenAudit({
+    tokenAddress: "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+    tokenOverview: {
+      data: {
+        id: "solana_7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+        type: "token",
+        attributes: {
+          address: "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+          name: "Popcat",
+          symbol: "POPCAT",
+          price_usd: "0.28",
+          market_cap_usd: "27826124",
+          total_reserve_in_usd: "4280747",
+        },
+      },
+    },
+    tokenInfo: {
+      data: {
+        id: "pop-info",
+        type: "token_info",
+        attributes: {
+          gt_score: 52.6,
+          gt_verified: true,
+          mint_authority: "no",
+          freeze_authority: "no",
+        },
+      },
+    },
+    topHolders: null,
+    topTraders: {
+      data: { id: "pop", type: "top_trader", attributes: { traders: [botRow] } },
+    },
+    poolTrades: { data: [] },
+    searchPools: { data: [] },
+  });
+  assert.equal(popcatAudit.preBuyChecks.leaderboardQuality.status, "warn");
+  assert.equal(popcatAudit.preBuyChecks.verdict.tone, "amber");
+
+  // 7) $RAY with 0 traders (pre-Sep 2023) reports Top-20 Unavailable instead of fabricating MM/arb leaderboard claims
+  const rayAudit = summarizeTokenAudit({
+    tokenAddress: "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R",
+    tokenOverview: {
+      data: {
+        id: "solana_4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R",
+        type: "token",
+        attributes: {
+          address: "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R",
+          name: "Raydium",
+          symbol: "RAY",
+          price_usd: "2.5",
+          total_reserve_in_usd: "5000000",
+        },
+      },
+    },
+    tokenInfo: null,
+    topHolders: null,
+    topTraders: null,
+    rpcMintCheck: { mintAuthorityPresent: false, freezeAuthorityPresent: false },
+    poolTrades: { data: [] },
+    searchPools: { data: [] },
+  });
+  assert.equal(
+    rayAudit.preBuyChecks.verdict.title,
+    "Protocol Token · Top-20 Unavailable"
+  );
+  assert.match(
+    rayAudit.preBuyChecks.verdict.summary,
+    /Top Traders is unavailable/
   );
 });

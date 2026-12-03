@@ -164,11 +164,13 @@
   },
   "excludedBots": {
     "GgbCFRHHAPv5i1fqt1D1buf8FPNA31oKrkZvXDyZymsT": {
-      "reason": "Automated cadence (19,177 sampled swaps, max single coin 4,997)",
+      "reason": "Automated cadence (19,178 sampled swaps, max single coin 4,997)",
       "totalTokens": 16228,
-      "totalSwaps": 19177,
+      "totalSwaps": 19178,
       "maxSingleSwaps": 4997,
       "maxSingleBuys": 2236,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
       "isBot": true
     },
     "2NVzrXBBLYeSYdSqvDR71KkMBAtkArp1cMbVBj7FjJ85": {
@@ -177,6 +179,8 @@
       "totalSwaps": 282963,
       "maxSingleSwaps": 93122,
       "maxSingleBuys": 50403,
+      "hasBurst": false,
+      "inboundSoldCount": 0,
       "isBot": true
     },
     "AY8hKzMQva6otqqDU7DZVF2rFLK7VHt9NRKq9kY2Hwvr": {
@@ -185,6 +189,8 @@
       "totalSwaps": 6429,
       "maxSingleSwaps": 3870,
       "maxSingleBuys": 1937,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
       "isBot": true
     },
     "3H9LVHarjBoZ2YPEsgFbVD1zuERCGwfp4AeyHoHsFSEC": {
@@ -193,6 +199,18 @@
       "totalSwaps": 3077,
       "maxSingleSwaps": 834,
       "maxSingleBuys": 413,
+      "hasBurst": false,
+      "inboundSoldCount": 0,
+      "isBot": true
+    },
+    "81cyWDnEL5PoSEkdeHcbEwBvgCPTs3Lq4RXtrTC2FpS4": {
+      "reason": "Burst cadence (>=6 distinct tx swaps within 2 minutes)",
+      "totalTokens": 471,
+      "totalSwaps": 2746,
+      "maxSingleSwaps": 413,
+      "maxSingleBuys": 248,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
       "isBot": true
     },
     "3JansGYQpHfPTVi4Q4b26pfH7zyj6S8ZbT2K1puXPsyj": {
@@ -201,6 +219,8 @@
       "totalSwaps": 4528,
       "maxSingleSwaps": 574,
       "maxSingleBuys": 409,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
       "isBot": true
     },
     "DNLFULTWBTkpfwpXZeMA7ckMbQntHuLqxZq6RH6xnaji": {
@@ -209,6 +229,18 @@
       "totalSwaps": 2630,
       "maxSingleSwaps": 673,
       "maxSingleBuys": 359,
+      "hasBurst": false,
+      "inboundSoldCount": 0,
+      "isBot": true
+    },
+    "257NW6dpsweSLuWuCzn2NhYmwRKkZ152me9h7hxZwqJr": {
+      "reason": "Burst cadence (>=6 distinct tx swaps within 2 minutes)",
+      "totalTokens": 716,
+      "totalSwaps": 1092,
+      "maxSingleSwaps": 202,
+      "maxSingleBuys": 66,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
       "isBot": true
     },
     "7Di42mhPAkuWpWV9Wpu1C5GNMYVftzYcJiw9eArmxgH3": {
@@ -217,22 +249,38 @@
       "totalSwaps": 2470,
       "maxSingleSwaps": 1079,
       "maxSingleBuys": 549,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
+      "isBot": true
+    },
+    "2aKJam4z1fNcdTY4JCQoFAZ4As5kUMJCWxhesujozBqs": {
+      "reason": "Burst cadence (>=6 distinct tx swaps within 2 minutes)",
+      "totalTokens": 240,
+      "totalSwaps": 1076,
+      "maxSingleSwaps": 150,
+      "maxSingleBuys": 91,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
       "isBot": true
     },
     "EqiFgyNw6kgrmYstWyrP8VjKhka7XEmKTZzHSmwpr1Zb": {
-      "reason": "Automated cadence (25,214 sampled swaps, max single coin 4,475)",
-      "totalTokens": 29488,
-      "totalSwaps": 25214,
+      "reason": "Automated cadence (25,275 sampled swaps, max single coin 4,475)",
+      "totalTokens": 29498,
+      "totalSwaps": 25275,
       "maxSingleSwaps": 4475,
       "maxSingleBuys": 2527,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
       "isBot": true
     },
     "VJSDW6S74YXR4rRR9P4xwhMvLZJQMhrUb8XMFirUsy1": {
-      "reason": "Automated cadence (43,850 sampled swaps, max single coin 11,987)",
-      "totalTokens": 33621,
-      "totalSwaps": 43850,
+      "reason": "Automated cadence (43,863 sampled swaps, max single coin 11,987)",
+      "totalTokens": 33625,
+      "totalSwaps": 43863,
       "maxSingleSwaps": 11987,
       "maxSingleBuys": 5764,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
       "isBot": true
     },
     "AuPp4YTMTyqxYXQnHc5KUc6pUuCSsHQpBJhgnD45yqrf": {
@@ -241,6 +289,8 @@
       "totalSwaps": 7738,
       "maxSingleSwaps": 3562,
       "maxSingleBuys": 1787,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
       "isBot": true
     },
     "6M8veUzgjRH9uEbKs8JFjLoAcTcZKfJ6WCWdUsahwp7F": {
@@ -249,22 +299,58 @@
       "totalSwaps": 7131,
       "maxSingleSwaps": 1523,
       "maxSingleBuys": 767,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
+      "isBot": true
+    },
+    "DqpBbRozamFgjixAoQy6aUUh4ueZZcMnyfNRKagMofMM": {
+      "reason": "Burst cadence (>=6 distinct tx swaps within 2 minutes)",
+      "totalTokens": 537,
+      "totalSwaps": 1974,
+      "maxSingleSwaps": 236,
+      "maxSingleBuys": 117,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
       "isBot": true
     },
     "GFEiwBRnFPcHj7XgV6izo8Qpx6KoqEp9LKHSqy4L8mRs": {
-      "reason": "Automated cadence (2,294 sampled swaps, max single coin 849)",
+      "reason": "Automated cadence (2,279 sampled swaps, max single coin 849)",
       "totalTokens": 617,
-      "totalSwaps": 2294,
+      "totalSwaps": 2279,
       "maxSingleSwaps": 849,
       "maxSingleBuys": 433,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
+      "isBot": true
+    },
+    "6zLffsScmCYnKh78LtteTA53zCQ9WSrEuCMiHVzBU3LR": {
+      "reason": "Burst cadence (>=6 distinct tx swaps within 2 minutes)",
+      "totalTokens": 325,
+      "totalSwaps": 2674,
+      "maxSingleSwaps": 355,
+      "maxSingleBuys": 221,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
+      "isBot": true
+    },
+    "9Mxii8yyhJreryi1PsGUSjBQ4ENtiAijdHeUHKTGWQp8": {
+      "reason": "Burst cadence (>=6 distinct tx swaps within 2 minutes)",
+      "totalTokens": 63,
+      "totalSwaps": 198,
+      "maxSingleSwaps": 75,
+      "maxSingleBuys": 33,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
       "isBot": true
     },
     "4xbeoxDPTUeiaAvt5afxNtLHPYqUW7Xb3X4sK8sMvCqQ": {
       "reason": "Automated cadence (3,749 sampled swaps, max single coin 723)",
-      "totalTokens": 1111,
+      "totalTokens": 1113,
       "totalSwaps": 3749,
       "maxSingleSwaps": 723,
       "maxSingleBuys": 358,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
       "isBot": true
     },
     "ERjCjBRinnL5zGgURC2DneErtqzojV7oNHhqiGnHcXW1": {
@@ -273,6 +359,18 @@
       "totalSwaps": 3835,
       "maxSingleSwaps": 976,
       "maxSingleBuys": 514,
+      "hasBurst": false,
+      "inboundSoldCount": 0,
+      "isBot": true
+    },
+    "9SbpRzApy9ruStXLPXNsAqEHKrF3jPKLxSEyQ9monnsB": {
+      "reason": "Burst cadence (>=6 distinct tx swaps within 2 minutes)",
+      "totalTokens": 48,
+      "totalSwaps": 338,
+      "maxSingleSwaps": 47,
+      "maxSingleBuys": 36,
+      "hasBurst": true,
+      "inboundSoldCount": 0,
       "isBot": true
     }
   },

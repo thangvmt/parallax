@@ -19,7 +19,6 @@ import type { ApiXrayTrace } from "@/lib/coingecko-types";
 import {
   type SearchTokenItem,
   type TokenAuditResult,
-  type TokenCohortTag,
   type WalletAuditResult,
   formatCompactUsd,
   formatTicker,
@@ -37,35 +36,26 @@ import { WalletAuditView } from "./WalletAuditView";
 const FEATURED_STONK_TOKEN = "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx";
 const FEATURED_HUMAN_WALLET = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
 const FEATURED_RELAYER_WALLET = "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51";
+const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/i;
 
 interface ParallaxAppProps {
   initialIndex: RealityIndexSummary;
   initialServerMode: "live" | "demo";
+  initialTokenAudit?: { audit: TokenAuditResult; xray: ApiXrayTrace[] } | null;
 }
 
 type ActiveTab = "token" | "wallet" | "watchlist" | "log";
 
-function searchCohortBadge(tag: TokenCohortTag): string | null {
-  switch (tag) {
-    case "major_stable":
-      return "Major/Stable";
-    case "tokenized_equity":
-      return "Equity";
-    case "protocol_alt":
-      return "Protocol";
-    default:
-      return null;
-  }
-}
-
 export function ParallaxApp({
   initialIndex,
   initialServerMode,
+  initialTokenAudit,
 }: ParallaxAppProps) {
   const searchParams = useSearchParams();
 
   const initialWallet = searchParams.get("wallet")?.trim() || "";
   const initialToken = searchParams.get("token")?.trim() || "";
+  const hasUrlTarget = Boolean(initialWallet || initialToken);
   const initialAuditKind: "token" | "wallet" = initialWallet
     ? "wallet"
     : "token";
@@ -78,19 +68,27 @@ export function ParallaxApp({
   const [inputAddress, setInputAddress] = useState<string>(
     initialWallet || initialToken || ""
   );
-  const [tokenAudit, setTokenAudit] = useState<TokenAuditResult | null>(null);
+  const [tokenAudit, setTokenAudit] = useState<TokenAuditResult | null>(
+    !hasUrlTarget && initialTokenAudit ? initialTokenAudit.audit : null
+  );
   const [walletAudit, setWalletAudit] = useState<WalletAuditResult | null>(null);
+  const [tokenIsSnapshot, setTokenIsSnapshot] = useState(
+    !hasUrlTarget && Boolean(initialTokenAudit)
+  );
   const [trending, setTrending] = useState<TrendingPoolToken[]>([]);
-  const [xrayTraces, setXrayTraces] = useState<ApiXrayTrace[]>([]);
+  const [xrayTraces, setXrayTraces] = useState<ApiXrayTrace[]>(
+    !hasUrlTarget && initialTokenAudit ? initialTokenAudit.xray : []
+  );
   const [xrayOpen, setXrayOpen] = useState(false);
   const [demoMode, setDemoMode] = useState(initialServerMode === "demo");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(hasUrlTarget || !initialTokenAudit);
   const [error, setError] = useState<string | null>(null);
   const [searchResults, setSearchResults] = useState<SearchTokenItem[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchQueryDone, setSearchQueryDone] = useState("");
   const [searchHint, setSearchHint] = useState<string | null>(null);
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   const activeAbortRef = useRef<AbortController | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
@@ -151,6 +149,7 @@ export function ParallaxApp({
       setInputAddress(address);
       if (targetMode === "token") {
         setTokenAudit(null);
+        setTokenIsSnapshot(false);
       } else {
         setWalletAudit(null);
       }
@@ -266,6 +265,10 @@ export function ParallaxApp({
     if (mountedRef.current) return;
     mountedRef.current = true;
 
+    if (!hasUrlTarget && initialTokenAudit) {
+      return;
+    }
+
     let cancelled = false;
     const controller = new AbortController();
     activeAbortRef.current = controller;
@@ -293,6 +296,7 @@ export function ParallaxApp({
           setWalletAudit(json.audit as WalletAuditResult);
         } else {
           setTokenAudit(json.audit as TokenAuditResult);
+          setTokenIsSnapshot(Boolean(json.demoMode || json.mode === "demo"));
         }
         setXrayTraces(json.xray ?? []);
       } catch (err) {
@@ -311,7 +315,13 @@ export function ParallaxApp({
       cancelled = true;
       controller.abort();
     };
-  }, [applyModeFromResponse, initialAuditKind, initialTargetAddress]);
+  }, [
+    applyModeFromResponse,
+    hasUrlTarget,
+    initialAuditKind,
+    initialTargetAddress,
+    initialTokenAudit,
+  ]);
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
@@ -340,7 +350,12 @@ export function ParallaxApp({
     const cleanQ = trimmed.replace(/^\$+/, "").trim();
     searchAbortRef.current?.abort();
 
-    if (!cleanQ || cleanQ.length < 2 || isBase58String(trimmed, 32, 44)) {
+    if (
+      !cleanQ ||
+      cleanQ.length < 2 ||
+      isBase58String(trimmed, 32, 44) ||
+      EVM_ADDRESS_RE.test(trimmed)
+    ) {
       return;
     }
 
@@ -391,6 +406,21 @@ export function ParallaxApp({
     }
 
     setSearchHint(null);
+
+    if (EVM_ADDRESS_RE.test(trimmed)) {
+      activeAbortRef.current?.abort();
+      searchAbortRef.current?.abort();
+      setSearchOpen(false);
+      setSearchResults([]);
+      setSearchQueryDone("");
+      setXrayTraces([]);
+      syncUrlQuery(null);
+      setError(
+        "This is an EVM (0x) address. Parallax audits Solana token mints & wallets only."
+      );
+      return;
+    }
+
     const looksLikeSolanaAddr: boolean = isBase58String(trimmed, 32, 44);
 
     if (!looksLikeSolanaAddr) {
@@ -426,24 +456,30 @@ export function ParallaxApp({
           setSearchQueryDone(cleanQ);
         }
 
-        if (items.length === 1) {
+        if (items.length === 1 && Boolean(items[0].verifiedAssetLabel)) {
           setSearchOpen(false);
           await executeAudit("token", items[0].tokenAddress, true);
           return;
         }
-        if (items.length > 1) {
+        if (items.length >= 1) {
           setSearchOpen(true);
           setSearchHint(
-            `Multiple Solana mints matched "${cleanQ}" — select the pool with the right LP & contract address below.`
+            items.length === 1
+              ? `1 unverified mint matched "${cleanQ}" — verify LP, 24h volume & contract address below before running audit.`
+              : `Multiple Solana mints matched "${cleanQ}" — select the canonical mint with real LP & 24h volume below.`
           );
           return;
         }
         setSearchOpen(false);
+        setXrayTraces([]);
+        syncUrlQuery(null);
         setError(
           `No Solana token found on CoinGecko for '${trimmed}'. Parallax audits Solana tokens & wallets only.`
         );
       } catch (err) {
         if (!controller.signal.aborted) {
+          setXrayTraces([]);
+          syncUrlQuery(null);
           setError(
             err instanceof Error ? err.message : "Failed to search Solana tokens."
           );
@@ -594,16 +630,32 @@ export function ParallaxApp({
                       if (
                         !nextClean ||
                         nextClean.length < 2 ||
-                        isBase58String(nextTrimmed, 32, 44)
+                        isBase58String(nextTrimmed, 32, 44) ||
+                        EVM_ADDRESS_RE.test(nextTrimmed)
                       ) {
                         setSearchResults([]);
                         setSearchQueryDone("");
                         setSearchOpen(false);
                         setSearchLoading(false);
+                      } else if (
+                        nextClean.toLowerCase() !== searchQueryDone.toLowerCase()
+                      ) {
+                        setSearchResults([]);
+                        setSearchQueryDone("");
                       }
                     }}
                     onFocus={() => {
-                      if (searchResults.length > 0) setSearchOpen(true);
+                      const activeCleanQ = inputAddress
+                        .trim()
+                        .replace(/^\$+/, "")
+                        .trim();
+                      if (
+                        activeCleanQ.length >= 2 &&
+                        searchQueryDone.toLowerCase() === activeCleanQ.toLowerCase() &&
+                        searchResults.length > 0
+                      ) {
+                        setSearchOpen(true);
+                      }
                     }}
                     placeholder="Search any Solana ticker (BONK, WIF, JUP) or paste a mint / wallet address..."
                     className="w-full bg-transparent px-3 py-2.5 font-mono text-xs sm:text-sm text-[#181C2E] placeholder:text-slate-400 focus:outline-none"
@@ -624,107 +676,139 @@ export function ParallaxApp({
                 </p>
               ) : null}
 
-              {searchOpen && (searchResults.length > 0 || !searchLoading) ? (
-                <div className="absolute left-0 right-0 z-40 mt-2 rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
-                  {searchResults.length === 0 ? (
-                    <div className="px-4 py-3 text-xs text-slate-500">
-                      No Solana pools matched{" "}
-                      <span className="font-mono font-bold text-[#181C2E]">
-                        {inputAddress.trim()}
-                      </span>{" "}
-                      on CoinGecko (Solana tokens only).
+              {(() => {
+                const activeCleanQ = inputAddress
+                  .trim()
+                  .replace(/^\$+/, "")
+                  .trim();
+                const isFresh =
+                  activeCleanQ.length >= 2 &&
+                  searchQueryDone.toLowerCase() === activeCleanQ.toLowerCase();
+                if (!searchOpen) return null;
+                if (!isFresh && searchLoading) {
+                  return (
+                    <div className="absolute left-0 right-0 z-40 mt-2 rounded-2xl border border-slate-200 bg-white shadow-xl px-4 py-3 text-xs text-slate-500 flex items-center gap-2">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#4F5BFF]" />
+                      Searching Solana mint candidates on CoinGecko...
                     </div>
-                  ) : (
-                    <div>
-                      <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        <span>
-                          Solana Pools on CoinGecko ({searchResults.length})
-                        </span>
-                        {searchResults.length > 1 ? (
-                          <span className="text-amber-700">
-                            Anti-clone check: compare LP &amp; mint before opening
-                          </span>
-                        ) : null}
+                  );
+                }
+                if (!isFresh) return null;
+                return (
+                  <div className="absolute left-0 right-0 z-40 mt-2 rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+                    {searchResults.length === 0 ? (
+                      <div className="px-4 py-3 text-xs text-slate-500">
+                        No Solana mints matched{" "}
+                        <span className="font-mono font-bold text-[#181C2E]">
+                          {inputAddress.trim()}
+                        </span>{" "}
+                        on CoinGecko (Solana tokens only).
                       </div>
-                      <ul className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-                        {searchResults.map((item) => {
-                          const img = sanitizeImageUrl(item.imageUrl);
-                          const cohortLabel = searchCohortBadge(item.cohortTag);
-                          return (
-                            <li key={item.tokenAddress}>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSearchOpen(false);
-                                  setSearchHint(null);
-                                  void executeAudit("token", item.tokenAddress, true);
-                                }}
-                                className="w-full px-4 py-2.5 text-left hover:bg-[#F5F7FF] transition flex items-center justify-between gap-3 tabular-nums"
-                              >
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  {img ? (
-                                    /* eslint-disable-next-line @next/next/no-img-element */
-                                    <img
-                                      src={img}
-                                      alt={item.symbol}
-                                      referrerPolicy="no-referrer"
-                                      className="h-7 w-7 rounded-lg border border-slate-200 object-cover shrink-0 bg-slate-100"
-                                    />
-                                  ) : (
-                                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EEF0FF] text-[11px] font-extrabold text-[#4F5BFF]">
-                                      {item.symbol.slice(0, 2)}
-                                    </div>
-                                  )}
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      <span className="font-extrabold text-xs text-[#181C2E]">
-                                        {formatTicker(item.symbol)}
-                                      </span>
-                                      <span className="truncate text-xs text-slate-500 max-w-[160px]">
-                                        {item.name}
-                                      </span>
-                                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
-                                        {item.dex}
-                                      </span>
-                                      {cohortLabel ? (
-                                        <span className="rounded-full bg-[#EEF0FF] px-1.5 py-0.5 text-[10px] font-bold text-[#4F5BFF]">
-                                          {cohortLabel}
+                    ) : (
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/80 px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          <span>
+                            Solana Mint Candidates ({searchResults.length})
+                          </span>
+                          {searchResults.length > 1 ? (
+                            <span className="text-amber-700">
+                              Anti-clone check: compare LP, 24h Vol &amp; mint before opening
+                            </span>
+                          ) : null}
+                        </div>
+                        <ul className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                          {searchResults.map((item) => {
+                            const img = sanitizeImageUrl(item.imageUrl);
+                            const showImg = Boolean(
+                              img && !brokenImages[item.tokenAddress]
+                            );
+                            return (
+                              <li key={item.tokenAddress}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSearchOpen(false);
+                                    setSearchHint(null);
+                                    void executeAudit("token", item.tokenAddress, true);
+                                  }}
+                                  className="w-full px-4 py-2.5 text-left hover:bg-[#F5F7FF] transition flex items-center justify-between gap-3 tabular-nums"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    {showImg ? (
+                                      /* eslint-disable-next-line @next/next/no-img-element */
+                                      <img
+                                        src={img!}
+                                        alt={item.symbol}
+                                        referrerPolicy="no-referrer"
+                                        onError={() =>
+                                          setBrokenImages((prev) => ({
+                                            ...prev,
+                                            [item.tokenAddress]: true,
+                                          }))
+                                        }
+                                        className="h-7 w-7 rounded-lg border border-slate-200 object-cover shrink-0 bg-slate-100"
+                                      />
+                                    ) : (
+                                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EEF0FF] text-[11px] font-extrabold text-[#4F5BFF] uppercase">
+                                        {item.symbol.slice(0, 2)}
+                                      </div>
+                                    )}
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="font-extrabold text-xs text-[#181C2E]">
+                                          {formatTicker(item.symbol)}
                                         </span>
-                                      ) : null}
-                                      {item.matchingPoolCount > 1 ? (
-                                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
-                                          {item.matchingPoolCount} pools
+                                        <span className="truncate text-xs text-slate-500 max-w-[160px]">
+                                          {item.name}
                                         </span>
-                                      ) : null}
+                                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
+                                          {item.dex}
+                                        </span>
+                                        {item.verifiedAssetLabel ? (
+                                          <span className="rounded-full bg-[#EEF0FF] px-1.5 py-0.5 text-[10px] font-bold text-[#4F5BFF]">
+                                            {item.verifiedAssetLabel}
+                                          </span>
+                                        ) : null}
+                                        {item.skewedLiquidity ? (
+                                          <span className="rounded-full bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                                            Skewed LP
+                                          </span>
+                                        ) : null}
+                                        {item.matchingPoolCount > 1 ? (
+                                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                                            {item.matchingPoolCount} pools
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                      <div className="font-mono text-[10px] text-slate-400">
+                                        {item.tokenAddress.slice(0, 6)}...
+                                        {item.tokenAddress.slice(-6)}
+                                      </div>
                                     </div>
-                                    <div className="font-mono text-[10px] text-slate-400">
-                                      {item.tokenAddress.slice(0, 6)}...
-                                      {item.tokenAddress.slice(-6)}
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    <div className="text-xs font-extrabold text-[#181C2E]">
+                                      LP {formatCompactUsd(item.reserveUsd)}
+                                    </div>
+                                    <div className="text-[10px] text-slate-500">
+                                      24h Vol {formatCompactUsd(item.h24VolumeUsd)}
                                     </div>
                                   </div>
-                                </div>
-                                <div className="text-right shrink-0">
-                                  <div className="text-xs font-extrabold text-[#181C2E]">
-                                    LP {formatCompactUsd(item.reserveUsd)}
-                                  </div>
-                                  <div className="text-[10px] text-slate-500">
-                                    24h Vol {formatCompactUsd(item.h24VolumeUsd)}
-                                  </div>
-                                </div>
-                              </button>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              ) : null}
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Live Trending Solana Strip */}
             {trending.length > 0 ? (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
                 <span className="inline-flex items-center gap-1 shrink-0 text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">
                   <Flame className="h-3.5 w-3.5 text-orange-500" /> Trending:
                 </span>
@@ -745,7 +829,7 @@ export function ParallaxApp({
                     >
                       <span>{formatTicker(item.symbol)}</span>
                       <span className="text-[10px] font-medium text-slate-400">
-                        {formatCompactUsd(item.h24VolumeUsd)}
+                        Vol {formatCompactUsd(item.h24VolumeUsd)}
                       </span>
                     </button>
                   );
@@ -887,6 +971,10 @@ export function ParallaxApp({
               key={tokenAudit.tokenAddress}
               audit={tokenAudit}
               demoMode={demoMode}
+              isSnapshot={tokenIsSnapshot}
+              onRefreshLive={() =>
+                void executeAudit("token", tokenAudit.tokenAddress, true)
+              }
               demoWalletAddresses={demoWalletAddresses}
               onSelectToken={(mint) => void executeAudit("token", mint)}
               onSelectWallet={(addr) => void executeAudit("wallet", addr)}

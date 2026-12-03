@@ -1,11 +1,14 @@
 import { Suspense } from "react";
 import { ParallaxApp } from "@/components/ParallaxApp";
 import { isCoinGeckoConfigured } from "@/lib/coingecko";
-import { getRealityIndexSummary } from "@/lib/reality-index";
+import { getDemoTokenAudit, getRealityIndexSummary } from "@/lib/reality-index";
 
 export default function Home() {
   const summary = getRealityIndexSummary();
   const initialServerMode = isCoinGeckoConfigured() ? "live" : "demo";
+  const initialTokenAudit = getDemoTokenAudit(
+    "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx"
+  );
 
   return (
     <Suspense
@@ -18,6 +21,7 @@ export default function Home() {
       <ParallaxApp
         initialIndex={summary}
         initialServerMode={initialServerMode}
+        initialTokenAudit={initialTokenAudit}
       />
     </Suspense>
   );

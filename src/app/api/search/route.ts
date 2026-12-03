@@ -5,12 +5,15 @@ import {
   CoinGeckoConfigError,
   RequestBudgetExceededError,
   UpstreamBudgetExceededError,
+  getSolanaTokenOverview,
   isCoinGeckoConfigured,
   searchSolanaPools,
   toXrayTrace,
 } from "@/lib/coingecko";
 import {
+  CANONICAL_VERIFIED_MINTS_BY_QUERY,
   type SearchTokenItem,
+  getVerifiedAssetLabel,
   parseNum,
   sanitizeDisplayText,
   sanitizeImageUrl,
@@ -25,9 +28,13 @@ import {
 } from "@/lib/rate-limit";
 import {
   classifyTokenCohort,
+  getSnapshotTokenSearchItem,
   searchDemoSnapshotTokens,
 } from "@/lib/reality-index";
-import { validateMegafilterPayload } from "@/lib/schemas";
+import {
+  validateMegafilterPayload,
+  validateTokenOverviewPayload,
+} from "@/lib/schemas";
 import { isValidSolanaAddress } from "@/lib/solana";
 
 export type { SearchTokenItem } from "@/lib/forensics";
@@ -50,6 +57,19 @@ interface SearchCachePayload {
 }
 
 const searchCache = new CoalescedCache<SearchCachePayload>(200);
+const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/i;
+
+function isSkewedLiquidity(reserveUsd: number, h24VolumeUsd: number): boolean {
+  return reserveUsd >= 1_000_000 && h24VolumeUsd < reserveUsd * 0.01;
+}
+
+function poolRankScore(item: SearchTokenItem): number {
+  const effectiveLiq = Math.min(
+    item.reserveUsd,
+    Math.max(item.h24VolumeUsd * 20, 25_000)
+  );
+  return item.h24VolumeUsd * 10 + effectiveLiq;
+}
 
 export async function GET(request: NextRequest) {
   const rl = checkRateLimit("search", getClientIp(request), 45);
@@ -73,6 +93,20 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  if (EVM_ADDRESS_RE.test(cleanQ)) {
+    return noStoreJson(
+      {
+        error:
+          "This is an EVM (0x) address. Parallax audits Solana token mints & wallets only.",
+        items: [],
+        query: cleanQ,
+        mode: configured ? "live" : "demo",
+        demoMode: !configured,
+      },
+      400
+    );
+  }
+
   if (!configured) {
     const items = searchDemoSnapshotTokens(cleanQ);
     return noStoreJson(
@@ -90,8 +124,9 @@ export async function GET(request: NextRequest) {
 
   try {
     const result = await searchCache.getOrRun(cacheKey, async () => {
+      const deadlineMs = Date.now() + 9_000;
       const res = await searchSolanaPools(cleanQ, {
-        deadlineMs: Date.now() + 8_000,
+        deadlineMs,
         allowRetry: false,
       });
 
@@ -180,6 +215,8 @@ export async function GET(request: NextRequest) {
               : null,
           imageUrl,
           cohortTag: classifyTokenCohort(symbol, tokenAddress),
+          verifiedAssetLabel: getVerifiedAssetLabel(tokenAddress),
+          skewedLiquidity: isSkewedLiquidity(reserveUsd, h24VolumeUsd),
           matchingPoolCount: 1,
         };
 
@@ -187,11 +224,11 @@ export async function GET(request: NextRequest) {
         if (!existing) {
           byMint.set(tokenAddress, candidate);
         } else {
-          const best =
-            candidate.reserveUsd + candidate.h24VolumeUsd >
-            existing.reserveUsd + existing.h24VolumeUsd
-              ? candidate
-              : existing;
+          const preferCandidate =
+            Boolean(existing.skewedLiquidity) !== Boolean(candidate.skewedLiquidity)
+              ? !candidate.skewedLiquidity
+              : poolRankScore(candidate) > poolRankScore(existing);
+          const best = preferCandidate ? candidate : existing;
           byMint.set(tokenAddress, {
             ...best,
             matchingPoolCount: existing.matchingPoolCount + 1,
@@ -199,15 +236,127 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      const xray: ApiXrayTrace[] = [
+        toXrayTrace(
+          "Solana Pool Search",
+          "https://docs.coingecko.com/reference/search-pools",
+          res
+        ),
+      ];
+
+      // Ensure canonical verified Solana mints (e.g. Wormhole HYPE, WETH, WSOL) aren't buried by spoofed CLMM pools
+      const canonicalRefs =
+        CANONICAL_VERIFIED_MINTS_BY_QUERY[cleanQ.toUpperCase()] ?? [];
+      const missingCanonical = canonicalRefs
+        .filter((ref) => !byMint.has(ref.mint))
+        .slice(0, 2);
+
+      if (missingCanonical.length > 0 && deadlineMs - Date.now() >= 2_500) {
+        const overviewResults = await Promise.allSettled(
+          missingCanonical.map((ref) =>
+            getSolanaTokenOverview(ref.mint, {
+              deadlineMs,
+              allowRetry: false,
+            })
+          )
+        );
+
+        overviewResults.forEach((ovRes, idx) => {
+          const ref = missingCanonical[idx];
+          if (ovRes.status === "fulfilled") {
+            const ov = validateTokenOverviewPayload(ovRes.value.data);
+            if (ov) {
+              const attrs = ov.data.attributes;
+              const primaryPool = ov.included?.[0];
+              const reserveUsd = Math.max(
+                0,
+                parseNum(
+                  primaryPool?.attributes?.reserve_in_usd ??
+                    attrs.total_reserve_in_usd
+                )
+              );
+              const h24VolumeUsd = Math.max(
+                0,
+                parseNum(
+                  attrs.volume_usd?.h24 ??
+                    primaryPool?.attributes?.volume_usd?.h24
+                )
+              );
+              const sym =
+                sanitizeDisplayText(attrs.symbol, ref.symbol, 20).replace(
+                  /^\$+/,
+                  ""
+                ) || ref.symbol;
+              byMint.set(ref.mint, {
+                tokenAddress: ref.mint,
+                poolAddress:
+                  typeof primaryPool?.attributes?.address === "string"
+                    ? primaryPool.attributes.address
+                    : "",
+                symbol: sym,
+                name: sanitizeDisplayText(attrs.name, ref.name, 48),
+                dex: sanitizeDisplayText(
+                  primaryPool?.relationships?.dex?.data?.id,
+                  "solana",
+                  24
+                ),
+                priceUsd: Math.max(
+                  0,
+                  parseNum(
+                    attrs.price_usd ??
+                      primaryPool?.attributes?.base_token_price_usd
+                  )
+                ),
+                reserveUsd,
+                h24VolumeUsd,
+                poolCreatedAt:
+                  typeof primaryPool?.attributes?.pool_created_at === "string"
+                    ? primaryPool.attributes.pool_created_at
+                    : null,
+                imageUrl: sanitizeImageUrl(attrs.image_url),
+                cohortTag: classifyTokenCohort(sym, ref.mint),
+                verifiedAssetLabel:
+                  getVerifiedAssetLabel(ref.mint) ?? ref.label,
+                skewedLiquidity: false,
+                matchingPoolCount: Math.max(1, ov.included?.length ?? 1),
+              });
+              xray.push(
+                toXrayTrace(
+                  `Canonical Mint Check (${ref.symbol})`,
+                  "https://docs.coingecko.com/reference/token-data-contract-address",
+                  ovRes.value
+                )
+              );
+              return;
+            }
+          }
+          const snapItem = getSnapshotTokenSearchItem(ref.mint);
+          if (snapItem) {
+            byMint.set(ref.mint, snapItem);
+          }
+        });
+      }
+
       const normQ = cleanQ.toLowerCase();
       const items = Array.from(byMint.values())
         .sort((a, b) => {
-          const aExact = a.symbol.toLowerCase() === normQ ? 1 : 0;
-          const bExact = b.symbol.toLowerCase() === normQ ? 1 : 0;
-          if (aExact !== bExact) return bExact - aExact;
-          return (
-            b.reserveUsd + b.h24VolumeUsd - (a.reserveUsd + a.h24VolumeUsd)
-          );
+          const skewedDiff =
+            (a.skewedLiquidity ? 1 : 0) - (b.skewedLiquidity ? 1 : 0);
+          if (skewedDiff !== 0) return skewedDiff;
+
+          const verifiedDiff =
+            (b.verifiedAssetLabel ? 1 : 0) - (a.verifiedAssetLabel ? 1 : 0);
+          if (verifiedDiff !== 0) return verifiedDiff;
+
+          const exactDiff =
+            (b.symbol.toLowerCase() === normQ ? 1 : 0) -
+            (a.symbol.toLowerCase() === normQ ? 1 : 0);
+          if (exactDiff !== 0) return exactDiff;
+
+          if (b.h24VolumeUsd !== a.h24VolumeUsd) {
+            return b.h24VolumeUsd - a.h24VolumeUsd;
+          }
+          return poolRankScore(b) - poolRankScore(a);
         })
         .slice(0, 8);
 
@@ -223,13 +372,7 @@ export async function GET(request: NextRequest) {
             query: cleanQ,
             mode: "live",
             demoMode: false,
-            xray: [
-              toXrayTrace(
-                "Solana Pool Search",
-                "https://docs.coingecko.com/reference/search-pools",
-                res
-              ),
-            ],
+            xray,
           },
         },
       };

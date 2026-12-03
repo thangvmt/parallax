@@ -195,7 +195,7 @@ export function WalletAuditView({
 
   return (
     <div className="space-y-5">
-      {audit.coverage.degraded ? (
+      {audit.coverage.degraded && audit.verdictTone !== "red" ? (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3 text-xs font-medium text-amber-900 flex items-start gap-2.5">
           <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
           <div>
@@ -218,10 +218,10 @@ export function WalletAuditView({
                   {audit.fetchedAt
                     ? demoMode
                       ? `Snapshot ${audit.fetchedAt.slice(0, 10)}`
-                      : `Live · ${audit.fetchedAt.slice(11, 16)} UTC`
+                      : `Fetched ${audit.fetchedAt.slice(11, 16)} UTC`
                     : demoMode
                       ? "Snapshot"
-                      : "Live"}
+                      : "Fetched"}
                 </span>
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -281,7 +281,7 @@ export function WalletAuditView({
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <div className={`text-3xl font-extrabold ${toneColors}`}>
                 {audit.copyabilityScore !== null ? (
@@ -375,7 +375,9 @@ export function WalletAuditView({
                   {unmasking ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : unmaskRows ? (
-                    "Retry Co-Signer Lookup"
+                    unmaskRows.some((r) => !r.rpcErrored)
+                      ? "Re-run Co-Signer Lookup"
+                      : "Retry Co-Signer Lookup"
                   ) : (
                     "Inspect Co-Signers (RPC)"
                   )}
@@ -754,6 +756,9 @@ export function WalletAuditView({
             </h3>
             <p className="text-xs text-slate-500">
               Estimated strictly from CoinGecko 1m pool candles (averaged by unique txHash, {audit.ohlcvMatchedTrades}/{audit.recentTradesCount} raw swap legs matched); unmatched rows show &ldquo;No 1m candle&rdquo;.
+            </p>
+            <p className="mt-1 text-[11px] font-semibold text-[#4F5BFF] sm:hidden">
+              Swipe horizontally to view Copy Price, Drag &amp; Status &rarr;
             </p>
           </div>
         </div>

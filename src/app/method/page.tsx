@@ -54,10 +54,10 @@ export default function MethodPage() {
               <strong>Recent Buys (Concentration vs Micro-Spam):</strong> Fetches the
               last 300 pool swaps via{" "}
               <code className="font-mono">/pools/&#123;pool&#125;/trades</code>{" "}
-              (minimum 10 buys required). Evaluates both micro-buy share (&lt;$15)
-              and <code className="font-mono">uniqueBuyers</code> concentration
-              (buys/wallet) so genuine retail activity across many wallets is not
-              confused with concentrated maker-bot churn.
+              (minimum 5 buys to evaluate; 10+ for flag). Evaluates both micro-buy
+              share (&lt;$15) and <code className="font-mono">uniqueBuyers</code>{" "}
+              concentration (buys/wallet) so genuine retail or deep-pool institutional
+              activity is not confused with concentrated micro-buy maker-bot spam.
             </li>
             <li>
               <strong>Main Pool vs Clones, Liquidity &amp; Authorities:</strong>{" "}
@@ -149,16 +149,22 @@ export default function MethodPage() {
           <p className="text-xs text-slate-600 leading-relaxed">
             <strong>Non-Human Top 20</strong> measures Top-20 DEX leaderboard
             copyability (bots/arb vs human-paced buyers), not whether an asset
-            is a scam. The 30 CoinGecko Megafilter pools split into 4 clean cohorts:{" "}
+            is a scam. The 30 CoinGecko Megafilter pools split into{" "}
+            <strong>3 non-overlapping groups + All 30</strong>:{" "}
             <strong>17 Memecoins</strong>, <strong>5 Protocol Alts</strong> ({" "}
             <code className="font-mono">$MET</code>, <code className="font-mono">$CLOUD</code>,{" "}
             <code className="font-mono">$BP</code>, <code className="font-mono">$CARDS</code>,{" "}
-            <code className="font-mono">$BIRB</code>),{" "}
-            <strong>5 Bridged Majors &amp; Stables</strong> (<code className="font-mono">$HYPE</code>,{" "}
+            <code className="font-mono">$BIRB</code>), and{" "}
+            <strong>8 Majors &amp; Equities</strong> (<code className="font-mono">$HYPE</code>,{" "}
             <code className="font-mono">$cbBTC</code>, <code className="font-mono">$PYUSD</code>,{" "}
-            <code className="font-mono">$USD1</code>, <code className="font-mono">$CASH</code>),
-            and <strong>3 Tokenized Equities</strong> (<code className="font-mono">$SPCXx</code>,{" "}
-            <code className="font-mono">$CRCLx</code>, <code className="font-mono">$ANT</code>).
+            <code className="font-mono">$USD1</code>, <code className="font-mono">$CASH</code>,{" "}
+            <code className="font-mono">$SPCXx</code>, <code className="font-mono">$CRCLx</code>,{" "}
+            <code className="font-mono">$ANT</code>). Across all 30 pools,{" "}
+            {summary.overallAggregates.repeatOffenderWallets}/
+            {summary.overallAggregates.uniqueWallets} unique wallets (
+            {summary.overallAggregates.repeatOffenderSlotCount}/
+            {summary.overallAggregates.totalSlots} Top-20 slots) appear in 2+
+            pools as non-human repeat operators.
           </p>
           <div className="grid gap-3 sm:grid-cols-2 text-xs tabular-nums">
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
@@ -166,7 +172,8 @@ export default function MethodPage() {
                 All 30 Qualifying Pools
               </div>
               <div className="mt-1 text-base font-extrabold text-[#181C2E]">
-                {all30.uncopyablePnlPct}% Non-Human ({formatCompactUsd(all30.headlinePnlUsd)})
+                {formatCompactUsd(all30.uncopyablePnlUsd)} non-human of{" "}
+                {formatCompactUsd(all30.headlinePnlUsd)} sample ({all30.uncopyablePnlPct}%)
               </div>
               <div className="text-slate-600 mt-0.5">
                 {all30.humanSlots}/{all30.totalSlots} human-paced upper-bound slots (
