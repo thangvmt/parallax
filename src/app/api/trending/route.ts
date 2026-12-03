@@ -6,6 +6,7 @@ import {
   RequestBudgetExceededError,
   UpstreamBudgetExceededError,
   getSolanaMegafilterPools,
+  isCoinGeckoConfigured,
   toXrayTrace,
 } from "@/lib/coingecko";
 import {
@@ -21,6 +22,7 @@ import {
   noStoreJson,
   rateLimitResponse,
 } from "@/lib/rate-limit";
+import { getDemoTrending } from "@/lib/reality-index";
 import { validateMegafilterPayload } from "@/lib/schemas";
 
 export const maxDuration = 30;
@@ -52,6 +54,14 @@ export async function GET(request: NextRequest) {
   const rl = checkRateLimit("trending", getClientIp(request), 60);
   if (!rl.allowed) {
     return rateLimitResponse(rl.resetSec);
+  }
+
+  if (!isCoinGeckoConfigured()) {
+    return applyCacheHeaders(
+      NextResponse.json({ ...getDemoTrending(), demoMode: true }),
+      300,
+      600
+    );
   }
 
   try {

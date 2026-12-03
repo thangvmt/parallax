@@ -1,4 +1,5 @@
-import { connection, NextResponse } from "next/server";
+import { NextResponse, connection } from "next/server";
+import { isCoinGeckoConfigured } from "@/lib/coingecko";
 
 export async function GET() {
   await connection();
@@ -6,6 +7,8 @@ export async function GET() {
     {
       status: "ok",
       app: "parallax",
+      mode: isCoinGeckoConfigured() ? "live" : "demo",
+      timestamp: new Date().toISOString(),
     },
     {
       headers: {

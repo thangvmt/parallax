@@ -22,6 +22,7 @@ import {
   noStoreJson,
   rateLimitResponse,
 } from "@/lib/rate-limit";
+import { getDemoTokenAudit } from "@/lib/reality-index";
 import {
   validateTokenInfoPayload,
   validateTokenOverviewPayload,
@@ -59,8 +60,19 @@ export async function GET(request: NextRequest) {
     return noStoreJson({ error: "Invalid Solana token address." }, 400);
   }
   if (!isCoinGeckoConfigured()) {
+    const demo = getDemoTokenAudit(address);
+    if (demo) {
+      return applyCacheHeaders(
+        NextResponse.json({ ...demo, demoMode: true }),
+        300,
+        600
+      );
+    }
     return noStoreJson(
-      { error: "COINGECKO_API_KEY is not configured on the server." },
+      {
+        error:
+          "Running in Zero-Key Demo Mode (30 indexed tokens available offline). Add COINGECKO_API_KEY to .env.local to audit any arbitrary Solana token live.",
+      },
       503
     );
   }

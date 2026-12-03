@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { CoinGeckoApiError, getSolanaTokenOverview } from "@/lib/coingecko";
+import {
+  CoinGeckoApiError,
+  getSolanaTokenOverview,
+  isCoinGeckoConfigured,
+} from "@/lib/coingecko";
 import {
   CoalescedCache,
   applyCacheHeaders,
@@ -8,6 +12,10 @@ import {
   noStoreJson,
   rateLimitResponse,
 } from "@/lib/rate-limit";
+import {
+  getDemoTokenAudit,
+  getDemoWalletAudit,
+} from "@/lib/reality-index";
 import { validateTokenOverviewPayload } from "@/lib/schemas";
 import { inspectSolanaAccount, isValidSolanaAddress } from "@/lib/solana";
 
@@ -31,6 +39,36 @@ export async function GET(request: NextRequest) {
     return noStoreJson(
       { error: "Please enter a valid Solana token mint or wallet address." },
       400
+    );
+  }
+
+  if (!isCoinGeckoConfigured()) {
+    if (getDemoTokenAudit(address)) {
+      return applyCacheHeaders(
+        NextResponse.json({ address, kind: "token", demoMode: true }),
+        300,
+        600
+      );
+    }
+    if (getDemoWalletAudit(address)) {
+      return applyCacheHeaders(
+        NextResponse.json({ address, kind: "wallet", demoMode: true }),
+        300,
+        600
+      );
+    }
+    const inspection = await inspectSolanaAccount(
+      address,
+      Date.now() + 3_500
+    );
+    return noStoreJson(
+      {
+        address,
+        kind: inspection.kind === "mint" ? "token" : "wallet",
+        demoMode: true,
+        ...(inspection.rpcErrored ? { degraded: true } : {}),
+      },
+      200
     );
   }
 

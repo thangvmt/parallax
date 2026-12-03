@@ -28,6 +28,7 @@ import {
   noStoreJson,
   rateLimitResponse,
 } from "@/lib/rate-limit";
+import { getDemoWalletAudit } from "@/lib/reality-index";
 import {
   validatePoolOhlcvPayload,
   validateWalletBalancesPayload,
@@ -92,8 +93,19 @@ export async function GET(request: NextRequest) {
     return noStoreJson({ error: "Invalid Solana wallet address." }, 400);
   }
   if (!isCoinGeckoConfigured()) {
+    const demo = getDemoWalletAudit(address);
+    if (demo) {
+      return applyCacheHeaders(
+        NextResponse.json({ ...demo, demoMode: true }),
+        300,
+        600
+      );
+    }
     return noStoreJson(
-      { error: "COINGECKO_API_KEY is not configured on the server." },
+      {
+        error:
+          "Running in Zero-Key Demo Mode (2 sample wallets available offline: STONK #6 Human Whale and FOMO App Relayer). Add COINGECKO_API_KEY to .env.local to replay any arbitrary Solana wallet live.",
+      },
       503
     );
   }

@@ -1,7 +1,12 @@
 import { Suspense } from "react";
 import { ParallaxApp } from "@/components/ParallaxApp";
+import { isCoinGeckoConfigured } from "@/lib/coingecko";
+import { getRealityIndexSummary } from "@/lib/reality-index";
 
 export default function Home() {
+  const summary = getRealityIndexSummary();
+  const initialServerMode = isCoinGeckoConfigured() ? "live" : "demo";
+
   return (
     <Suspense
       fallback={
@@ -10,7 +15,10 @@ export default function Home() {
         </div>
       }
     >
-      <ParallaxApp />
+      <ParallaxApp
+        initialIndex={summary}
+        initialServerMode={initialServerMode}
+      />
     </Suspense>
   );
 }

@@ -44,11 +44,23 @@ function transpileFile(relSrc, outRel) {
     },
   }).outputText;
 
+  const snapPath = path.join(ROOT_DIR, "src", "data", "reality-index-snapshot.json").replace(/\\/g, "/");
+  const demoWalletsPath = path.join(ROOT_DIR, "src", "data", "demo-wallets.json").replace(/\\/g, "/");
+
   js = js
+    .replace(
+      /import rawDemoWallets from "\.\.\/data\/demo-wallets\.json";/,
+      `import fs from "node:fs";\nconst rawDemoWallets = JSON.parse(fs.readFileSync(${JSON.stringify(demoWalletsPath)}, "utf8"));`
+    )
+    .replace(
+      /import rawSnapshot from "\.\.\/data\/reality-index-snapshot\.json";/,
+      `const rawSnapshot = JSON.parse(fs.readFileSync(${JSON.stringify(snapPath)}, "utf8"));`
+    )
     .replace(/from\s+"next\/server";/g, 'from "./next-server-stub.mjs";')
     .replace(/from\s+"@\/lib\/coingecko";/g, 'from "./coingecko.mjs";')
     .replace(/from\s+"@\/lib\/forensics";/g, 'from "./forensics.mjs";')
     .replace(/from\s+"@\/lib\/rate-limit";/g, 'from "./rate-limit.mjs";')
+    .replace(/from\s+"@\/lib\/reality-index";/g, 'from "./reality-index.mjs";')
     .replace(/from\s+"@\/lib\/schemas";/g, 'from "./schemas.mjs";')
     .replace(/from\s+"@\/lib\/solana";/g, 'from "./solana.mjs";')
     .replace(/from\s+"\.\/rate-limit";/g, 'from "./rate-limit.mjs";')
@@ -64,10 +76,14 @@ transpileFile("src/lib/forensics.ts", "forensics.mjs");
 transpileFile("src/lib/schemas.ts", "schemas.mjs");
 transpileFile("src/lib/solana.ts", "solana.mjs");
 transpileFile("src/lib/coingecko.ts", "coingecko.mjs");
+const realityIndexHref = transpileFile("src/lib/reality-index.ts", "reality-index.mjs");
 const walletRouteHref = transpileFile("src/app/api/audit/wallet/route.ts", "wallet-route.mjs");
+const tokenRouteHref = transpileFile("src/app/api/audit/token/route.ts", "token-route.mjs");
 const trendingRouteHref = transpileFile("src/app/api/trending/route.ts", "trending-route.mjs");
 
+const realityIndex = await import(realityIndexHref);
 const walletRoute = await import(walletRouteHref);
+const tokenRoute = await import(tokenRouteHref);
 const trendingRoute = await import(trendingRouteHref);
 
 test.after(() => {
@@ -94,9 +110,74 @@ function jsonRes(body, status = 200) {
 const VALID_WALLET_1 = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
 const VALID_WALLET_2 = "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk";
 const VALID_WALLET_3 = "4GQeEya6ZTwvXre4Br6ZfDyfe2WQMkcDz2QbkJZazVqS";
+const UNINDEXED_ADDRESS = "2xGeHfqdPPNhg6ehu1TjtgJFUePySZNmSwzrZsc59RPp";
 const TOKEN_MINT = "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx";
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const POOL_ADDR = "Cek7ZofJtYcgTMhXWxQcFhFEW6TMfMdUUjEja1nmbEyF";
+
+test("reality-index cohorts match exact snapshot partitions (24 memes, 30 all, 2 xStocks)", () => {
+  const summary = realityIndex.getRealityIndexSummary();
+  assert.equal(summary.tokens.length, 30);
+  assert.equal(summary.cohorts.all_30.tokenCount, 30);
+  assert.equal(summary.cohorts.all_30.totalSlots, 600);
+  assert.equal(summary.cohorts.memes_24.tokenCount, 24);
+  assert.equal(summary.cohorts.memes_24.totalSlots, 480);
+  assert.equal(summary.cohorts.memes_24.humanSlots, 92);
+  assert.equal(summary.cohorts.xstocks_2.tokenCount, 2);
+  assert.equal(summary.cohorts.xstocks_2.totalSlots, 40);
+  assert.equal(summary.cohorts.xstocks_2.humanSlots, 0);
+});
+
+test("Zero-Key Demo Mode works offline when API key unset, and NEVER triggers when key IS set", async () => {
+  const prevKey = process.env.COINGECKO_API_KEY;
+  const prevFetch = globalThis.fetch;
+
+  delete process.env.COINGECKO_API_KEY;
+  let fetchCalled = 0;
+  globalThis.fetch = async () => {
+    fetchCalled += 1;
+    return jsonRes({ error: "network blocked" }, 502);
+  };
+
+  try {
+    const tokDemo = await tokenRoute.GET(
+      makeMockRequest(`http://localhost/api/audit/token?address=${TOKEN_MINT}`, "203.0.113.31")
+    );
+    assert.equal(tokDemo.status, 200);
+    const tokJson = await tokDemo.json();
+    assert.equal(tokJson.demoMode, true);
+    assert.equal(tokJson.audit.symbol, "STONK");
+    assert.equal(tokJson.audit.degraded, false);
+
+    const walDemo = await walletRoute.GET(
+      makeMockRequest(`http://localhost/api/audit/wallet?address=${VALID_WALLET_1}`, "203.0.113.32")
+    );
+    assert.equal(walDemo.status, 200);
+    const walJson = await walDemo.json();
+    assert.equal(walJson.demoMode, true);
+    assert.equal(walJson.audit.walletAddress, VALID_WALLET_1);
+
+    const unindexedTok = await tokenRoute.GET(
+      makeMockRequest(`http://localhost/api/audit/token?address=${UNINDEXED_ADDRESS}`, "203.0.113.33")
+    );
+    assert.equal(unindexedTok.status, 503);
+    assert.equal(unindexedTok.headers.get("cache-control"), "no-store");
+    assert.equal(fetchCalled, 0);
+
+    // Now set an API key and simulate live upstream 502 failure: MUST fail closed (502), NOT fall back to demo!
+    process.env.COINGECKO_API_KEY = "live-mode-test-key";
+    const liveFail = await tokenRoute.GET(
+      makeMockRequest(`http://localhost/api/audit/token?address=${TOKEN_MINT}`, "203.0.113.34")
+    );
+    assert.equal(liveFail.status, 502);
+    assert.equal(liveFail.headers.get("cache-control"), "no-store");
+    assert.ok(fetchCalled > 0);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
+    else process.env.COINGECKO_API_KEY = prevKey;
+  }
+});
 
 test("wallet route returns Insufficient Data + no-store when HTTP 200 omits realized PnL", async () => {
   const prevKey = process.env.COINGECKO_API_KEY;
@@ -111,7 +192,7 @@ test("wallet route returns Insufficient Data + no-store when HTTP 200 omits real
         data: {
           id: VALID_WALLET_1,
           type: "wallet_pnl",
-          attributes: { wallet_address: VALID_WALLET_1, token_stats: [] }, // missing total_realized_pnl_usd
+          attributes: { wallet_address: VALID_WALLET_1, token_stats: [] },
         },
       });
     }
@@ -244,7 +325,6 @@ test("wallet route withholds green & cache when OHLCV has wrong orientation / no
       });
     }
     if (u.includes("/ohlcv/")) {
-      // Wrong base token (SOL_MINT instead of TOKEN_MINT)
       return jsonRes({
         data: { id: POOL_ADDR, type: "ohlcv", attributes: { ohlcv_list: [[t0, 0.1, 0.101, 0.099, 0.1005, 1000]] } },
         meta: { base: { address: SOL_MINT, symbol: "SOL" } },
