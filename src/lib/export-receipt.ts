@@ -32,6 +32,23 @@ function triggerDownload(canvas: HTMLCanvasElement, filename: string) {
   document.body.removeChild(a);
 }
 
+async function resolveCanvasFont(): Promise<string> {
+  if (typeof document !== "undefined" && document.fonts?.ready) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Ignore font readiness check failure
+    }
+  }
+  if (typeof window !== "undefined" && document.body) {
+    const computed = window.getComputedStyle(document.body).fontFamily;
+    if (computed && computed.trim()) {
+      return computed;
+    }
+  }
+  return "system-ui, -apple-system, sans-serif";
+}
+
 function setupCanvas(): {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
@@ -50,7 +67,6 @@ function setupCanvas(): {
   }
   ctx.scale(scale, scale);
 
-  // Tactile off-white canvas
   ctx.fillStyle = "#F4F5F9";
   ctx.fillRect(0, 0, w, h);
 
@@ -63,20 +79,59 @@ function setupCanvas(): {
   return { canvas, ctx, w, h };
 }
 
-export function exportTokenReceiptPng(audit: TokenAuditResult) {
-  const { canvas, ctx, w, h } = setupCanvas();
-  const fontFamily = "'Plus Jakarta Sans', system-ui, sans-serif";
+function drawFooter(
+  ctx: CanvasRenderingContext2D,
+  fontFamily: string,
+  h: number,
+  subtitle: string
+) {
+  const prefix = "Data by CoinGecko API";
+  ctx.fillStyle = "#334155";
+  ctx.font = `700 12px ${fontFamily}`;
+  ctx.fillText(prefix, 48, h - 28);
+  const prefixWidth = ctx.measureText(prefix).width;
 
-  // Header two-tone headline
+  ctx.fillStyle = "#64748B";
+  ctx.font = `500 12px ${fontFamily}`;
+  ctx.fillText(subtitle, 48 + prefixWidth + 6, h - 28);
+}
+
+function wrapLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string[] {
+  const words = text.split(/\s+/);
+  const lines: string[] = [];
+  let current = "";
+
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word;
+    if (ctx.measureText(next).width <= maxWidth) {
+      current = next;
+    } else {
+      if (current) lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+export async function exportTokenReceiptPng(audit: TokenAuditResult) {
+  const fontFamily = await resolveCanvasFont();
+  const { canvas, ctx, w, h } = setupCanvas();
+
   ctx.fillStyle = "#181C2E";
   ctx.font = `800 34px ${fontFamily}`;
-  ctx.fillText(`$${audit.symbol} Top Trader Audit.`, 48, 68);
+  ctx.fillText(`$${audit.symbol} Top Trader Audit.`, 48, 68, w - 410);
 
   ctx.fillStyle = "#4F5BFF";
   ctx.fillText(
     `${audit.uncopyablePct}% of top ${audit.totalTradersAnalyzed} traders can't be copied.`,
     48,
-    110
+    110,
+    w - 410
   );
 
   ctx.fillStyle = "#64748B";
@@ -84,44 +139,53 @@ export function exportTokenReceiptPng(audit: TokenAuditResult) {
   ctx.fillText(
     `Token: ${audit.tokenAddress.slice(0, 6)}...${audit.tokenAddress.slice(-6)} · MC ${formatCompactUsd(audit.marketCapUsd)} · 24h Vol ${formatCompactUsd(audit.volume24hUsd)}`,
     48,
-    140
+    140,
+    w - 410
   );
 
-  // Dark Navy Summary Badge top-right
-  drawRoundedRect(ctx, w - 340, 34, 292, 92, 16);
+  // Dark Navy Summary Badge top-right with measured horizontal layout
+  const badgeX = w - 348;
+  const badgeY = 34;
+  const badgeW = 300;
+  drawRoundedRect(ctx, badgeX, badgeY, badgeW, 92, 16);
   ctx.fillStyle = "#181C2E";
   ctx.fill();
 
   ctx.fillStyle = "#94A3B8";
   ctx.font = `700 10px ${fontFamily}`;
-  ctx.fillText("PARALLAX AUDIT · SOLANA", w - 318, 60);
+  ctx.fillText("PARALLAX AUDIT · SOLANA", badgeX + 20, badgeY + 26);
 
+  let cursorX = badgeX + 20;
+  const pctNum = `${audit.uncopyablePct}%`;
   ctx.fillStyle = "#F87171";
-  ctx.font = `800 24px ${fontFamily}`;
-  ctx.fillText(`${audit.uncopyablePct}%`, w - 318, 98);
-  ctx.fillStyle = "#CBD5E1";
-  ctx.font = `600 13px ${fontFamily}`;
-  ctx.fillText("Uncopyable", w - 252, 97);
+  ctx.font = `800 22px ${fontFamily}`;
+  ctx.fillText(pctNum, cursorX, badgeY + 64);
+  cursorX += ctx.measureText(pctNum).width + 6;
 
+  ctx.fillStyle = "#CBD5E1";
+  ctx.font = `600 12.5px ${fontFamily}`;
+  ctx.fillText("Uncopyable", cursorX, badgeY + 63);
+  cursorX += ctx.measureText("Uncopyable").width + 16;
+
+  const humanNum = `${audit.humanCount}/${audit.totalTradersAnalyzed}`;
   ctx.fillStyle = "#34D399";
-  ctx.font = `800 24px ${fontFamily}`;
-  ctx.fillText(`${audit.humanCount}/${audit.totalTradersAnalyzed}`, w - 154, 98);
-  ctx.fillStyle = "#CBD5E1";
-  ctx.font = `600 13px ${fontFamily}`;
-  ctx.fillText("Human", w - 102, 97);
+  ctx.font = `800 22px ${fontFamily}`;
+  ctx.fillText(humanNum, cursorX, badgeY + 64);
+  cursorX += ctx.measureText(humanNum).width + 6;
 
-  // Ceramic card
+  ctx.fillStyle = "#CBD5E1";
+  ctx.font = `600 12.5px ${fontFamily}`;
+  ctx.fillText("Human", cursorX, badgeY + 63);
+
+  // Clipped Ceramic Table Card
+  ctx.save();
   drawRoundedRect(ctx, 48, 166, w - 96, 444, 20);
   ctx.fillStyle = "#FFFFFF";
   ctx.fill();
-  ctx.strokeStyle = "rgba(24,28,46,0.08)";
-  ctx.lineWidth = 1;
-  ctx.stroke();
+  ctx.clip();
 
-  // Table header
   ctx.fillStyle = "#F8FAFC";
-  drawRoundedRect(ctx, 48, 166, w - 96, 42, 20);
-  ctx.fill();
+  ctx.fillRect(48, 166, w - 96, 42);
   ctx.fillStyle = "#64748B";
   ctx.font = `700 11px ${fontFamily}`;
   ctx.fillText("#", 74, 192);
@@ -136,10 +200,10 @@ export function exportTokenReceiptPng(audit: TokenAuditResult) {
     const y = 212 + idx * 49;
     if (row.copyable) {
       ctx.fillStyle = "#F2FCF6";
-      ctx.fillRect(49, y, w - 98, 49);
+      ctx.fillRect(48, y, w - 96, 49);
     } else if (row.category === "ZERO_BUY_DUMPER") {
       ctx.fillStyle = "#FFF5F5";
-      ctx.fillRect(49, y, w - 98, 49);
+      ctx.fillRect(48, y, w - 96, 49);
     }
 
     ctx.strokeStyle = "#EEF1F6";
@@ -186,33 +250,41 @@ export function exportTokenReceiptPng(audit: TokenAuditResult) {
           ? "#B45309"
           : "#B91C1C";
     ctx.font = `700 12.5px ${fontFamily}`;
-    ctx.fillText(row.label, 910, y + 30);
+    ctx.fillText(row.label, 910, y + 30, 225);
   });
+  ctx.restore();
 
-  // Footer
-  ctx.fillStyle = "#334155";
-  ctx.font = `700 12px ${fontFamily}`;
-  ctx.fillText("Data by CoinGecko API", 48, h - 28);
-  ctx.fillStyle = "#64748B";
-  ctx.font = `500 12px ${fontFamily}`;
-  ctx.fillText(
-    " · Parallax Solana Analytics · Informational only, not financial advice",
-    185,
-    h - 28
+  drawRoundedRect(ctx, 48, 166, w - 96, 444, 20);
+  ctx.strokeStyle = "rgba(24,28,46,0.08)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  drawFooter(
+    ctx,
+    fontFamily,
+    h,
+    "· Parallax Solana Analytics · Informational only, not financial advice"
   );
 
   triggerDownload(canvas, `parallax-${audit.symbol.toLowerCase()}-audit.png`);
 }
 
-export function exportWalletReceiptPng(
+export async function exportWalletReceiptPng(
   audit: WalletAuditResult,
   selectedDelaySec: LatencyPresetSeconds
 ) {
+  const fontFamily = await resolveCanvasFont();
   const { canvas, ctx, w, h } = setupCanvas();
-  const fontFamily = "'Plus Jakarta Sans', system-ui, sans-serif";
   const preset =
     audit.latencyPresets.find((p) => p.delaySec === selectedDelaySec) ??
     audit.latencyPresets[1];
+
+  const dragPctText =
+    preset.dragPct !== null ? `-${preset.dragPct.toFixed(2)}%` : "N/A";
+  const costText =
+    preset.estimatedCostPer1000Usd !== null
+      ? `-$${preset.estimatedCostPer1000Usd}`
+      : "N/A";
 
   ctx.fillStyle = "#181C2E";
   ctx.font = `800 34px ${fontFamily}`;
@@ -224,20 +296,21 @@ export function exportWalletReceiptPng(
 
   ctx.fillStyle = "#4F5BFF";
   ctx.fillText(
-    `Copyable score ${audit.copyabilityScore}/100 · ${preset.label} latency drag -${preset.dragPct.toFixed(2)}%`,
+    `Copyable score ${audit.copyabilityScore}/100 · ${preset.label} latency drag ${dragPctText}`,
     48,
-    110
+    110,
+    w - 96
   );
 
   ctx.fillStyle = "#64748B";
   ctx.font = `500 14px ${fontFamily}`;
   ctx.fillText(
-    `Lifetime Realized PnL: ${formatCompactUsd(audit.lifetime.realizedPnlUsd, true)} · Win Rate: ${audit.lifetime.winRatePct ?? "N/A"}% · Estimated Slippage Cost: -$${preset.estimatedCostPer1000Usd} per $1,000 copied`,
+    `Lifetime Realized PnL: ${formatCompactUsd(audit.lifetime.realizedPnlUsd, true)} · Win Rate: ${audit.lifetime.winRatePct ?? "N/A"}% · Est. Cost / $1,000 Copied: ${costText}`,
     48,
-    140
+    140,
+    w - 96
   );
 
-  // Dark Navy card
   drawRoundedRect(ctx, 48, 170, w - 96, 150, 20);
   ctx.fillStyle = "#181C2E";
   ctx.fill();
@@ -250,12 +323,12 @@ export function exportWalletReceiptPng(
     },
     {
       label: `${preset.label} LATENCY DRAG`,
-      val: `-${preset.dragPct.toFixed(2)}%`,
+      val: dragPctText,
       color: "#F87171",
     },
     {
       label: "COST PER $1K COPIED",
-      val: `-$${preset.estimatedCostPer1000Usd}`,
+      val: costText,
       color: "#FBBF24",
     },
     {
@@ -266,7 +339,7 @@ export function exportWalletReceiptPng(
   ];
 
   metrics.forEach((m, i) => {
-    const x = 84 + i * 275;
+    const x = 84 + i * 270;
     ctx.fillStyle = "#94A3B8";
     ctx.font = `700 11px ${fontFamily}`;
     ctx.fillText(m.label, x, 214);
@@ -275,7 +348,6 @@ export function exportWalletReceiptPng(
     ctx.fillText(m.val, x, 260);
   });
 
-  // Findings ceramic card
   drawRoundedRect(ctx, 48, 344, w - 96, 266, 20);
   ctx.fillStyle = "#FFFFFF";
   ctx.fill();
@@ -286,21 +358,24 @@ export function exportWalletReceiptPng(
   ctx.font = `700 11px ${fontFamily}`;
   ctx.fillText("PARALLAX FORENSIC FLAGS", 80, 382);
 
-  audit.flags.slice(0, 4).forEach((flag, idx) => {
-    ctx.fillStyle = "#181C2E";
-    ctx.font = `600 16px ${fontFamily}`;
-    ctx.fillText(`• ${flag}`, 80, 424 + idx * 42);
-  });
+  ctx.fillStyle = "#181C2E";
+  ctx.font = `600 15.5px ${fontFamily}`;
+  let y = 418;
+  for (const flag of audit.flags.slice(0, 4)) {
+    const wrapped = wrapLines(ctx, `• ${flag}`, w - 160);
+    for (const line of wrapped) {
+      if (y > 588) break;
+      ctx.fillText(line, 80, y);
+      y += 24;
+    }
+    y += 10;
+  }
 
-  ctx.fillStyle = "#334155";
-  ctx.font = `700 12px ${fontFamily}`;
-  ctx.fillText("Data by CoinGecko API", 48, h - 28);
-  ctx.fillStyle = "#64748B";
-  ctx.font = `500 12px ${fontFamily}`;
-  ctx.fillText(
-    " · Parallax Latency Simulator · Informational only, not financial advice",
-    185,
-    h - 28
+  drawFooter(
+    ctx,
+    fontFamily,
+    h,
+    "· Parallax Latency Simulator · Informational only, not financial advice"
   );
 
   triggerDownload(

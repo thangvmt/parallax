@@ -1,11 +1,19 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import {
   CoinGeckoApiError,
   CoinGeckoConfigError,
   getSolanaMegafilterPools,
   toXrayTrace,
 } from "@/lib/coingecko";
-import { parseNum } from "@/lib/forensics";
+import { parseNum, sanitizeHttpsUrl } from "@/lib/forensics";
+import {
+  applyCacheHeaders,
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
+
+export const maxDuration = 30;
 
 export interface TrendingPoolToken {
   tokenAddress: string;
@@ -21,7 +29,12 @@ export interface TrendingPoolToken {
   imageUrl: string | null;
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const rl = checkRateLimit("trending", getClientIp(request), 60);
+  if (!rl.allowed) {
+    return rateLimitResponse(rl.resetSec);
+  }
+
   try {
     const res = await getSolanaMegafilterPools();
     const includedMap = new Map<string, Record<string, unknown>>();
@@ -52,7 +65,9 @@ export async function GET() {
           ? tokenAttrs.name
           : symbol;
       const imageUrl =
-        typeof tokenAttrs?.image_url === "string" ? tokenAttrs.image_url : null;
+        typeof tokenAttrs?.image_url === "string"
+          ? sanitizeHttpsUrl(tokenAttrs.image_url, null)
+          : null;
 
       items.push({
         tokenAddress,
@@ -73,7 +88,7 @@ export async function GET() {
       }
     }
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       items,
       xray: [
         toXrayTrace(
@@ -83,6 +98,7 @@ export async function GET() {
         ),
       ],
     });
+    return applyCacheHeaders(response, 60, 300);
   } catch (err) {
     if (err instanceof CoinGeckoConfigError) {
       return NextResponse.json({ error: err.message }, { status: 503 });

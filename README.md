@@ -1,6 +1,6 @@
 # Parallax — Solana Copy-Trade Reality Checker
 
-**Parallax** is a Solana wallet and token forensics app built for the **Long Tail Hackathon** (**Analytics, Data & Media** track). It strips out bots, insiders, and uncopyable entries from Solana "Top Traders" leaderboards and simulates what a follower's realized PnL actually looks like after realistic execution delays (`+10s`, `+30s`, `+60s`, `+3m`).
+**Parallax** is a Solana wallet and token forensics web app built for the **Long Tail Hackathon** (**Analytics, Data & Media** track). It strips out bots, routers, and zero-buy transfer dumpers from Solana "Top Traders" leaderboards and simulates what a follower's realized execution looks like after copy-trade delays (`+10s`, `+30s`, `+60s`, `+3m`).
 
 ---
 
@@ -17,10 +17,11 @@ Add your CoinGecko Pro/Analyst API key to `.env.local` (never commit `.env.local
 COINGECKO_API_KEY=your_actual_key_here
 ```
 
-Run the live schema probe to verify API connectivity and inspect live Solana payloads:
+Run the live schema probe and unit tests:
 
 ```bash
 npm run probe
+npm test
 ```
 
 Start the local development server:
@@ -35,33 +36,35 @@ Open `http://localhost:3000`.
 
 ## How CoinGecko API is used
 
-All CoinGecko requests are routed through a server-only proxy (`src/lib/coingecko.ts`) so `COINGECKO_API_KEY` never leaves the server or touches browser code.
+All CoinGecko requests are routed through a server-only proxy (`src/lib/coingecko.ts`) with Edge CDN cache headers (`s-maxage`, `stale-while-revalidate`) and per-IP rate limiting (`src/lib/rate-limit.ts`) so `COINGECKO_API_KEY` never leaves the server or touches browser code.
 
-Parallax relies on CoinGecko Solana onchain endpoints as its core mathematical engine:
+Parallax relies on CoinGecko Solana onchain endpoints as its core analytical engine (inspectable live via the in-app **API X-Ray** drawer):
 - `/onchain/pools/megafilter` — screens active Solana liquidity pools with GT Score and volume/liquidity floors.
+- `/onchain/networks/solana/tokens/{address}?include=top_pools` — fetches live token price, market cap, 24h volume, and primary liquidity pool.
 - `/onchain/networks/solana/tokens/{address}/info` — checks mint/freeze authority, GT Score, and holder metadata.
-- `/onchain/networks/solana/tokens/{address}/top_holders` — evaluates top-holder concentration excluding liquidity pools.
+- `/onchain/networks/solana/tokens/{address}/top_holders` — evaluates non-LP top-holder concentration.
 - `/onchain/networks/solana/tokens/{address}/top_traders` — fetches top realized-PnL traders for a Solana token.
-- `/onchain/wallets/{address}/pnl` — pulls lifetime Solana realized/unrealized PnL and buy/sell totals per wallet.
-- `/onchain/networks/solana/wallets/{address}/trades` — inspects execution timestamps and trade frequency to detect bots and split entries.
-- `/onchain/networks/solana/wallets/{address}/transfers` — checks inbound token transfers prior to sells to flag insider/airdrop-dump wallets.
-- `/onchain/wallets/{address}/balances` — powers read-only personal wallet health audits on Solana.
-- `/onchain/networks/solana/pools/{pool}/ohlcv/minute` — supplies minute-level price candles to simulate copy-trade entry/exit slippage under latency.
+- `/onchain/wallets/{address}/pnl` — pulls Solana realized/unrealized PnL and top-30 token stats per wallet.
+- `/onchain/networks/solana/wallets/{address}/trades` — inspects execution timestamps and swap cadence to detect bots and split entries.
+- `/onchain/networks/solana/wallets/{address}/transfers` — cross-checks prior inbound token transfers against sold non-benchmark tokens to flag transfer-seeded sells.
+- `/onchain/wallets/{address}/balances` — audits current SPL holdings, unpriced look-alikes (`value_usd: null`), and thin-pool exposure.
+- `/onchain/networks/solana/pools/{pool}/ohlcv/minute` (with `before_timestamp` and `include_empty_intervals=true`) — supplies historical 1m price candles around each wallet trade to compute copy-trade entry/exit slippage under latency.
 
 ---
 
 ## How Solana is used
 
-- **Solana Onchain Forensics:** Every token, pool, top-trader, trade, and transfer inspection runs directly on Solana (`network = solana`) addresses and SPL token mints.
-- **Read-Only Wallet Audit:** Users can connect a Solana wallet (Phantom / Solflare, read-only) or paste any Solana address to benchmark real wallet PnL against simply holding SOL.
-- **Solana Actions / Blinks:** Exposes shareable Solana Blink endpoints so traders can trigger a wallet or token reality check directly from X.
-- **Solana RPC Verification:** Verifies addresses and onchain account metadata via `SOLANA_RPC_URL` (`@solana/web3.js`).
+- **Solana Address Validation & Account Inspection (`src/lib/solana.ts`):** Uses `@solana/web3.js` `PublicKey` validation and direct `SOLANA_RPC_URL` `getAccountInfo` (`jsonParsed`) calls to distinguish SPL token mints from system wallets and verify mint/freeze authorities directly onchain.
+- **Solana Onchain Forensics:** Every token, pool, top-trader, trade, transfer, and 1m OHLCV replay operates natively on Solana (`network = solana`) addresses and SPL token mints.
 
 ---
 
-## Screenshots
+## Roadmap (Phase 3 — Planned Before Final Submission)
 
-*(Screenshots of the live app, delay simulator, and API X-Ray mode will be added once the live Analyst API integration is complete.)*
+- Read-only Phantom / Solflare wallet connect for 1-click personal wallet audit.
+- SOL Buy-and-Hold benchmark comparison.
+- Solana Actions / Blinks endpoint (`/api/actions/audit`) for triggering wallet checks directly from X.
+- Live screenshots and `< 3` minute walkthrough video once Phase 3 ships.
 
 ---
 
@@ -69,4 +72,4 @@ Parallax relies on CoinGecko Solana onchain endpoints as its core mathematical e
 
 **Data by CoinGecko API.**
 
-All copy-trade delay simulations, bot/insider flags, reality gaps, and composite scores displayed in Parallax are computed client/server-side by Parallax heuristics and are **not** official CoinGecko fields. Parallax is an informational analytics tool only and does not provide financial advice or price predictions.
+All copy-trade delay simulations, bot/insider flags, copyability scores, and heuristics displayed in Parallax are computed by Parallax and are **not** official CoinGecko fields. Parallax is an informational analytics tool only and does not provide financial advice or price predictions.

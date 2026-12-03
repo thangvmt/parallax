@@ -11,9 +11,22 @@ import {
   toXrayTrace,
 } from "@/lib/coingecko";
 import { summarizeTokenAudit } from "@/lib/forensics";
-import { isValidSolanaAddress } from "@/lib/solana";
+import {
+  applyCacheHeaders,
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
+import { inspectSolanaAccount, isValidSolanaAddress } from "@/lib/solana";
+
+export const maxDuration = 30;
 
 export async function GET(request: NextRequest) {
+  const rl = checkRateLimit("audit-token", getClientIp(request), 20);
+  if (!rl.allowed) {
+    return rateLimitResponse(rl.resetSec);
+  }
+
   const address = request.nextUrl.searchParams.get("address")?.trim() ?? "";
   if (!isValidSolanaAddress(address)) {
     return NextResponse.json(
@@ -29,12 +42,13 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const [overviewRes, infoRes, holdersRes, tradersRes] =
+    const [overviewRes, infoRes, holdersRes, tradersRes, rpcRes] =
       await Promise.allSettled([
         getSolanaTokenOverview(address),
         getSolanaTokenInfo(address),
         getSolanaTopHolders(address, 20),
         getSolanaTopTraders(address, 20),
+        inspectSolanaAccount(address),
       ]);
 
     const xray: ApiXrayTrace[] = [];
@@ -108,11 +122,19 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Token metadata was not found on Solana. If this is a user wallet address, switch to Wallet Simulator mode.",
+            "Token metadata was not found on Solana. If this is a user wallet address, switch to Wallet Replay mode.",
         },
         { status: 404 }
       );
     }
+
+    const rpcMintCheck =
+      rpcRes.status === "fulfilled" && rpcRes.value.kind === "mint"
+        ? {
+            mintAuthorityPresent: rpcRes.value.mintAuthorityPresent,
+            freezeAuthorityPresent: rpcRes.value.freezeAuthorityPresent,
+          }
+        : undefined;
 
     const audit = summarizeTokenAudit({
       tokenAddress: address,
@@ -121,9 +143,10 @@ export async function GET(request: NextRequest) {
       topHolders,
       topTraders,
       topTradersUnavailableReason,
+      rpcMintCheck,
     });
 
-    return NextResponse.json({ audit, xray });
+    return applyCacheHeaders(NextResponse.json({ audit, xray }), 120, 600);
   } catch (err) {
     if (err instanceof CoinGeckoConfigError) {
       return NextResponse.json({ error: err.message }, { status: 503 });

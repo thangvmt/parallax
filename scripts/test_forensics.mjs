@@ -170,7 +170,7 @@ const STONK_TOP_TRADERS = [
   },
 ];
 
-test("classifies STONK top 10 traders accurately (80% uncopyable, #6/#10 human, #7 zero-buy dumper)", () => {
+test("classifies STONK top 10 traders accurately with JSON-safe null ratio (no Infinity)", () => {
   const c1 = classifyTopTrader(STONK_TOP_TRADERS[0], STONK_SPOT_PRICE, 1);
   assert.equal(c1.category, "HFT_BOT");
   assert.equal(c1.copyable, false);
@@ -186,6 +186,7 @@ test("classifies STONK top 10 traders accurately (80% uncopyable, #6/#10 human, 
   const c7 = classifyTopTrader(STONK_TOP_TRADERS[6], STONK_SPOT_PRICE, 7);
   assert.equal(c7.category, "ZERO_BUY_DUMPER");
   assert.equal(c7.copyable, false);
+  assert.equal(c7.soldToBoughtRatio, null);
 
   const c10 = classifyTopTrader(STONK_TOP_TRADERS[9], STONK_SPOT_PRICE, 10);
   assert.equal(c10.category, "HUMAN_COPYABLE");
@@ -193,26 +194,7 @@ test("classifies STONK top 10 traders accurately (80% uncopyable, #6/#10 human, 
 
   const summary = summarizeTokenAudit({
     tokenAddress: "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
-    tokenOverview: {
-      data: {
-        id: "solana_6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
-        type: "token",
-        attributes: {
-          address: "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
-          name: "STONK",
-          symbol: "STONK",
-          decimals: 9,
-          image_url: null,
-          coingecko_coin_id: "stonk-3",
-          price_usd: String(STONK_SPOT_PRICE),
-          fdv_usd: "48000000",
-          total_reserve_in_usd: "2750000",
-          market_cap_usd: "48000000",
-          volume_usd: { h24: "20500000" },
-        },
-      },
-      included: [],
-    },
+    tokenOverview: null,
     tokenInfo: null,
     topHolders: null,
     topTraders: {
@@ -222,12 +204,63 @@ test("classifies STONK top 10 traders accurately (80% uncopyable, #6/#10 human, 
         attributes: { traders: STONK_TOP_TRADERS },
       },
     },
+    rpcMintCheck: { mintAuthorityPresent: false, freezeAuthorityPresent: true },
   });
 
   assert.equal(summary.totalTradersAnalyzed, 10);
   assert.equal(summary.humanCount, 2);
-  assert.equal(summary.dumperCount, 1);
+  assert.equal(summary.dumperUnboughtCount + summary.botRouterCount + summary.humanCount, 10);
   assert.equal(summary.uncopyablePct, 80);
+  assert.equal(summary.safety.mintAuthority, "no");
+  assert.equal(summary.safety.freezeAuthority, "yes");
+
+  // Round-trip JSON check
+  const roundTripped = JSON.parse(JSON.stringify(summary));
+  assert.equal(roundTripped.traders[6].soldToBoughtRatio, null);
+});
+
+test("crashed -95% token human buyer stays HUMAN_COPYABLE and zero-trade wallet is NO_TRADES", () => {
+  const crashedHuman = classifyTopTrader(
+    {
+      address: "HumanCrashed1111111111111111111111111111111",
+      realized_pnl_usd: "45000",
+      unrealized_pnl_usd: null,
+      token_balance: null,
+      average_buy_price_usd: "0.05",
+      average_sell_price_usd: "0.18",
+      total_buy_count: 4,
+      total_sell_count: 6,
+      total_buy_token_amount: "1000000",
+      total_sell_token_amount: "1000000",
+      total_buy_usd: "50000",
+      total_sell_usd: "180000",
+    },
+    0.001, // down >95% from entry
+    1
+  );
+  assert.equal(crashedHuman.category, "HUMAN_COPYABLE");
+  assert.equal(crashedHuman.copyable, true);
+
+  const emptyRow = classifyTopTrader(
+    {
+      address: "ZeroTrades111111111111111111111111111111111",
+      realized_pnl_usd: "0",
+      unrealized_pnl_usd: null,
+      token_balance: null,
+      average_buy_price_usd: "0",
+      average_sell_price_usd: "0",
+      total_buy_count: 0,
+      total_sell_count: 0,
+      total_buy_token_amount: "0",
+      total_sell_token_amount: "0",
+      total_buy_usd: "0",
+      total_sell_usd: "0",
+    },
+    0.05,
+    2
+  );
+  assert.equal(emptyRow.category, "NO_TRADES");
+  assert.equal(emptyRow.copyable, false);
 });
 
 test("computeNonLpTop10Pct excludes LP-labeled holders", () => {
@@ -248,10 +281,58 @@ test("computeNonLpTop10Pct excludes LP-labeled holders", () => {
   assert.equal(pct, 9);
 });
 
-test("OHLCV 1m latency simulation matches candle and enforces monotonic drag across +10s/+30s/+60s/+3m", () => {
+test("OHLCV 1m latency simulation handles exact timestamp lookup, missing gaps, multi-hop tx grouping, and SOL/dust transfer filtering", () => {
   const wallet = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
   const pool = "Pool1111111111111111111111111111111111111111";
+  const tokenMint = "TokenA11111111111111111111111111111111111111";
+  const solMint = "So11111111111111111111111111111111111111112";
   const t0 = 1796255400; // exact minute boundary
+
+  // 6 swap events sharing 1 tx_hash (Jupiter multi-hop split) should NOT trigger burst penalty!
+  const multiHopTrades = Array.from({ length: 6 }, (_, i) => ({
+    id: `t-${i}`,
+    type: "trade",
+    attributes: {
+      pool_address: pool,
+      pool_dex: "meteora",
+      block_number: 100,
+      block_timestamp: new Date((t0 + 12) * 1000).toISOString(),
+      tx_hash: "shared_tx_hash_multihop",
+      tx_from_address: wallet,
+      kind: "buy",
+      from_token_address: solMint,
+      to_token_address: tokenMint,
+      from_token_amount: "10",
+      to_token_amount: "10000",
+      price_from_in_usd: "100",
+      price_to_in_usd: "0.10",
+      volume_in_usd: "1000",
+      is_anomalous: false,
+    },
+  }));
+
+  // Plus a sell at t0 + 1200 (gap candle missing at +60/+180 should NOT pull distant candle)
+  multiHopTrades.push({
+    id: "t-sell",
+    type: "trade",
+    attributes: {
+      pool_address: pool,
+      pool_dex: "meteora",
+      block_number: 120,
+      block_timestamp: new Date((t0 + 1200) * 1000).toISOString(),
+      tx_hash: "sell_tx_hash",
+      tx_from_address: wallet,
+      kind: "sell",
+      from_token_address: tokenMint,
+      to_token_address: solMint,
+      from_token_amount: "5000",
+      to_token_amount: "7",
+      price_from_in_usd: "0.14",
+      price_to_in_usd: "100",
+      volume_in_usd: "700",
+      is_anomalous: false,
+    },
+  });
 
   const result = simulateWalletCopyLatency({
     walletAddress: wallet,
@@ -268,51 +349,62 @@ test("OHLCV 1m latency simulation matches candle and enforces monotonic drag acr
           token_stats: [
             {
               network: "solana",
-              address: "TokenA",
+              address: tokenMint,
               name: "TokenA",
               symbol: "TOKA",
               decimals: 6,
               realized_pnl_usd: "50000",
               unrealized_pnl_usd: "1000",
               average_buy_price_usd: "0.10",
-              average_sell_price_usd: "0.20",
+              average_sell_price_usd: "0.14",
               total_buy_count: 2,
-              total_sell_count: 2,
+              total_sell_count: 1,
               total_buy_token_amount: "500000",
-              total_sell_token_amount: "500000",
+              total_sell_token_amount: "5000",
               total_buy_usd: "50000",
-              total_sell_usd: "100000",
+              total_sell_usd: "700",
             },
           ],
         },
       },
     },
-    walletTrades: {
+    walletTrades: { data: multiHopTrades },
+    walletTransfers: {
       data: [
+        // Inbound SOL transfer should be ignored (benchmark mint)
         {
-          id: "t1",
-          type: "trade",
+          id: "tr-sol",
+          type: "transfer",
           attributes: {
-            pool_address: pool,
-            pool_dex: "meteora",
-            block_number: 100,
-            block_timestamp: new Date((t0 + 12) * 1000).toISOString(),
-            tx_hash: "tx1",
-            tx_from_address: wallet,
-            kind: "buy",
-            from_token_address: "So11111111111111111111111111111111111111112",
-            to_token_address: "TokenA",
-            from_token_amount: "10",
-            to_token_amount: "10000",
-            price_from_in_usd: "100",
-            price_to_in_usd: "0.10",
-            volume_in_usd: "1000",
-            is_anomalous: false,
+            block_number: 90,
+            tx_hash: "tr1",
+            direction: "in",
+            token_address: solMint,
+            amount: "50",
+            block_timestamp: new Date((t0 - 100) * 1000).toISOString(),
+            from_address: "other",
+            to_address: wallet,
+            symbol: "SOL",
+          },
+        },
+        // Tiny dust inbound transfer (<5% of 5000 sold) should be ignored
+        {
+          id: "tr-dust",
+          type: "transfer",
+          attributes: {
+            block_number: 95,
+            tx_hash: "tr2",
+            direction: "in",
+            token_address: tokenMint,
+            amount: "1",
+            block_timestamp: new Date((t0 - 50) * 1000).toISOString(),
+            from_address: "other",
+            to_address: wallet,
+            symbol: "TOKA",
           },
         },
       ],
     },
-    walletTransfers: { data: [] },
     walletBalances: {
       data: {
         id: wallet,
@@ -326,19 +418,51 @@ test("OHLCV 1m latency simulation matches candle and enforces monotonic drag acr
       },
     },
     ohlcvByPool: {
-      [pool]: [
-        [t0 + 180, 0.105, 0.112, 0.104, 0.11, 20000],
-        [t0 + 60, 0.102, 0.108, 0.101, 0.106, 15000],
-        [t0, 0.099, 0.104, 0.098, 0.102, 12000],
-      ],
+      [pool]: {
+        baseAddress: tokenMint,
+        baseSymbol: "TOKA",
+        candles: [
+          [t0 + 180, 0.1015, 0.1025, 0.101, 0.102, 20000],
+          [t0 + 60, 0.1008, 0.1016, 0.1004, 0.1012, 15000],
+          [t0, 0.0998, 0.101, 0.0995, 0.1006, 12000],
+          // Note: t0+1200 candle absent so sell falls back cleanly to modeled rather than wrong time
+        ],
+      },
     },
   });
 
-  assert.equal(result.ohlcvMatchedTrades, 1);
-  assert.equal(result.modeledTrades, 0);
+  assert.equal(result.ohlcvMatchedTrades, 6);
+  assert.equal(result.modeledTrades, 1);
+  assert.equal(result.transfers.inboundFundedSymbols.length, 0);
+  assert.equal(result.scoreBreakdown.some((b) => b.delta === -25), false);
+  assert.ok(result.copyabilityScore >= 70, `Expected healthy score, got ${result.copyabilityScore}`);
+  assert.equal(result.replays[0].tokenSymbol, "TOKA");
+
+  const uniqueIds = new Set(result.replays.map((r) => r.id));
+  assert.equal(uniqueIds.size, result.replays.length);
+
   const d = result.replays[0].dragBpsBySec;
   assert.ok(d[10] >= 35);
   assert.ok(d[10] <= d[30]);
   assert.ok(d[30] <= d[60]);
   assert.ok(d[60] <= d[180]);
+});
+
+test("empty wallet trades returns null drag presets instead of fake percentages", () => {
+  const wallet = "EmptyTrades111111111111111111111111111111111";
+  const res = simulateWalletCopyLatency({
+    walletAddress: wallet,
+    walletPnl: null,
+    walletTrades: { data: [] },
+    walletTransfers: { data: [] },
+    walletBalances: null,
+    ohlcvByPool: {},
+  });
+
+  assert.equal(res.recentTradesCount, 0);
+  for (const preset of res.latencyPresets) {
+    assert.equal(preset.avgDragBps, null);
+    assert.equal(preset.dragPct, null);
+    assert.equal(preset.estimatedCostPer1000Usd, null);
+  }
 });

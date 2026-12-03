@@ -3,7 +3,6 @@ import type {
   ApiXrayTrace,
   MegafilterResponse,
   PoolOhlcvResponse,
-  SolanaTokenPriceResponse,
   TokenInfoResponse,
   TokenOverviewResponse,
   TopHoldersResponse,
@@ -19,8 +18,8 @@ export type { ApiXrayTrace };
 export const COINGECKO_PLACEHOLDER_KEY = "your_coingecko_pro_api_key_here";
 const DEFAULT_BASE_URL = "https://pro-api.coingecko.com/api/v3";
 const SOLANA_NETWORK = "solana";
-const REQUEST_TIMEOUT_MS = 25_000;
-const MAX_RETRY_AFTER_MS = 3_000;
+const REQUEST_TIMEOUT_MS = 14_000;
+const MAX_RETRY_AFTER_MS = 2_000;
 
 export class CoinGeckoConfigError extends Error {
   constructor(message: string) {
@@ -69,6 +68,22 @@ function getCoinGeckoConfig(): { apiKey: string; baseUrl: string } {
 
   const rawBaseUrl =
     process.env.COINGECKO_API_BASE_URL?.trim() || DEFAULT_BASE_URL;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawBaseUrl);
+  } catch {
+    throw new CoinGeckoConfigError("Invalid COINGECKO_API_BASE_URL.");
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    (!parsed.hostname.endsWith(".coingecko.com") &&
+      parsed.hostname !== "coingecko.com")
+  ) {
+    throw new CoinGeckoConfigError(
+      "COINGECKO_API_BASE_URL must use https:// on a coingecko.com domain."
+    );
+  }
+
   const baseUrl = rawBaseUrl.replace(/\/+$/, "");
   return { apiKey, baseUrl };
 }
@@ -169,14 +184,6 @@ export async function cgFetch<T = unknown>(
   );
 }
 
-export async function getSolanaTokenPrice(tokenAddress: string) {
-  return cgFetch<SolanaTokenPriceResponse>(
-    `/onchain/simple/networks/${SOLANA_NETWORK}/token_price/${encodeURIComponent(tokenAddress)}`,
-    { include_24hr_price_change: true },
-    { revalidateSeconds: 30 }
-  );
-}
-
 export async function getSolanaMegafilterPools(params?: QueryParams) {
   return cgFetch<MegafilterResponse>(
     "/onchain/pools/megafilter",
@@ -263,12 +270,18 @@ export async function getSolanaPoolOhlcv(
   poolAddress: string,
   timeframe: "minute" | "hour" | "day" = "minute",
   aggregate = 1,
-  limit = 100
+  limit = 100,
+  opts?: { beforeTimestamp?: number; includeEmptyIntervals?: boolean }
 ) {
   return cgFetch<PoolOhlcvResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/pools/${encodeURIComponent(poolAddress)}/ohlcv/${timeframe}`,
-    { aggregate, limit },
-    { revalidateSeconds: 60 }
+    {
+      aggregate,
+      limit,
+      before_timestamp: opts?.beforeTimestamp,
+      include_empty_intervals: opts?.includeEmptyIntervals ? "true" : undefined,
+    },
+    { revalidateSeconds: 120 }
   );
 }
 

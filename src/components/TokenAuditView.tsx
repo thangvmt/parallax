@@ -13,6 +13,7 @@ import {
   type TokenAuditResult,
   formatCompactUsd,
   formatTokenPriceUsd,
+  sanitizeHttpsUrl,
 } from "@/lib/forensics";
 import { exportTokenReceiptPng } from "@/lib/export-receipt";
 
@@ -46,6 +47,13 @@ function getRowBgClass(trader: ClassifiedTrader): string {
   return "bg-white";
 }
 
+function getAuthorityStyle(value: string): string {
+  const norm = value.toLowerCase();
+  if (norm === "no") return "text-emerald-700";
+  if (norm === "yes") return "text-rose-700";
+  return "text-slate-600";
+}
+
 export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
   const [filter, setFilter] = useState<FilterTab>("ALL");
 
@@ -56,8 +64,10 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
       case "BOTS":
         return audit.traders.filter(
           (t) =>
-            !t.copyable &&
-            t.category !== "ZERO_BUY_DUMPER"
+            t.category === "HFT_BOT" ||
+            t.category === "PRICE_ANOMALY_ROUTER" ||
+            t.category === "HIGH_FREQ_TRADER" ||
+            t.category === "NO_TRADES"
         );
       case "DUMPERS":
         return audit.traders.filter(
@@ -70,8 +80,7 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
     }
   }, [audit.traders, filter]);
 
-  const mintSafe = audit.safety.mintAuthority.toLowerCase() === "no";
-  const freezeSafe = audit.safety.freezeAuthority.toLowerCase() === "no";
+  const safeImageUrl = sanitizeHttpsUrl(audit.imageUrl, null);
 
   return (
     <div className="space-y-5">
@@ -80,10 +89,10 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
         <div className="ceramic-card rounded-[22px] p-6 flex flex-col justify-between gap-4">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-3.5">
-              {audit.imageUrl ? (
+              {safeImageUrl ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
-                  src={audit.imageUrl}
+                  src={safeImageUrl}
                   alt={audit.symbol}
                   className="h-12 w-12 rounded-2xl border border-slate-200 object-cover bg-slate-100"
                 />
@@ -114,7 +123,7 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
 
             <button
               type="button"
-              onClick={() => exportTokenReceiptPng(audit)}
+              onClick={() => void exportTokenReceiptPng(audit)}
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#181C2E] shadow-xs hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
             >
               <Download className="h-3.5 w-3.5" />
@@ -216,13 +225,15 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
           </span>
           <span>
             <strong className="text-slate-500 font-semibold">Mint Auth:</strong>{" "}
-            <strong className={mintSafe ? "text-emerald-700" : "text-rose-700"}>
+            <strong className={getAuthorityStyle(audit.safety.mintAuthority)}>
               {audit.safety.mintAuthority}
             </strong>
           </span>
           <span>
-            <strong className="text-slate-500 font-semibold">Freeze Auth:</strong>{" "}
-            <strong className={freezeSafe ? "text-emerald-700" : "text-rose-700"}>
+            <strong className="text-slate-500 font-semibold">
+              Freeze Auth:
+            </strong>{" "}
+            <strong className={getAuthorityStyle(audit.safety.freezeAuthority)}>
               {audit.safety.freezeAuthority}
             </strong>
           </span>
@@ -235,7 +246,9 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
             </strong>
           </span>
           <span>
-            <strong className="text-slate-500 font-semibold">Non-LP Top 10:</strong>{" "}
+            <strong className="text-slate-500 font-semibold">
+              Non-LP Top 10:
+            </strong>{" "}
             <strong className="text-[#181C2E]">
               {audit.safety.nonLpTop10Pct !== null
                 ? `${audit.safety.nonLpTop10Pct}%`
@@ -267,8 +280,8 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
               [
                 ["ALL", `All (${audit.totalTradersAnalyzed})`],
                 ["HUMAN", `Human (${audit.humanCount})`],
-                ["BOTS", `Bots / Routers (${audit.botCount + audit.anomalyCount})`],
-                ["DUMPERS", `Zero-Buy / Unbought`],
+                ["BOTS", `Bots / Routers (${audit.botRouterCount})`],
+                ["DUMPERS", `Zero-Buy / Unbought (${audit.dumperUnboughtCount})`],
               ] as Array<[FilterTab, string]>
             ).map(([key, label]) => (
               <button
@@ -316,73 +329,80 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {filteredTraders.map((trader) => (
-                  <tr
-                    key={trader.address}
-                    className={`${getRowBgClass(trader)} hover:bg-slate-50/90 transition`}
-                  >
-                    <td
-                      className={`py-3.5 pl-6 pr-3 text-center font-bold ${
-                        trader.copyable ? "text-emerald-700" : "text-slate-400"
-                      }`}
+                {filteredTraders.map((trader) => {
+                  const safeExplorer =
+                    sanitizeHttpsUrl(
+                      trader.explorerUrl,
+                      `https://solscan.io/account/${trader.address}`
+                    ) ?? `https://solscan.io/account/${trader.address}`;
+                  return (
+                    <tr
+                      key={trader.address}
+                      className={`${getRowBgClass(trader)} hover:bg-slate-50/90 transition`}
                     >
-                      {trader.rank}
-                    </td>
-                    <td className="py-3.5 px-3">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-[#181C2E]">
-                          {trader.address.slice(0, 4)}...
-                          {trader.address.slice(-4)}
-                        </span>
-                        <a
-                          href={trader.explorerUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-slate-400 hover:text-[#4F5BFF]"
-                          title="View on Solscan"
+                      <td
+                        className={`py-3.5 pl-6 pr-3 text-center font-bold ${
+                          trader.copyable ? "text-emerald-700" : "text-slate-400"
+                        }`}
+                      >
+                        {trader.rank}
+                      </td>
+                      <td className="py-3.5 px-3">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-[#181C2E]">
+                            {trader.address.slice(0, 4)}...
+                            {trader.address.slice(-4)}
+                          </span>
+                          <a
+                            href={safeExplorer}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-slate-400 hover:text-[#4F5BFF]"
+                            title="View on Solscan"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-3 text-right font-extrabold text-[#181C2E]">
+                        {formatCompactUsd(trader.realizedPnlUsd, true)}
+                      </td>
+                      <td
+                        className={`py-3.5 px-3 text-right text-xs font-semibold ${
+                          trader.buyCount === 0
+                            ? "text-red-700 font-extrabold"
+                            : "text-slate-600"
+                        }`}
+                      >
+                        {trader.buyCount.toLocaleString("en-US")} /{" "}
+                        {trader.sellCount.toLocaleString("en-US")}
+                      </td>
+                      <td className="py-3.5 px-3 text-right text-xs text-slate-600">
+                        {formatTokenPriceUsd(trader.avgBuyPriceUsd)} →{" "}
+                        {formatTokenPriceUsd(trader.avgSellPriceUsd)}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span
+                          title={trader.reasons.join(" · ")}
+                          className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-bold ${getPillClass(
+                            trader.severity
+                          )}`}
                         >
-                          <ExternalLink className="h-3.5 w-3.5" />
-                        </a>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-3 text-right font-extrabold text-[#181C2E]">
-                      {formatCompactUsd(trader.realizedPnlUsd, true)}
-                    </td>
-                    <td
-                      className={`py-3.5 px-3 text-right text-xs font-semibold ${
-                        trader.buyCount === 0
-                          ? "text-red-700 font-extrabold"
-                          : "text-slate-600"
-                      }`}
-                    >
-                      {trader.buyCount.toLocaleString("en-US")} /{" "}
-                      {trader.sellCount.toLocaleString("en-US")}
-                    </td>
-                    <td className="py-3.5 px-3 text-right text-xs text-slate-600">
-                      {formatTokenPriceUsd(trader.avgBuyPriceUsd)} →{" "}
-                      {formatTokenPriceUsd(trader.avgSellPriceUsd)}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span
-                        title={trader.reasons.join(" · ")}
-                        className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-bold ${getPillClass(
-                          trader.severity
-                        )}`}
-                      >
-                        {trader.label}
-                      </span>
-                    </td>
-                    <td className="py-3.5 pl-3 pr-6 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onSelectWallet(trader.address)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#EEF0FF] px-3 py-1.5 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
-                      >
-                        Simulate <ArrowRight className="h-3 w-3" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                          {trader.label}
+                        </span>
+                      </td>
+                      <td className="py-3.5 pl-3 pr-6 text-right">
+                        <button
+                          type="button"
+                          onClick={() => onSelectWallet(trader.address)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#EEF0FF] px-3 py-1.5 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
+                        >
+                          Simulate <ArrowRight className="h-3 w-3" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

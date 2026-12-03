@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Flame, Loader2, Radar, Search, Wallet } from "lucide-react";
 import type { ApiXrayTrace } from "@/lib/coingecko-types";
 import {
@@ -18,7 +18,6 @@ const DEFAULT_TOKEN_ADDRESS = "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx"; //
 const FEATURED_HUMAN_WALLET = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq"; // STONK #6
 
 export function ParallaxApp() {
-  const router = useRouter();
   const searchParams = useSearchParams();
 
   const initialWallet = searchParams.get("wallet")?.trim() || "";
@@ -36,74 +35,70 @@ export function ParallaxApp() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const runTokenAudit = useCallback(
-    async (address: string, pushUrl = true) => {
-      setLoading(true);
-      setError(null);
-      setMode("token");
-      setInputAddress(address);
-      if (pushUrl) {
-        router.replace(`/?token=${encodeURIComponent(address)}`, {
-          scroll: false,
-        });
-      }
-      try {
-        const res = await fetch(
-          `/api/audit/token?address=${encodeURIComponent(address)}`
-        );
-        const json = (await res.json()) as {
-          audit?: TokenAuditResult;
-          xray?: ApiXrayTrace[];
-          error?: string;
-        };
-        if (!res.ok || !json.audit) {
-          throw new Error(json.error || "Failed to audit Solana token.");
-        }
-        setTokenAudit(json.audit);
-        setWalletAudit(null);
-        setXrayTraces(json.xray ?? []);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to run audit.");
-      } finally {
-        setLoading(false);
-      }
-    },
-    [router]
-  );
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(false);
 
-  const runWalletAudit = useCallback(
-    async (address: string, pushUrl = true) => {
+  const syncUrlQuery = useCallback((key: "token" | "wallet", value: string) => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("token");
+    url.searchParams.delete("wallet");
+    url.searchParams.set(key, value);
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  }, []);
+
+  const executeAudit = useCallback(
+    async (
+      targetMode: "token" | "wallet",
+      address: string,
+      pushUrl = true
+    ) => {
+      activeAbortRef.current?.abort();
+      const controller = new AbortController();
+      activeAbortRef.current = controller;
+
       setLoading(true);
       setError(null);
-      setMode("wallet");
+      setMode(targetMode);
       setInputAddress(address);
       if (pushUrl) {
-        router.replace(`/?wallet=${encodeURIComponent(address)}`, {
-          scroll: false,
-        });
+        syncUrlQuery(targetMode, address);
       }
+
       try {
-        const res = await fetch(
-          `/api/audit/wallet?address=${encodeURIComponent(address)}`
-        );
+        const endpoint =
+          targetMode === "wallet"
+            ? `/api/audit/wallet?address=${encodeURIComponent(address)}`
+            : `/api/audit/token?address=${encodeURIComponent(address)}`;
+        const res = await fetch(endpoint, { signal: controller.signal });
         const json = (await res.json()) as {
-          audit?: WalletAuditResult;
+          audit?: TokenAuditResult | WalletAuditResult;
           xray?: ApiXrayTrace[];
           error?: string;
         };
+        if (controller.signal.aborted) return;
         if (!res.ok || !json.audit) {
-          throw new Error(json.error || "Failed to audit Solana wallet.");
+          throw new Error(
+            json.error ||
+              `Failed to audit Solana ${targetMode === "wallet" ? "wallet" : "token"}.`
+          );
         }
-        setWalletAudit(json.audit);
-        setTokenAudit(null);
+        if (targetMode === "wallet") {
+          setWalletAudit(json.audit as WalletAuditResult);
+        } else {
+          setTokenAudit(json.audit as TokenAuditResult);
+        }
         setXrayTraces(json.xray ?? []);
       } catch (err) {
+        if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : "Failed to run audit.");
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     },
-    [router]
+    [syncUrlQuery]
   );
 
   useEffect(() => {
@@ -117,7 +112,7 @@ export function ParallaxApp() {
           setTrending(json.items);
         }
       } catch {
-        // Trending bar is progressive enhancement
+        // Progressive enhancement only
       }
     })();
     return () => {
@@ -126,43 +121,48 @@ export function ParallaxApp() {
   }, []);
 
   useEffect(() => {
-    let active = true;
+    if (mountedRef.current) return;
+    mountedRef.current = true;
+    let cancelled = false;
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+
     (async () => {
       try {
         const endpoint =
           initialMode === "wallet"
             ? `/api/audit/wallet?address=${encodeURIComponent(initialTarget)}`
             : `/api/audit/token?address=${encodeURIComponent(initialTarget)}`;
-        const res = await fetch(endpoint);
+        const res = await fetch(endpoint, { signal: controller.signal });
         const json = (await res.json()) as {
           audit?: TokenAuditResult | WalletAuditResult;
           xray?: ApiXrayTrace[];
           error?: string;
         };
-        if (!active) return;
+        if (cancelled || controller.signal.aborted) return;
         if (!res.ok || !json.audit) {
           throw new Error(json.error || "Failed to load initial Solana audit.");
         }
         if (initialMode === "wallet") {
           setWalletAudit(json.audit as WalletAuditResult);
-          setTokenAudit(null);
         } else {
           setTokenAudit(json.audit as TokenAuditResult);
-          setWalletAudit(null);
         }
         setXrayTraces(json.xray ?? []);
       } catch (err) {
-        if (active) {
+        if (!cancelled && !controller.signal.aborted) {
           setError(err instanceof Error ? err.message : "Failed to run audit.");
         }
       } finally {
-        if (active) {
+        if (!cancelled && !controller.signal.aborted) {
           setLoading(false);
         }
       }
     })();
+
     return () => {
-      active = false;
+      cancelled = true;
+      controller.abort();
     };
   }, [initialMode, initialTarget]);
 
@@ -172,27 +172,34 @@ export function ParallaxApp() {
     if (!trimmed) {
       return;
     }
+
+    activeAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+
     setLoading(true);
     setError(null);
     try {
       const res = await fetch(
-        `/api/resolve?address=${encodeURIComponent(trimmed)}`
+        `/api/resolve?address=${encodeURIComponent(trimmed)}`,
+        { signal: controller.signal }
       );
       const json = (await res.json()) as {
         kind?: "token" | "wallet";
         error?: string;
       };
+      if (controller.signal.aborted) return;
       if (!res.ok || !json.kind) {
         throw new Error(json.error || "Invalid Solana address.");
       }
-      if (json.kind === "token") {
-        await runTokenAudit(trimmed);
-      } else {
-        await runWalletAudit(trimmed);
-      }
+      await executeAudit(json.kind, trimmed, true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to resolve address.");
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setError(
+          err instanceof Error ? err.message : "Failed to resolve address."
+        );
+        setLoading(false);
+      }
     }
   }
 
@@ -224,7 +231,7 @@ export function ParallaxApp() {
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => void runWalletAudit(FEATURED_HUMAN_WALLET)}
+                onClick={() => void executeAudit("wallet", FEATURED_HUMAN_WALLET)}
                 className="hidden md:inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
               >
                 <Wallet className="h-3.5 w-3.5" />
@@ -275,22 +282,38 @@ export function ParallaxApp() {
                 <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
                   <button
                     type="button"
-                    onClick={() => void runTokenAudit(inputAddress.trim())}
+                    onClick={() => {
+                      setMode("token");
+                      setError(null);
+                      if (tokenAudit) {
+                        setInputAddress(tokenAudit.tokenAddress);
+                      } else {
+                        setInputAddress("");
+                      }
+                    }}
                     className={`rounded-lg px-3 py-1.5 transition ${
                       mode === "token"
                         ? "bg-white text-[#181C2E] shadow-xs"
-                        : "text-slate-500"
+                        : "text-slate-500 hover:text-[#181C2E]"
                     }`}
                   >
                     Token Audit
                   </button>
                   <button
                     type="button"
-                    onClick={() => void runWalletAudit(inputAddress.trim())}
+                    onClick={() => {
+                      setMode("wallet");
+                      setError(null);
+                      if (walletAudit) {
+                        setInputAddress(walletAudit.walletAddress);
+                      } else {
+                        setInputAddress("");
+                      }
+                    }}
                     className={`rounded-lg px-3 py-1.5 transition ${
                       mode === "wallet"
                         ? "bg-white text-[#181C2E] shadow-xs"
-                        : "text-slate-500"
+                        : "text-slate-500 hover:text-[#181C2E]"
                     }`}
                   >
                     Wallet Replay
@@ -325,7 +348,9 @@ export function ParallaxApp() {
                     <button
                       key={item.tokenAddress}
                       type="button"
-                      onClick={() => void runTokenAudit(item.tokenAddress)}
+                      onClick={() =>
+                        void executeAudit("token", item.tokenAddress)
+                      }
                       className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition tabular-nums ${
                         active
                           ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
@@ -350,7 +375,7 @@ export function ParallaxApp() {
             </div>
           ) : null}
 
-          {/* Loading Skeleton */}
+          {/* Content Area */}
           {loading ? (
             <div className="ceramic-card rounded-[22px] p-12 flex flex-col items-center justify-center gap-3 text-slate-500">
               <Loader2 className="h-7 w-7 animate-spin text-[#4F5BFF]" />
@@ -361,11 +386,35 @@ export function ParallaxApp() {
           ) : mode === "token" && tokenAudit ? (
             <TokenAuditView
               audit={tokenAudit}
-              onSelectWallet={(addr) => void runWalletAudit(addr)}
+              onSelectWallet={(addr) => void executeAudit("wallet", addr)}
             />
           ) : mode === "wallet" && walletAudit ? (
-            <WalletAuditView audit={walletAudit} />
-          ) : null}
+            <WalletAuditView
+              audit={walletAudit}
+              onSelectToken={(mint) => void executeAudit("token", mint)}
+            />
+          ) : (
+            <div className="ceramic-card rounded-[22px] p-10 text-center space-y-3">
+              <p className="text-sm font-bold text-[#181C2E]">
+                {mode === "wallet"
+                  ? "Paste any Solana wallet address above (or click Sample Whale) to simulate copy-trade latency."
+                  : "Paste any Solana token mint above (or pick a trending pool) to audit its Top Traders."}
+              </p>
+              {mode === "wallet" ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void executeAudit("wallet", FEATURED_HUMAN_WALLET)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#EEF0FF] px-4 py-2 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
+                >
+                  <Wallet className="h-3.5 w-3.5" />
+                  Load Sample Whale ({FEATURED_HUMAN_WALLET.slice(0, 4)}...
+                  {FEATURED_HUMAN_WALLET.slice(-4)})
+                </button>
+              ) : null}
+            </div>
+          )}
         </main>
       </div>
 

@@ -18,6 +18,7 @@ export type TraderCategory =
   | "HFT_BOT"
   | "UNBOUGHT_INVENTORY"
   | "HIGH_FREQ_TRADER"
+  | "NO_TRADES"
   | "HUMAN_COPYABLE";
 
 export type TraderSeverity = "green" | "amber" | "red" | "danger";
@@ -41,7 +42,7 @@ export interface ClassifiedTrader {
   totalTrades: number;
   boughtTokens: number;
   soldTokens: number;
-  soldToBoughtRatio: number;
+  soldToBoughtRatio: number | null;
   totalBuyUsd: number;
   totalSellUsd: number;
   realizedMultiple: number | null;
@@ -77,9 +78,8 @@ export interface TokenAuditResult {
   uncopyablePnlUsd: number;
   uncopyablePct: number;
   humanCount: number;
-  botCount: number;
-  dumperCount: number;
-  anomalyCount: number;
+  botRouterCount: number;
+  dumperUnboughtCount: number;
   totalTradersAnalyzed: number;
   topTradersUnavailableReason: string | null;
   traders: ClassifiedTrader[];
@@ -90,24 +90,40 @@ export type LatencyPresetSeconds = 10 | 30 | 60 | 180;
 export interface LatencyPresetSummary {
   delaySec: LatencyPresetSeconds;
   label: string;
-  avgDragBps: number;
-  dragPct: number;
-  estimatedCostPer1000Usd: number;
+  avgDragBps: number | null;
+  dragPct: number | null;
+  estimatedCostPer1000Usd: number | null;
   ohlcvMatchedCount: number;
   modeledCount: number;
 }
 
 export interface TradeLatencyReplay {
+  id: string;
   txHash: string;
   timestamp: string;
   kind: "buy" | "sell" | string;
+  tokenAddress: string;
+  tokenSymbol: string;
   poolAddress: string;
   poolDex: string;
   volumeUsd: number;
-  walletPriceUsd: number;
-  matchMode: "ohlcv_1m" | "modeled";
-  delayedPriceBySec: Record<LatencyPresetSeconds, number>;
-  dragBpsBySec: Record<LatencyPresetSeconds, number>;
+  walletPriceUsd: number | null;
+  matchMode: "ohlcv_1m" | "modeled" | "unpriced";
+  delayedPriceBySec: Record<LatencyPresetSeconds, number | null>;
+  dragBpsBySec: Record<LatencyPresetSeconds, number | null>;
+}
+
+export interface OhlcvPoolData {
+  candles: OhlcvCandleTuple[];
+  baseAddress?: string;
+  baseSymbol?: string;
+  quoteAddress?: string;
+  quoteSymbol?: string;
+}
+
+export interface ScoreBreakdownItem {
+  label: string;
+  delta: number;
 }
 
 export interface WalletAuditResult {
@@ -116,6 +132,7 @@ export interface WalletAuditResult {
   verdictLabel: string;
   verdictTone: "green" | "amber" | "red";
   flags: string[];
+  scoreBreakdown: ScoreBreakdownItem[];
   lifetime: {
     realizedPnlUsd: number;
     unrealizedPnlUsd: number;
@@ -152,7 +169,13 @@ export interface WalletAuditResult {
   replays: TradeLatencyReplay[];
 }
 
-const EXCLUDED_BENCHMARK_SYMBOLS = new Set(["SOL", "WSOL", "USDC", "USDT", "USD1"]);
+export const BENCHMARK_MINTS = new Set([
+  "So11111111111111111111111111111111111111112", // Wrapped SOL
+  "11111111111111111111111111111111", // Native SOL
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
+]);
+
 const LATENCY_PRESETS: Array<{ delaySec: LatencyPresetSeconds; label: string }> = [
   { delaySec: 10, label: "+10s" },
   { delaySec: 30, label: "+30s" },
@@ -172,6 +195,21 @@ export function parseNum(value: string | number | null | undefined): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+export function sanitizeHttpsUrl(
+  rawUrl: string | null | undefined,
+  fallback: string | null = null
+): string | null {
+  if (!rawUrl || typeof rawUrl !== "string") {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === "https:" ? parsed.toString() : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function formatCompactUsd(amount: number, signed = false): string {
   const abs = Math.abs(amount);
   const sign = amount < 0 ? "-" : signed && amount > 0 ? "+" : "";
@@ -187,9 +225,9 @@ export function formatCompactUsd(amount: number, signed = false): string {
   return `${sign}$${abs.toFixed(2)}`;
 }
 
-export function formatTokenPriceUsd(price: number): string {
-  if (!Number.isFinite(price) || price <= 0) {
-    return "$0";
+export function formatTokenPriceUsd(price: number | null): string {
+  if (price === null || !Number.isFinite(price) || price <= 0) {
+    return "N/A";
   }
   if (price >= 100) {
     return `$${price.toFixed(2)}`;
@@ -224,12 +262,8 @@ export function classifyTopTrader(
   const totalBuyUsd = parseNum(row.total_buy_usd);
   const totalSellUsd = parseNum(row.total_sell_usd);
 
-  const soldToBoughtRatio =
-    boughtTokens > 0
-      ? soldTokens / boughtTokens
-      : soldTokens > 0
-        ? Number.POSITIVE_INFINITY
-        : 0;
+  const soldToBoughtRatio: number | null =
+    boughtTokens > 0 ? soldTokens / boughtTokens : soldTokens > 0 ? null : 0;
 
   const soldBelowAvgBuy =
     avgBuyPriceUsd > 0 && avgSellPriceUsd > 0 && avgSellPriceUsd < avgBuyPriceUsd;
@@ -239,7 +273,10 @@ export function classifyTopTrader(
       : null;
 
   const explorerUrl =
-    row.explorer_url || `https://solscan.io/account/${row.address}`;
+    sanitizeHttpsUrl(
+      row.explorer_url,
+      `https://solscan.io/account/${row.address}`
+    ) ?? `https://solscan.io/account/${row.address}`;
 
   const base = {
     rank,
@@ -261,6 +298,17 @@ export function classifyTopTrader(
     realizedMultiple,
   };
 
+  if (buyCount === 0 && sellCount === 0) {
+    return {
+      ...base,
+      category: "NO_TRADES",
+      label: "No Verified Swaps",
+      severity: "amber",
+      copyable: false,
+      reasons: ["No DEX swaps recorded for this wallet on this token"],
+    };
+  }
+
   if (buyCount === 0 && sellCount > 0) {
     return {
       ...base,
@@ -275,14 +323,22 @@ export function classifyTopTrader(
     };
   }
 
+  const hasTightWashSpread =
+    avgBuyPriceUsd > 0 &&
+    Math.abs(avgSellPriceUsd - avgBuyPriceUsd) / avgBuyPriceUsd < 0.03;
+
   const hasPriceScaleAnomaly =
-    currentTokenPriceUsd > 0 && avgBuyPriceUsd > currentTokenPriceUsd * 20;
-  const hasWashArbSpread =
+    currentTokenPriceUsd > 0 &&
+    avgBuyPriceUsd > currentTokenPriceUsd * 50 &&
+    avgSellPriceUsd > currentTokenPriceUsd * 50 &&
+    hasTightWashSpread;
+
+  const hasWashArbVolume =
     totalBuyUsd > 25_000_000 &&
     avgBuyPriceUsd > 0 &&
     Math.abs(avgSellPriceUsd - avgBuyPriceUsd) / avgBuyPriceUsd < 0.015;
 
-  if (hasPriceScaleAnomaly || hasWashArbSpread) {
+  if (hasPriceScaleAnomaly || hasWashArbVolume) {
     return {
       ...base,
       category: "PRICE_ANOMALY_ROUTER",
@@ -291,22 +347,31 @@ export function classifyTopTrader(
       copyable: false,
       reasons: [
         hasPriceScaleAnomaly
-          ? "Average buy price diverges >20x from spot token price (router/pair artifact)"
+          ? "Both avg buy and avg sell prices diverge >50x from spot with <3% spread (router artifact)"
           : "Ultra-high wash/arb volume with <1.5% spread between avg buy and sell",
       ],
     };
   }
 
+  const hasUnboughtSupply =
+    soldToBoughtRatio === null || soldToBoughtRatio > 1.15;
+
   if (totalTrades >= 1_500) {
     let suffix = `${Math.round(totalTrades / 1_000)}K Trades`;
-    const reasons = [`Executed ${totalTrades.toLocaleString("en-US")} swaps (automated bot cadence)`];
+    const reasons = [
+      `Executed ${totalTrades.toLocaleString("en-US")} swaps (automated bot cadence)`,
+    ];
     if (soldBelowAvgBuy && realizedPnlUsd > 0) {
       suffix = "Sold Lower";
-      reasons.push("Average sell price is lower than average buy price while showing profit");
-    } else if (soldToBoughtRatio > 1.15) {
+      reasons.push(
+        "Average sell price is lower than average buy price while showing profit"
+      );
+    } else if (hasUnboughtSupply) {
       suffix = "Unbought Supply";
       reasons.push(
-        `Sold ${soldToBoughtRatio.toFixed(2)}x more tokens than bought on DEX`
+        soldToBoughtRatio === null
+          ? "Sold tokens on DEX with 0 token quantity bought on DEX"
+          : `Sold ${soldToBoughtRatio.toFixed(2)}x more tokens than bought on DEX`
       );
     }
     return {
@@ -319,7 +384,7 @@ export function classifyTopTrader(
     };
   }
 
-  if (soldToBoughtRatio > 1.15 || (soldBelowAvgBuy && realizedPnlUsd > 0)) {
+  if (hasUnboughtSupply || (soldBelowAvgBuy && realizedPnlUsd > 0)) {
     const reasons: string[] = [];
     let label = "Bot · Unbought Supply";
     if (soldBelowAvgBuy && realizedPnlUsd > 0) {
@@ -332,9 +397,11 @@ export function classifyTopTrader(
         `Average sell (${formatTokenPriceUsd(avgSellPriceUsd)}) is below average buy (${formatTokenPriceUsd(avgBuyPriceUsd)})`
       );
     }
-    if (soldToBoughtRatio > 1.15) {
+    if (hasUnboughtSupply) {
       reasons.push(
-        `Sold ${soldToBoughtRatio.toFixed(2)}x more tokens than bought on DEX`
+        soldToBoughtRatio === null
+          ? "Sold tokens on DEX with 0 token quantity bought on DEX"
+          : `Sold ${soldToBoughtRatio.toFixed(2)}x more tokens than bought on DEX`
       );
     }
     return {
@@ -403,6 +470,10 @@ export function summarizeTokenAudit(params: {
   topHolders: TopHoldersResponse | null;
   topTraders: TopTradersResponse | null;
   topTradersUnavailableReason?: string | null;
+  rpcMintCheck?: {
+    mintAuthorityPresent?: boolean;
+    freezeAuthorityPresent?: boolean;
+  };
 }): TokenAuditResult {
   const overviewAttrs = params.tokenOverview?.data?.attributes;
   const infoAttrs = params.tokenInfo?.data?.attributes;
@@ -411,7 +482,10 @@ export function summarizeTokenAudit(params: {
 
   const symbol = overviewAttrs?.symbol || infoAttrs?.symbol || "UNKNOWN";
   const name = overviewAttrs?.name || infoAttrs?.name || symbol;
-  const imageUrl = overviewAttrs?.image_url || infoAttrs?.image_url || null;
+  const imageUrl = sanitizeHttpsUrl(
+    overviewAttrs?.image_url ?? infoAttrs?.image_url,
+    null
+  );
   const priceUsd = parseNum(
     overviewAttrs?.price_usd ?? primaryPool?.attributes?.base_token_price_usd
   );
@@ -437,17 +511,31 @@ export function summarizeTokenAudit(params: {
   const uncopyablePnlUsd = headlinePnlUsd - humanCopyablePnlUsd;
 
   const humanCount = traders.filter((t) => t.copyable).length;
-  const dumperCount = traders.filter(
-    (t) => t.category === "ZERO_BUY_DUMPER"
+  const dumperUnboughtCount = traders.filter(
+    (t) =>
+      t.category === "ZERO_BUY_DUMPER" || t.category === "UNBOUGHT_INVENTORY"
   ).length;
-  const anomalyCount = traders.filter(
-    (t) => t.category === "PRICE_ANOMALY_ROUTER"
-  ).length;
-  const botCount = traders.length - humanCount - dumperCount - anomalyCount;
+  const botRouterCount = traders.length - humanCount - dumperUnboughtCount;
   const uncopyablePct =
     traders.length > 0
       ? Math.round(((traders.length - humanCount) / traders.length) * 100)
       : 0;
+
+  let mintAuthority = infoAttrs?.mint_authority ?? "unknown";
+  if (
+    mintAuthority === "unknown" &&
+    typeof params.rpcMintCheck?.mintAuthorityPresent === "boolean"
+  ) {
+    mintAuthority = params.rpcMintCheck.mintAuthorityPresent ? "yes" : "no";
+  }
+
+  let freezeAuthority = infoAttrs?.freeze_authority ?? "unknown";
+  if (
+    freezeAuthority === "unknown" &&
+    typeof params.rpcMintCheck?.freezeAuthorityPresent === "boolean"
+  ) {
+    freezeAuthority = params.rpcMintCheck.freezeAuthorityPresent ? "yes" : "no";
+  }
 
   return {
     tokenAddress: params.tokenAddress,
@@ -464,8 +552,8 @@ export function summarizeTokenAudit(params: {
           ? Math.round(infoAttrs.gt_score * 10) / 10
           : null,
       gtVerified: Boolean(infoAttrs?.gt_verified),
-      mintAuthority: infoAttrs?.mint_authority ?? "unknown",
-      freezeAuthority: infoAttrs?.freeze_authority ?? "unknown",
+      mintAuthority,
+      freezeAuthority,
       isHoneypot: infoAttrs?.is_honeypot ?? "unknown",
       holderCount: infoAttrs?.holders?.count ?? null,
       devHoldingPct:
@@ -487,153 +575,196 @@ export function summarizeTokenAudit(params: {
     uncopyablePnlUsd,
     uncopyablePct,
     humanCount,
-    botCount,
-    dumperCount,
-    anomalyCount,
+    botRouterCount,
+    dumperUnboughtCount,
     totalTradersAnalyzed: traders.length,
     topTradersUnavailableReason: params.topTradersUnavailableReason ?? null,
     traders,
   };
 }
 
-function getTradeUsdPrice(
+function getTradeTargetLeg(
   trade: WalletTradesResponse["data"][number]["attributes"]
-): number {
-  const pFrom = parseNum(trade.price_from_in_usd);
-  const pTo = parseNum(trade.price_to_in_usd);
+): { tokenAddress: string; priceUsd: number | null; tokenAmount: number } {
   if (trade.kind === "buy") {
-    return pTo > 0 ? pTo : pFrom;
+    const p = parseNum(trade.price_to_in_usd);
+    return {
+      tokenAddress: trade.to_token_address,
+      priceUsd: p > 0 ? p : null,
+      tokenAmount: parseNum(trade.to_token_amount),
+    };
   }
-  return pFrom > 0 ? pFrom : pTo;
+  const p = parseNum(trade.price_from_in_usd);
+  return {
+    tokenAddress: trade.from_token_address,
+    priceUsd: p > 0 ? p : null,
+    tokenAmount: parseNum(trade.from_token_amount),
+  };
+}
+
+function buildCandleMap(
+  candles: OhlcvCandleTuple[]
+): Map<number, OhlcvCandleTuple> {
+  const map = new Map<number, OhlcvCandleTuple>();
+  for (const c of candles) {
+    if (Array.isArray(c) && typeof c[0] === "number") {
+      map.set(c[0], c);
+    }
+  }
+  return map;
 }
 
 function findOhlcvWindow(
-  candles: OhlcvCandleTuple[],
+  candleMap: Map<number, OhlcvCandleTuple>,
   tradeEpochSec: number
 ): {
   c0: OhlcvCandleTuple;
-  c1: OhlcvCandleTuple | null;
-  c3: OhlcvCandleTuple | null;
+  c1: OhlcvCandleTuple;
+  c3: OhlcvCandleTuple;
 } | null {
-  if (!candles.length) {
+  if (candleMap.size === 0 || !Number.isFinite(tradeEpochSec)) {
     return null;
   }
   const bucketSec = Math.floor(tradeEpochSec / 60) * 60;
-  let idx = candles.findIndex((c) => c[0] === bucketSec);
-  if (idx === -1) {
-    idx = candles.findIndex((c) => Math.abs(c[0] - bucketSec) <= 60);
-  }
-  if (idx === -1) {
+  const c0 = candleMap.get(bucketSec);
+  if (!c0) {
     return null;
   }
-  // CoinGecko returns newest candle first (descending timestamp)
-  const sorted = [...candles].sort((a, b) => a[0] - b[0]);
-  const sIdx = sorted.findIndex((c) => c[0] === candles[idx][0]);
-  return {
-    c0: sorted[sIdx],
-    c1: sorted[sIdx + 1] ?? sorted[sIdx],
-    c3: sorted[sIdx + 3] ?? sorted[sIdx + 2] ?? sorted[sIdx + 1] ?? sorted[sIdx],
-  };
+  const c1 = candleMap.get(bucketSec + 60) ?? c0;
+  const c3 =
+    candleMap.get(bucketSec + 180) ?? candleMap.get(bucketSec + 120) ?? c1;
+  return { c0, c1, c3 };
 }
 
 function computeDelayedTradeOutcome(
   kind: string,
-  basePrice: number,
+  basePrice: number | null,
   volumeUsd: number,
+  tradeSecIntoMinute: number,
   ohlcvWindow: {
     c0: OhlcvCandleTuple;
-    c1: OhlcvCandleTuple | null;
-    c3: OhlcvCandleTuple | null;
+    c1: OhlcvCandleTuple;
+    c3: OhlcvCandleTuple;
   } | null
 ): {
-  matchMode: "ohlcv_1m" | "modeled";
-  delayedPriceBySec: Record<LatencyPresetSeconds, number>;
-  dragBpsBySec: Record<LatencyPresetSeconds, number>;
+  matchMode: "ohlcv_1m" | "modeled" | "unpriced";
+  delayedPriceBySec: Record<LatencyPresetSeconds, number | null>;
+  dragBpsBySec: Record<LatencyPresetSeconds, number | null>;
 } {
-  const safeBase = basePrice > 0 ? basePrice : 1;
+  if (basePrice === null || !Number.isFinite(basePrice) || basePrice <= 0) {
+    return {
+      matchMode: "unpriced",
+      delayedPriceBySec: { 10: null, 30: null, 60: null, 180: null },
+      dragBpsBySec: { 10: null, 30: null, 60: null, 180: null },
+    };
+  }
+
   const isBuy = kind === "buy";
 
   if (ohlcvWindow) {
     const [, , high0, low0, close0] = ohlcvWindow.c0;
-    const close1 = ohlcvWindow.c1?.[4] ?? close0;
-    const close3 = ohlcvWindow.c3?.[4] ?? close1;
+    const close1 = ohlcvWindow.c1[4] ?? close0;
+    const close3 = ohlcvWindow.c3[4] ?? close1;
 
-    // Normalize candle OHLC scale against wallet's recorded trade price if needed
-    const scale =
-      close0 > 0 && Math.abs(Math.log10(close0 / safeBase)) < 1.5
-        ? 1
-        : close0 > 0
-          ? safeBase / close0
-          : 1;
+    // Require close0 within 5x of trade fill price to guarantee same-token alignment
+    const scaleAligned =
+      close0 > 0 && Math.abs(Math.log10(close0 / basePrice)) <= Math.log10(5);
 
-    const h = high0 * scale;
-    const l = low0 * scale;
-    const c1 = close1 * scale;
-    const c3 = close3 * scale;
+    if (scaleAligned) {
+      const lateInMinute = tradeSecIntoMinute >= 45;
+      const effHigh0 = lateInMinute ? Math.max(basePrice, close0) : high0;
+      const effLow0 = lateInMinute ? Math.min(basePrice, close0) : low0;
 
-    const rawBps = (delaySec: LatencyPresetSeconds): number => {
-      let adversePrice: number;
-      if (isBuy) {
-        if (delaySec === 10) {
-          adversePrice =
-            safeBase + 0.3 * Math.max(0, h - safeBase) + 0.15 * Math.max(0, c1 - safeBase);
-        } else if (delaySec === 30) {
-          adversePrice =
-            safeBase + 0.65 * Math.max(0, h - safeBase) + 0.45 * Math.max(0, c1 - safeBase);
-        } else if (delaySec === 60) {
-          adversePrice = Math.max(safeBase, c1, safeBase + 0.75 * Math.max(0, h - safeBase));
+      const rawBps = (delaySec: LatencyPresetSeconds): number => {
+        let adversePrice: number;
+        if (isBuy) {
+          if (delaySec === 10) {
+            adversePrice =
+              basePrice +
+              0.3 * Math.max(0, effHigh0 - basePrice) +
+              0.15 * Math.max(0, close1 - basePrice);
+          } else if (delaySec === 30) {
+            adversePrice =
+              basePrice +
+              0.65 * Math.max(0, effHigh0 - basePrice) +
+              0.45 * Math.max(0, close1 - basePrice);
+          } else if (delaySec === 60) {
+            adversePrice = Math.max(
+              basePrice,
+              close1,
+              basePrice + 0.75 * Math.max(0, effHigh0 - basePrice)
+            );
+          } else {
+            adversePrice = Math.max(basePrice, close3, close1);
+          }
+          const moveBps = ((adversePrice - basePrice) / basePrice) * 10_000;
+          return Math.min(
+            2_500,
+            Math.max(BASE_EXECUTION_FEE_BPS, Math.round(moveBps + BASE_EXECUTION_FEE_BPS))
+          );
         } else {
-          adversePrice = Math.max(safeBase, c3, c1);
+          if (delaySec === 10) {
+            adversePrice =
+              basePrice -
+              0.3 * Math.max(0, basePrice - effLow0) -
+              0.15 * Math.max(0, basePrice - close1);
+          } else if (delaySec === 30) {
+            adversePrice =
+              basePrice -
+              0.65 * Math.max(0, basePrice - effLow0) -
+              0.45 * Math.max(0, basePrice - close1);
+          } else if (delaySec === 60) {
+            adversePrice = Math.min(
+              basePrice,
+              close1,
+              basePrice - 0.75 * Math.max(0, basePrice - effLow0)
+            );
+          } else {
+            adversePrice = Math.min(basePrice, close3, close1);
+          }
+          const moveBps =
+            ((basePrice - Math.max(adversePrice, 0)) / basePrice) * 10_000;
+          return Math.min(
+            2_500,
+            Math.max(BASE_EXECUTION_FEE_BPS, Math.round(moveBps + BASE_EXECUTION_FEE_BPS))
+          );
         }
-        const moveBps = ((adversePrice - safeBase) / safeBase) * 10_000;
-        return Math.min(2_500, Math.max(BASE_EXECUTION_FEE_BPS, Math.round(moveBps + BASE_EXECUTION_FEE_BPS)));
-      } else {
-        if (delaySec === 10) {
-          adversePrice =
-            safeBase - 0.3 * Math.max(0, safeBase - l) - 0.15 * Math.max(0, safeBase - c1);
-        } else if (delaySec === 30) {
-          adversePrice =
-            safeBase - 0.65 * Math.max(0, safeBase - l) - 0.45 * Math.max(0, safeBase - c1);
-        } else if (delaySec === 60) {
-          adversePrice = Math.min(safeBase, c1, safeBase - 0.75 * Math.max(0, safeBase - l));
-        } else {
-          adversePrice = Math.min(safeBase, c3, c1);
-        }
-        const moveBps = ((safeBase - Math.max(adversePrice, 0)) / safeBase) * 10_000;
-        return Math.min(2_500, Math.max(BASE_EXECUTION_FEE_BPS, Math.round(moveBps + BASE_EXECUTION_FEE_BPS)));
-      }
-    };
+      };
 
-    // Enforce monotonic drag across increasing latency presets
-    const b10 = rawBps(10);
-    const b30 = Math.max(b10, rawBps(30));
-    const b60 = Math.max(b30, rawBps(60));
-    const b180 = Math.max(b60, rawBps(180));
+      const b10 = rawBps(10);
+      const b30 = Math.max(b10, rawBps(30));
+      const b60 = Math.max(b30, rawBps(60));
+      const b180 = Math.max(b60, rawBps(180));
 
-    const applyBps = (bps: number) =>
-      isBuy ? safeBase * (1 + bps / 10_000) : safeBase * Math.max(0.05, 1 - bps / 10_000);
+      const applyBps = (bps: number) =>
+        isBuy
+          ? basePrice * (1 + bps / 10_000)
+          : basePrice * Math.max(0.05, 1 - bps / 10_000);
 
-    return {
-      matchMode: "ohlcv_1m",
-      dragBpsBySec: { 10: b10, 30: b30, 60: b60, 180: b180 },
-      delayedPriceBySec: {
-        10: applyBps(b10),
-        30: applyBps(b30),
-        60: applyBps(b60),
-        180: applyBps(b180),
-      },
-    };
+      return {
+        matchMode: "ohlcv_1m",
+        dragBpsBySec: { 10: b10, 30: b30, 60: b60, 180: b180 },
+        delayedPriceBySec: {
+          10: applyBps(b10),
+          30: applyBps(b30),
+          60: applyBps(b60),
+          180: applyBps(b180),
+        },
+      };
+    }
   }
 
-  // Fallback empirical Solana latency drag model for trades outside recent 1m candle retention
-  const sizeFactor = volumeUsd >= 10_000 ? 1.2 : volumeUsd <= 250 ? 0.9 : 1.0;
-  const b10 = Math.round(110 * sizeFactor);
-  const b30 = Math.round(245 * sizeFactor);
-  const b60 = Math.round(410 * sizeFactor);
-  const b180 = Math.round(690 * sizeFactor);
+  // Fallback Solana execution latency model when 1m candle history is unavailable
+  const sizeFactor = volumeUsd >= 10_000 ? 1.15 : volumeUsd <= 250 ? 0.9 : 1.0;
+  const b10 = Math.round(100 * sizeFactor);
+  const b30 = Math.round(215 * sizeFactor);
+  const b60 = Math.round(360 * sizeFactor);
+  const b180 = Math.round(610 * sizeFactor);
 
   const applyBps = (bps: number) =>
-    isBuy ? safeBase * (1 + bps / 10_000) : safeBase * Math.max(0.05, 1 - bps / 10_000);
+    isBuy
+      ? basePrice * (1 + bps / 10_000)
+      : basePrice * Math.max(0.05, 1 - bps / 10_000);
 
   return {
     matchMode: "modeled",
@@ -653,15 +784,53 @@ export function simulateWalletCopyLatency(params: {
   walletTrades: WalletTradesResponse | null;
   walletTransfers: WalletTransfersResponse | null;
   walletBalances: WalletBalancesResponse | null;
-  ohlcvByPool: Record<string, OhlcvCandleTuple[]>;
+  ohlcvByPool: Record<string, OhlcvPoolData>;
 }): WalletAuditResult {
+  const symbolByMint = new Map<string, string>([
+    ["So11111111111111111111111111111111111111112", "SOL"],
+    ["11111111111111111111111111111111", "SOL"],
+    ["EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "USDC"],
+    ["Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", "USDT"],
+  ]);
+
   const pnlAttrs = params.walletPnl?.data?.attributes;
   const realizedPnlUsd = parseNum(pnlAttrs?.total_realized_pnl_usd);
   const unrealizedPnlUsd = parseNum(pnlAttrs?.total_unrealized_pnl_usd);
   const totalTokens = pnlAttrs?.total_tokens ?? 0;
 
+  for (const s of pnlAttrs?.token_stats ?? []) {
+    if (s.address && s.symbol) {
+      symbolByMint.set(s.address, s.symbol);
+    }
+  }
+
+  const balAttrs = params.walletBalances?.data?.attributes;
+  const rawBalances = balAttrs?.balances ?? [];
+  for (const b of rawBalances) {
+    if (b.address && b.symbol) {
+      symbolByMint.set(b.address, b.symbol);
+    }
+  }
+
+  const candleMapsByPool = new Map<string, Map<number, OhlcvCandleTuple>>();
+  for (const [poolAddr, poolData] of Object.entries(params.ohlcvByPool)) {
+    if (poolData.baseAddress && poolData.baseSymbol) {
+      symbolByMint.set(poolData.baseAddress, poolData.baseSymbol);
+    }
+    if (poolData.quoteAddress && poolData.quoteSymbol) {
+      symbolByMint.set(poolData.quoteAddress, poolData.quoteSymbol);
+    }
+    candleMapsByPool.set(poolAddr, buildCandleMap(poolData.candles));
+  }
+
+  for (const t of params.walletTransfers?.data ?? []) {
+    if (t.attributes.token_address && t.attributes.symbol) {
+      symbolByMint.set(t.attributes.token_address, t.attributes.symbol);
+    }
+  }
+
   const tokenStats = (pnlAttrs?.token_stats ?? []).filter(
-    (s) => !EXCLUDED_BENCHMARK_SYMBOLS.has((s.symbol || "").toUpperCase())
+    (s) => !BENCHMARK_MINTS.has(s.address)
   );
   const closedStats = tokenStats.filter(
     (s) => Math.abs(parseNum(s.realized_pnl_usd)) >= 1
@@ -693,17 +862,21 @@ export function simulateWalletCopyLatency(params: {
       realizedPnlUsd: parseNum(t.realized_pnl_usd),
     }));
 
-  // Balances audit
-  const balAttrs = params.walletBalances?.data?.attributes;
-  const rawBalances = balAttrs?.balances ?? [];
+  const totalPortfolioUsd = parseNum(balAttrs?.total_value_usd);
   const unpricedLookalikeCount = rawBalances.filter(
     (b) => b.value_usd === null
   ).length;
-  const thinLiquidityCount = rawBalances.filter((b) => {
+  const thinLiquidityHoldings = rawBalances.filter((b) => {
     const val = parseNum(b.value_usd);
     const res = parseNum(b.total_reserve_in_usd);
     return val > 10 && res > 0 && res < 10_000;
-  }).length;
+  });
+  const thinLiquidityCount = thinLiquidityHoldings.length;
+  const thinLiquidityValueUsd = thinLiquidityHoldings.reduce(
+    (acc, b) => acc + parseNum(b.value_usd),
+    0
+  );
+
   const topHoldings = rawBalances
     .filter((b) => parseNum(b.value_usd) > 0)
     .slice(0, 6)
@@ -725,49 +898,98 @@ export function simulateWalletCopyLatency(params: {
           : null,
     }));
 
-  // Trades + OHLCV replay
   const rawTrades = (params.walletTrades?.data ?? []).filter(
     (t) => !t.attributes.is_anomalous
   );
   const recentTrades = rawTrades.slice(0, 20);
-  const soldTokenAddrs = new Set(
-    recentTrades
-      .filter((t) => t.attributes.kind === "sell")
-      .map((t) => t.attributes.from_token_address)
-  );
 
-  // Transfers cross-check
+  // Track sold non-benchmark tokens (latest sell timestamp + sold amount) for transfer matching
+  const soldStatsByToken = new Map<
+    string,
+    { latestSellMs: number; soldAmount: number }
+  >();
+  for (const item of recentTrades) {
+    const a = item.attributes;
+    if (a.kind !== "sell") continue;
+    const addr = a.from_token_address;
+    if (!addr || BENCHMARK_MINTS.has(addr)) continue;
+    const ms = Date.parse(a.block_timestamp);
+    const amt = parseNum(a.from_token_amount);
+    const prev = soldStatsByToken.get(addr);
+    soldStatsByToken.set(addr, {
+      latestSellMs: Math.max(prev?.latestSellMs ?? 0, Number.isFinite(ms) ? ms : 0),
+      soldAmount: (prev?.soldAmount ?? 0) + amt,
+    });
+  }
+
   const rawTransfers = params.walletTransfers?.data ?? [];
   const inbound = rawTransfers.filter((t) => t.attributes.direction === "in");
   const outbound = rawTransfers.filter((t) => t.attributes.direction === "out");
-  const inboundFundedSymbols = Array.from(
-    new Set(
-      inbound
-        .filter((t) => soldTokenAddrs.has(t.attributes.token_address))
-        .map((t) => t.attributes.symbol || t.attributes.token_address.slice(0, 6))
-    )
-  );
 
-  const replays: TradeLatencyReplay[] = recentTrades.map((item) => {
+  const inboundAmountPriorByToken = new Map<string, number>();
+  for (const t of inbound) {
+    const addr = t.attributes.token_address;
+    if (!addr || BENCHMARK_MINTS.has(addr)) continue;
+    const soldInfo = soldStatsByToken.get(addr);
+    if (!soldInfo) continue;
+    const txMs = Date.parse(t.attributes.block_timestamp);
+    if (Number.isFinite(txMs) && soldInfo.latestSellMs > 0 && txMs > soldInfo.latestSellMs) {
+      continue;
+    }
+    inboundAmountPriorByToken.set(
+      addr,
+      (inboundAmountPriorByToken.get(addr) ?? 0) + parseNum(t.attributes.amount)
+    );
+  }
+
+  const inboundFundedSymbols: string[] = [];
+  for (const [addr, inAmt] of inboundAmountPriorByToken.entries()) {
+    const soldInfo = soldStatsByToken.get(addr);
+    if (!soldInfo) continue;
+    // Ignore tiny spam/dust (<5% of sold quantity)
+    if (soldInfo.soldAmount <= 0 || inAmt >= soldInfo.soldAmount * 0.05) {
+      inboundFundedSymbols.push(symbolByMint.get(addr) || addr.slice(0, 6));
+    }
+  }
+
+  const replays: TradeLatencyReplay[] = recentTrades.map((item, idx) => {
     const a = item.attributes;
     const epochSec = Math.floor(Date.parse(a.block_timestamp) / 1_000);
-    const basePrice = getTradeUsdPrice(a);
+    const secIntoMin = Number.isFinite(epochSec) ? ((epochSec % 60) + 60) % 60 : 0;
+    const leg = getTradeTargetLeg(a);
     const volumeUsd = parseNum(a.volume_in_usd);
-    const candles = params.ohlcvByPool[a.pool_address] ?? [];
-    const window = Number.isFinite(epochSec)
-      ? findOhlcvWindow(candles, epochSec)
-      : null;
+    const poolData = params.ohlcvByPool[a.pool_address];
+    const candleMap = candleMapsByPool.get(a.pool_address);
 
-    const outcome = computeDelayedTradeOutcome(a.kind, basePrice, volumeUsd, window);
+    const poolAligned =
+      !poolData?.baseAddress || poolData.baseAddress === leg.tokenAddress;
+    const window =
+      poolAligned && candleMap && Number.isFinite(epochSec)
+        ? findOhlcvWindow(candleMap, epochSec)
+        : null;
+
+    const outcome = computeDelayedTradeOutcome(
+      a.kind,
+      leg.priceUsd,
+      volumeUsd,
+      secIntoMin,
+      window
+    );
+
+    const tokenSymbol =
+      symbolByMint.get(leg.tokenAddress) || leg.tokenAddress.slice(0, 6);
 
     return {
+      id: item.id || `${a.tx_hash}-${idx}`,
       txHash: a.tx_hash,
       timestamp: a.block_timestamp,
       kind: a.kind,
+      tokenAddress: leg.tokenAddress,
+      tokenSymbol,
       poolAddress: a.pool_address,
       poolDex: a.pool_dex,
       volumeUsd,
-      walletPriceUsd: basePrice,
+      walletPriceUsd: leg.priceUsd,
       matchMode: outcome.matchMode,
       delayedPriceBySec: outcome.delayedPriceBySec,
       dragBpsBySec: outcome.dragBpsBySec,
@@ -777,25 +999,31 @@ export function simulateWalletCopyLatency(params: {
   const ohlcvMatchedTrades = replays.filter(
     (r) => r.matchMode === "ohlcv_1m"
   ).length;
-  const modeledTrades = replays.length - ohlcvMatchedTrades;
+  const modeledTrades = replays.filter(
+    (r) => r.matchMode === "modeled"
+  ).length;
+  const pricedReplays = replays.filter(
+    (r) => r.matchMode !== "unpriced" && r.dragBpsBySec[10] !== null
+  );
 
   const latencyPresets: LatencyPresetSummary[] = LATENCY_PRESETS.map(
     ({ delaySec, label }) => {
-      if (replays.length === 0) {
-        const defaultBps =
-          delaySec === 10 ? 110 : delaySec === 30 ? 245 : delaySec === 60 ? 410 : 690;
+      if (pricedReplays.length === 0) {
         return {
           delaySec,
           label,
-          avgDragBps: defaultBps,
-          dragPct: defaultBps / 100,
-          estimatedCostPer1000Usd: Math.round((1000 * defaultBps) / 10_000),
+          avgDragBps: null,
+          dragPct: null,
+          estimatedCostPer1000Usd: null,
           ohlcvMatchedCount: 0,
           modeledCount: 0,
         };
       }
       const avgDragBps = Math.round(
-        replays.reduce((acc, r) => acc + r.dragBpsBySec[delaySec], 0) / replays.length
+        pricedReplays.reduce(
+          (acc, r) => acc + (r.dragBpsBySec[delaySec] ?? 0),
+          0
+        ) / pricedReplays.length
       );
       return {
         delaySec,
@@ -812,45 +1040,96 @@ export function simulateWalletCopyLatency(params: {
   // Transparent Copyability Score (0-100)
   let score = 82;
   const flags: string[] = [];
+  const scoreBreakdown: ScoreBreakdownItem[] = [{ label: "Base Score", delta: 82 }];
 
   if (replays.length === 0) {
     score -= 20;
+    scoreBreakdown.push({ label: "No recent DEX swaps", delta: -20 });
     flags.push("No recent DEX swaps available to verify live execution cadence");
   }
+
   if (inboundFundedSymbols.length > 0) {
-    score -= Math.min(30, inboundFundedSymbols.length * 15);
+    const penalty = Math.min(30, inboundFundedSymbols.length * 15);
+    score -= penalty;
+    scoreBreakdown.push({
+      label: `Inbound transfers matched sold tokens (${inboundFundedSymbols.length})`,
+      delta: -penalty,
+    });
     flags.push(
       `Inbound token transfers matched sold tokens (${inboundFundedSymbols.slice(0, 3).join(", ")})`
     );
   }
+
   if (realizedPnlUsd < 0) {
     score -= 20;
+    scoreBreakdown.push({ label: "Negative lifetime realized PnL", delta: -20 });
     flags.push("Negative lifetime realized PnL on Solana");
   }
-  const drag30 = latencyPresets.find((p) => p.delaySec === 30)?.avgDragBps ?? 245;
-  if (drag30 >= 400) {
-    score -= 22;
-    flags.push(`Severe +30s copy-trade slippage drag (${(drag30 / 100).toFixed(2)}%)`);
-  } else if (drag30 >= 250) {
-    score -= 10;
-    flags.push(`Moderate +30s copy-trade drag (${(drag30 / 100).toFixed(2)}%)`);
-  }
-  if (thinLiquidityCount >= 2) {
-    score -= 10;
-    flags.push(`${thinLiquidityCount} holdings sit in thin pools (<$10K reserve)`);
-  }
-  if (winRatePct !== null && winRatePct >= 55 && realizedPnlUsd > 0) {
-    score += 8;
+
+  const drag30 = latencyPresets.find((p) => p.delaySec === 30)?.avgDragBps ?? null;
+  if (drag30 !== null) {
+    if (drag30 >= 400) {
+      score -= 22;
+      scoreBreakdown.push({ label: "Severe +30s OHLCV/modeled drag", delta: -22 });
+      flags.push(
+        `Severe +30s copy-trade slippage drag (${(drag30 / 100).toFixed(2)}%)`
+      );
+    } else if (drag30 >= 275) {
+      score -= 10;
+      scoreBreakdown.push({ label: "Elevated +30s latency drag", delta: -10 });
+      flags.push(
+        `Elevated +30s copy-trade drag (${(drag30 / 100).toFixed(2)}%)`
+      );
+    }
   }
 
-  // Check rapid trade burst (>6 swaps inside 120s window)
-  if (replays.length >= 6) {
-    const newest = Date.parse(replays[0].timestamp);
-    const sixth = Date.parse(replays[5].timestamp);
-    if (Number.isFinite(newest) && Number.isFinite(sixth) && newest - sixth < 120_000) {
-      score -= 25;
-      flags.push("High-frequency burst detected (6+ swaps under 2 minutes)");
+  if (
+    thinLiquidityCount >= 2 &&
+    totalPortfolioUsd >= 100 &&
+    thinLiquidityValueUsd >= totalPortfolioUsd * 0.25
+  ) {
+    score -= 10;
+    scoreBreakdown.push({
+      label: "Portfolio concentrated in thin pools (<$10K)",
+      delta: -10,
+    });
+    flags.push(
+      `${thinLiquidityCount} holdings (>=25% of portfolio) sit in thin pools (<$10K reserve)`
+    );
+  }
+
+  if (winRatePct !== null && winRatePct >= 55 && realizedPnlUsd > 0) {
+    score += 8;
+    scoreBreakdown.push({ label: "Strong win rate & profitable lifetime", delta: 8 });
+  }
+
+  // Group multi-hop swap events by txHash before checking burst frequency
+  const txTimestampsMs = Array.from(
+    replays
+      .reduce((map, r) => {
+        const ms = Date.parse(r.timestamp);
+        if (Number.isFinite(ms) && !map.has(r.txHash)) {
+          map.set(r.txHash, ms);
+        }
+        return map;
+      }, new Map<string, number>())
+      .values()
+  ).sort((a, b) => b - a);
+
+  let hasBurst = false;
+  for (let i = 0; i <= txTimestampsMs.length - 6; i += 1) {
+    if (txTimestampsMs[i] - txTimestampsMs[i + 5] < 120_000) {
+      hasBurst = true;
+      break;
     }
+  }
+  if (hasBurst) {
+    score -= 25;
+    scoreBreakdown.push({
+      label: "6+ distinct tx swaps inside 2 minutes",
+      delta: -25,
+    });
+    flags.push("High-frequency burst detected (6+ distinct tx swaps under 2 minutes)");
   }
 
   const copyabilityScore = Math.max(5, Math.min(98, Math.round(score)));
@@ -873,6 +1152,7 @@ export function simulateWalletCopyLatency(params: {
     verdictLabel,
     verdictTone,
     flags,
+    scoreBreakdown,
     lifetime: {
       realizedPnlUsd,
       unrealizedPnlUsd,
@@ -883,7 +1163,7 @@ export function simulateWalletCopyLatency(params: {
       topLosers,
     },
     portfolio: {
-      totalValueUsd: parseNum(balAttrs?.total_value_usd),
+      totalValueUsd: totalPortfolioUsd,
       totalHoldings: balAttrs?.total_holdings ?? rawBalances.length,
       unpricedLookalikeCount,
       thinLiquidityCount,

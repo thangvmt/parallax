@@ -7,6 +7,13 @@ const TOKEN_PROGRAMS = new Set([
   "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
 ]);
 
+export interface SolanaAccountInspection {
+  kind: "mint" | "wallet" | "unknown";
+  mintAuthorityPresent?: boolean;
+  freezeAuthorityPresent?: boolean;
+  rpcErrored: boolean;
+}
+
 export function isValidSolanaAddress(input: string): boolean {
   const trimmed = input.trim();
   if (!trimmed || trimmed.length < 32 || trimmed.length > 44) {
@@ -27,11 +34,11 @@ export function shortenAddress(address: string, head = 4, tail = 4): string {
   return `${address.slice(0, head)}...${address.slice(-tail)}`;
 }
 
-export async function getSolanaAccountKind(
+export async function inspectSolanaAccount(
   address: string
-): Promise<"mint" | "wallet" | "unknown"> {
+): Promise<SolanaAccountInspection> {
   if (!isValidSolanaAddress(address)) {
-    return "unknown";
+    return { kind: "unknown", rpcErrored: false };
   }
 
   const rpcUrl = process.env.SOLANA_RPC_URL?.trim() || DEFAULT_SOLANA_RPC;
@@ -48,32 +55,53 @@ export async function getSolanaAccountKind(
       signal: AbortSignal.timeout(4_000),
     });
     if (!res.ok) {
-      return "unknown";
+      return { kind: "unknown", rpcErrored: true };
     }
     const json = (await res.json()) as {
       result?: {
         value?: {
           owner?: string;
-          data?: { parsed?: { type?: string } };
+          data?: {
+            parsed?: {
+              type?: string;
+              info?: {
+                mintAuthority?: string | null;
+                freezeAuthority?: string | null;
+              };
+            };
+          };
         } | null;
       };
     };
     const info = json?.result?.value;
     if (!info) {
-      return "unknown";
+      return { kind: "unknown", rpcErrored: false };
     }
     if (
       info.owner &&
       TOKEN_PROGRAMS.has(info.owner) &&
       info.data?.parsed?.type === "mint"
     ) {
-      return "mint";
+      const parsedInfo = info.data.parsed.info;
+      return {
+        kind: "mint",
+        mintAuthorityPresent: Boolean(parsedInfo?.mintAuthority),
+        freezeAuthorityPresent: Boolean(parsedInfo?.freezeAuthority),
+        rpcErrored: false,
+      };
     }
     if (info.owner === SYSTEM_PROGRAM_ID) {
-      return "wallet";
+      return { kind: "wallet", rpcErrored: false };
     }
-    return "unknown";
+    return { kind: "unknown", rpcErrored: false };
   } catch {
-    return "unknown";
+    return { kind: "unknown", rpcErrored: true };
   }
+}
+
+export async function getSolanaAccountKind(
+  address: string
+): Promise<"mint" | "wallet" | "unknown"> {
+  const res = await inspectSolanaAccount(address);
+  return res.kind;
 }

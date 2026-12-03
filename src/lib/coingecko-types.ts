@@ -163,7 +163,18 @@ export interface PoolOhlcvResponse {
       ohlcv_list: OhlcvCandleTuple[];
     };
   };
-  meta?: Record<string, unknown>;
+  meta?: {
+    base?: {
+      address?: string;
+      name?: string;
+      symbol?: string;
+    };
+    quote?: {
+      address?: string;
+      name?: string;
+      symbol?: string;
+    };
+  };
 }
 
 export interface WalletPnlTokenStat {
