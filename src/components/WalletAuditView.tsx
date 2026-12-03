@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   Clock,
   Download,
   ExternalLink,
@@ -13,6 +14,8 @@ import {
   BENCHMARK_MINTS,
   type LatencyPresetSeconds,
   type WalletAuditResult,
+  buildSolscanAccountUrl,
+  buildSolscanTxUrl,
   formatCompactUsd,
   formatTokenPriceUsd,
 } from "@/lib/forensics";
@@ -45,10 +48,30 @@ export function WalletAuditView({ audit, onSelectToken }: WalletAuditViewProps) 
       ? "text-emerald-400"
       : audit.verdictTone === "amber"
         ? "text-amber-400"
-        : "text-rose-400";
+        : audit.verdictTone === "neutral"
+          ? "text-slate-300"
+          : "text-rose-400";
+
+  const safeAccountUrl = buildSolscanAccountUrl(audit.walletAddress);
+  const realizedColor =
+    audit.lifetime.realizedPnlUsd === null
+      ? "text-slate-300"
+      : audit.lifetime.realizedPnlUsd >= 0
+        ? "text-emerald-300"
+        : "text-rose-300";
 
   return (
     <div className="space-y-5">
+      {audit.coverage.degraded ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3 text-xs font-medium text-amber-900 flex items-start gap-2.5">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+          <div>
+            <strong className="font-bold">Degraded Upstream Coverage:</strong>{" "}
+            {audit.coverage.missingSources.join(", ")}. Green Copyable status is withheld until full verification succeeds.
+          </div>
+        </div>
+      ) : null}
+
       {/* Top KPI + Latency Controls */}
       <section className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
         <div className="navy-card rounded-[22px] p-6 text-white flex flex-col justify-between gap-5 tabular-nums">
@@ -62,15 +85,17 @@ export function WalletAuditView({ audit, onSelectToken }: WalletAuditViewProps) 
                   {audit.walletAddress.slice(0, 6)}...
                   {audit.walletAddress.slice(-6)}
                 </h2>
-                <a
-                  href={`https://solscan.io/account/${audit.walletAddress}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-slate-400 hover:text-white"
-                  title="Open on Solscan"
-                >
-                  <ExternalLink className="h-4 w-4" />
-                </a>
+                {safeAccountUrl ? (
+                  <a
+                    href={safeAccountUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-slate-400 hover:text-white"
+                    title="Open on Solscan"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                  </a>
+                ) : null}
               </div>
             </div>
 
@@ -87,10 +112,16 @@ export function WalletAuditView({ audit, onSelectToken }: WalletAuditViewProps) 
           <div className="grid grid-cols-3 gap-4">
             <div>
               <div className={`text-3xl font-extrabold ${toneColors}`}>
-                {audit.copyabilityScore}
-                <span className="text-base font-semibold text-slate-400">
-                  /100
-                </span>
+                {audit.copyabilityScore !== null ? (
+                  <>
+                    {audit.copyabilityScore}
+                    <span className="text-base font-semibold text-slate-400">
+                      /100
+                    </span>
+                  </>
+                ) : (
+                  "N/A"
+                )}
               </div>
               <div className="text-xs font-medium text-slate-300 mt-0.5">
                 {audit.verdictLabel}
@@ -123,13 +154,7 @@ export function WalletAuditView({ audit, onSelectToken }: WalletAuditViewProps) 
           <div className="grid grid-cols-3 gap-3 border-t border-white/10 pt-3 text-xs">
             <div>
               <span className="text-slate-400 block">Lifetime Realized</span>
-              <span
-                className={`text-sm font-bold ${
-                  audit.lifetime.realizedPnlUsd >= 0
-                    ? "text-emerald-300"
-                    : "text-rose-300"
-                }`}
-              >
+              <span className={`text-sm font-bold ${realizedColor}`}>
                 {formatCompactUsd(audit.lifetime.realizedPnlUsd, true)}
               </span>
             </div>
@@ -218,7 +243,7 @@ export function WalletAuditView({ audit, onSelectToken }: WalletAuditViewProps) 
 
           <div className="border-t border-slate-100 pt-3 space-y-2">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Forensic Signals &amp; Score Breakdown
+              Forensic Signals &amp; Heuristic Breakdown
             </div>
             {audit.flags.map((flag, i) => (
               <div
@@ -229,20 +254,22 @@ export function WalletAuditView({ audit, onSelectToken }: WalletAuditViewProps) 
                 <span>{flag}</span>
               </div>
             ))}
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {audit.scoreBreakdown.map((item, idx) => (
-                <span
-                  key={idx}
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
-                    item.delta > 0
-                      ? "bg-emerald-50 text-emerald-700"
-                      : "bg-rose-50 text-rose-700"
-                  }`}
-                >
-                  {item.label}: {item.delta > 0 ? `+${item.delta}` : item.delta}
-                </span>
-              ))}
-            </div>
+            {audit.scoreBreakdown.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {audit.scoreBreakdown.map((item, idx) => (
+                  <span
+                    key={idx}
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                      item.delta > 0
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-rose-50 text-rose-700"
+                    }`}
+                  >
+                    {item.label}: {item.delta > 0 ? `+${item.delta}` : item.delta}
+                  </span>
+                ))}
+              </div>
+            ) : null}
           </div>
         </div>
       </section>
@@ -255,11 +282,16 @@ export function WalletAuditView({ audit, onSelectToken }: WalletAuditViewProps) 
               Inbound Transfer Audit
             </h3>
             <span className="font-mono text-xs text-slate-500">
-              {audit.transfers.recentInboundCount} In /{" "}
-              {audit.transfers.recentOutboundCount} Out
+              {audit.coverage.transfers === "ok"
+                ? `${audit.transfers.recentInboundCount} In / ${audit.transfers.recentOutboundCount} Out`
+                : "Unavailable"}
             </span>
           </div>
-          {audit.transfers.inboundFundedSymbols.length > 0 ? (
+          {audit.coverage.transfers !== "ok" ? (
+            <p className="text-xs text-amber-700">
+              Transfer history was unavailable from upstream during this check.
+            </p>
+          ) : audit.transfers.inboundFundedSymbols.length > 0 ? (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 flex items-start gap-2">
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
               <div>
@@ -350,11 +382,16 @@ export function WalletAuditView({ audit, onSelectToken }: WalletAuditViewProps) 
               Top Current Holdings
             </h3>
             <span className="font-mono text-[11px] text-slate-500">
-              {audit.portfolio.unpricedLookalikeCount} unpriced ·{" "}
-              {audit.portfolio.thinLiquidityCount} thin
+              {audit.coverage.balances === "ok"
+                ? `${audit.portfolio.unpricedLookalikeCount} unpriced · ${audit.portfolio.thinLiquidityCount} thin`
+                : "Unavailable"}
             </span>
           </div>
-          {audit.portfolio.topHoldings.length === 0 ? (
+          {audit.coverage.balances !== "ok" ? (
+            <p className="text-xs text-amber-700">
+              Live wallet balances were unavailable from upstream.
+            </p>
+          ) : audit.portfolio.topHoldings.length === 0 ? (
             <p className="text-xs text-slate-400">
               No priced SPL holdings found.
             </p>
@@ -394,9 +431,8 @@ export function WalletAuditView({ audit, onSelectToken }: WalletAuditViewProps) 
               Recent Swap Latency Replay ({activePreset.label})
             </h3>
             <p className="text-xs text-slate-500">
-              Compares wallet fill price vs simulated copy-trader fill{" "}
-              {activePreset.label} later (historical 1m OHLCV candles when
-              aligned, modeled drag otherwise)
+              Heuristic model comparing wallet fill price vs simulated copy fill{" "}
+              {activePreset.label} later (1m OHLCV when aligned, modeled drag otherwise · informational only)
             </p>
           </div>
         </div>
@@ -427,17 +463,25 @@ export function WalletAuditView({ audit, onSelectToken }: WalletAuditViewProps) 
                 {audit.replays.map((r) => {
                   const delayedPrice = r.delayedPriceBySec[selectedDelaySec];
                   const dragBps = r.dragBpsBySec[selectedDelaySec];
+                  const txUrl = buildSolscanTxUrl(r.txHash);
+                  const timeLabel = r.timestamp
+                    ? r.timestamp.replace("T", " ").slice(0, 19)
+                    : "N/A";
                   return (
                     <tr key={r.id} className="hover:bg-slate-50/80">
                       <td className="py-3 pl-6 pr-3 font-mono text-slate-600">
-                        <a
-                          href={`https://solscan.io/tx/${r.txHash}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="hover:text-[#4F5BFF] hover:underline"
-                        >
-                          {r.timestamp.replace("T", " ").slice(0, 19)}
-                        </a>
+                        {txUrl ? (
+                          <a
+                            href={txUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="hover:text-[#4F5BFF] hover:underline"
+                          >
+                            {timeLabel}
+                          </a>
+                        ) : (
+                          <span>{timeLabel}</span>
+                        )}
                       </td>
                       <td className="py-3 px-3">
                         {BENCHMARK_MINTS.has(r.tokenAddress) ? (

@@ -82,6 +82,8 @@ export interface TokenAuditResult {
   dumperUnboughtCount: number;
   totalTradersAnalyzed: number;
   topTradersUnavailableReason: string | null;
+  degraded: boolean;
+  missingSources: string[];
   traders: ClassifiedTrader[];
 }
 
@@ -126,25 +128,51 @@ export interface ScoreBreakdownItem {
   delta: number;
 }
 
+export type SourceStatus = "ok" | "missing" | "error" | "skipped_budget";
+
+export interface WalletSourceStatusInput {
+  pnl?: SourceStatus;
+  trades?: SourceStatus;
+  transfers?: SourceStatus;
+  balances?: SourceStatus;
+  ohlcvRequested?: number;
+  ohlcvSucceeded?: number;
+  ohlcvSkippedBudget?: boolean;
+}
+
+export interface WalletCoverage {
+  pnl: SourceStatus;
+  trades: SourceStatus;
+  transfers: SourceStatus;
+  balances: SourceStatus;
+  ohlcvRequested: number;
+  ohlcvSucceeded: number;
+  ohlcvSkippedBudget: boolean;
+  pricedTradeCount: number;
+  degraded: boolean;
+  missingSources: string[];
+}
+
 export interface WalletAuditResult {
   walletAddress: string;
-  copyabilityScore: number;
+  copyabilityScore: number | null;
   verdictLabel: string;
-  verdictTone: "green" | "amber" | "red";
+  verdictTone: "green" | "amber" | "red" | "neutral";
+  coverage: WalletCoverage;
   flags: string[];
   scoreBreakdown: ScoreBreakdownItem[];
   lifetime: {
-    realizedPnlUsd: number;
-    unrealizedPnlUsd: number;
-    totalTokens: number;
+    realizedPnlUsd: number | null;
+    unrealizedPnlUsd: number | null;
+    totalTokens: number | null;
     winRatePct: number | null;
     closedTokenCount: number;
     topWinners: Array<{ symbol: string; address: string; realizedPnlUsd: number }>;
     topLosers: Array<{ symbol: string; address: string; realizedPnlUsd: number }>;
   };
   portfolio: {
-    totalValueUsd: number;
-    totalHoldings: number;
+    totalValueUsd: number | null;
+    totalHoldings: number | null;
     unpricedLookalikeCount: number;
     thinLiquidityCount: number;
     topHoldings: Array<{
@@ -176,6 +204,11 @@ export const BENCHMARK_MINTS = new Set([
   "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
 ]);
 
+export const ALLOWED_IMAGE_HOSTS = new Set([
+  "assets.coingecko.com",
+  "coin-images.coingecko.com",
+]);
+
 const LATENCY_PRESETS: Array<{ delaySec: LatencyPresetSeconds; label: string }> = [
   { delaySec: 10, label: "+10s" },
   { delaySec: 30, label: "+30s" },
@@ -183,6 +216,7 @@ const LATENCY_PRESETS: Array<{ delaySec: LatencyPresetSeconds; label: string }> 
   { delaySec: 180, label: "+3m" },
 ];
 const BASE_EXECUTION_FEE_BPS = 35;
+const BASE58_REGEX = /^[1-9A-HJ-NP-Za-km-z]+$/;
 
 export function parseNum(value: string | number | null | undefined): number {
   if (typeof value === "number") {
@@ -191,8 +225,93 @@ export function parseNum(value: string | number | null | undefined): number {
   if (typeof value !== "string") {
     return 0;
   }
-  const n = Number(value);
+  const trimmed = value.trim();
+  if (!trimmed) return 0;
+  const n = Number(trimmed);
   return Number.isFinite(n) ? n : 0;
+}
+
+export function parseOptionalNum(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function sanitizeDisplayText(
+  raw: unknown,
+  fallback = "",
+  maxLen = 40
+): string {
+  if (typeof raw !== "string") {
+    return fallback;
+  }
+  const cleaned = raw
+    .replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "")
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen)
+    .trim();
+  return cleaned || fallback;
+}
+
+export function isBase58String(
+  value: unknown,
+  minLen = 32,
+  maxLen = 44
+): value is string {
+  if (typeof value !== "string") {
+    return false;
+  }
+  return (
+    value.length >= minLen &&
+    value.length <= maxLen &&
+    BASE58_REGEX.test(value)
+  );
+}
+
+export function buildSolscanAccountUrl(address: unknown): string | null {
+  if (!isBase58String(address, 32, 44)) {
+    return null;
+  }
+  return `https://solscan.io/account/${encodeURIComponent(address)}`;
+}
+
+export function buildSolscanTxUrl(txHash: unknown): string | null {
+  if (!isBase58String(txHash, 32, 100)) {
+    return null;
+  }
+  return `https://solscan.io/tx/${encodeURIComponent(txHash)}`;
+}
+
+export function sanitizeImageUrl(rawUrl: unknown): string | null {
+  if (!rawUrl || typeof rawUrl !== "string") {
+    return null;
+  }
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:") {
+      return null;
+    }
+    if (parsed.username || parsed.password) {
+      return null;
+    }
+    if (!ALLOWED_IMAGE_HOSTS.has(parsed.hostname.toLowerCase())) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
 }
 
 export function sanitizeHttpsUrl(
@@ -210,7 +329,13 @@ export function sanitizeHttpsUrl(
   }
 }
 
-export function formatCompactUsd(amount: number, signed = false): string {
+export function formatCompactUsd(
+  amount: number | null | undefined,
+  signed = false
+): string {
+  if (amount === null || amount === undefined || !Number.isFinite(amount)) {
+    return "N/A";
+  }
   const abs = Math.abs(amount);
   const sign = amount < 0 ? "-" : signed && amount > 0 ? "+" : "";
   if (abs >= 1_000_000_000) {
@@ -249,18 +374,25 @@ export function classifyTopTrader(
   currentTokenPriceUsd: number,
   rank = 1
 ): ClassifiedTrader {
-  const realizedPnlUsd = parseNum(row.realized_pnl_usd);
-  const unrealizedPnlUsd = parseNum(row.unrealized_pnl_usd);
-  const tokenBalance = parseNum(row.token_balance);
-  const avgBuyPriceUsd = parseNum(row.average_buy_price_usd);
-  const avgSellPriceUsd = parseNum(row.average_sell_price_usd);
-  const buyCount = Math.max(0, Math.round(row.total_buy_count || 0));
-  const sellCount = Math.max(0, Math.round(row.total_sell_count || 0));
+  const safeAddr = isBase58String(row?.address, 32, 44)
+    ? row.address
+    : sanitizeDisplayText(row?.address, "unknown", 44);
+  const realizedPnlUsd = parseNum(row?.realized_pnl_usd);
+  const unrealizedPnlUsd = parseNum(row?.unrealized_pnl_usd);
+  const tokenBalance = parseNum(row?.token_balance);
+  const avgBuyPriceUsd = Math.max(0, parseNum(row?.average_buy_price_usd));
+  const avgSellPriceUsd = Math.max(0, parseNum(row?.average_sell_price_usd));
+  const rawBuy = Number(row?.total_buy_count ?? 0);
+  const rawSell = Number(row?.total_sell_count ?? 0);
+  const buyCount = Number.isFinite(rawBuy) ? Math.max(0, Math.round(rawBuy)) : 0;
+  const sellCount = Number.isFinite(rawSell)
+    ? Math.max(0, Math.round(rawSell))
+    : 0;
   const totalTrades = buyCount + sellCount;
-  const boughtTokens = parseNum(row.total_buy_token_amount);
-  const soldTokens = parseNum(row.total_sell_token_amount);
-  const totalBuyUsd = parseNum(row.total_buy_usd);
-  const totalSellUsd = parseNum(row.total_sell_usd);
+  const boughtTokens = Math.max(0, parseNum(row?.total_buy_token_amount));
+  const soldTokens = Math.max(0, parseNum(row?.total_sell_token_amount));
+  const totalBuyUsd = Math.max(0, parseNum(row?.total_buy_usd));
+  const totalSellUsd = Math.max(0, parseNum(row?.total_sell_usd));
 
   const soldToBoughtRatio: number | null =
     boughtTokens > 0 ? soldTokens / boughtTokens : soldTokens > 0 ? null : 0;
@@ -272,15 +404,12 @@ export function classifyTopTrader(
       ? avgSellPriceUsd / avgBuyPriceUsd
       : null;
 
-  const explorerUrl =
-    sanitizeHttpsUrl(
-      row.explorer_url,
-      `https://solscan.io/account/${row.address}`
-    ) ?? `https://solscan.io/account/${row.address}`;
+  // Always derive explorer link from validated address, never trust upstream URLs
+  const explorerUrl = buildSolscanAccountUrl(safeAddr) ?? "";
 
   const base = {
     rank,
-    address: row.address,
+    address: safeAddr,
     explorerUrl,
     realizedPnlUsd,
     unrealizedPnlUsd,
@@ -457,9 +586,13 @@ export function computeNonLpTop10Pct(
     return null;
   }
   const nonLp = holders
-    .filter((h) => (h.label ?? "").trim().toUpperCase() !== "LP")
+    .filter(
+      (h) =>
+        Boolean(h && typeof h === "object") &&
+        (h.label ?? "").trim().toUpperCase() !== "LP"
+    )
     .slice(0, 10);
-  const sum = nonLp.reduce((acc, h) => acc + parseNum(h.percentage), 0);
+  const sum = nonLp.reduce((acc, h) => acc + Math.max(0, parseNum(h.percentage)), 0);
   return Math.round(sum * 100) / 100;
 }
 
@@ -470,6 +603,8 @@ export function summarizeTokenAudit(params: {
   topHolders: TopHoldersResponse | null;
   topTraders: TopTradersResponse | null;
   topTradersUnavailableReason?: string | null;
+  degraded?: boolean;
+  missingSources?: string[];
   rpcMintCheck?: {
     mintAuthorityPresent?: boolean;
     freezeAuthorityPresent?: boolean;
@@ -477,29 +612,54 @@ export function summarizeTokenAudit(params: {
 }): TokenAuditResult {
   const overviewAttrs = params.tokenOverview?.data?.attributes;
   const infoAttrs = params.tokenInfo?.data?.attributes;
-  const primaryPool: MegafilterPoolItem | null =
-    params.tokenOverview?.included?.[0] ?? null;
+  const includedPools = Array.isArray(params.tokenOverview?.included)
+    ? params.tokenOverview.included
+    : [];
+  const primaryPool: MegafilterPoolItem | null = includedPools[0] ?? null;
 
-  const symbol = overviewAttrs?.symbol || infoAttrs?.symbol || "UNKNOWN";
-  const name = overviewAttrs?.name || infoAttrs?.name || symbol;
-  const imageUrl = sanitizeHttpsUrl(
-    overviewAttrs?.image_url ?? infoAttrs?.image_url,
-    null
+  const symbol = sanitizeDisplayText(
+    overviewAttrs?.symbol || infoAttrs?.symbol,
+    "UNKNOWN",
+    16
   );
-  const priceUsd = parseNum(
-    overviewAttrs?.price_usd ?? primaryPool?.attributes?.base_token_price_usd
+  const name = sanitizeDisplayText(
+    overviewAttrs?.name || infoAttrs?.name || symbol,
+    symbol,
+    48
   );
-  const marketCapUsd = parseNum(
-    overviewAttrs?.market_cap_usd ?? primaryPool?.attributes?.market_cap_usd
+  const imageUrl = sanitizeImageUrl(
+    overviewAttrs?.image_url ?? infoAttrs?.image_url
   );
-  const fdvUsd = parseNum(
-    overviewAttrs?.fdv_usd ?? primaryPool?.attributes?.fdv_usd
+  const priceUsd = Math.max(
+    0,
+    parseNum(
+      overviewAttrs?.price_usd ?? primaryPool?.attributes?.base_token_price_usd
+    )
   );
-  const volume24hUsd = parseNum(
-    overviewAttrs?.volume_usd?.h24 ?? primaryPool?.attributes?.volume_usd?.h24
+  const marketCapUsd = Math.max(
+    0,
+    parseNum(
+      overviewAttrs?.market_cap_usd ?? primaryPool?.attributes?.market_cap_usd
+    )
+  );
+  const fdvUsd = Math.max(
+    0,
+    parseNum(overviewAttrs?.fdv_usd ?? primaryPool?.attributes?.fdv_usd)
+  );
+  const volume24hUsd = Math.max(
+    0,
+    parseNum(
+      overviewAttrs?.volume_usd?.h24 ?? primaryPool?.attributes?.volume_usd?.h24
+    )
   );
 
-  const rawTraders = params.topTraders?.data?.attributes?.traders ?? [];
+  const rawTradersList = params.topTraders?.data?.attributes?.traders;
+  const rawTraders = Array.isArray(rawTradersList)
+    ? rawTradersList.filter(
+        (row): row is TopTraderRow =>
+          Boolean(row && typeof row === "object" && typeof row.address === "string")
+      )
+    : [];
   const traders = rawTraders.map((row, idx) =>
     classifyTopTrader(row, priceUsd, idx + 1)
   );
@@ -521,7 +681,11 @@ export function summarizeTokenAudit(params: {
       ? Math.round(((traders.length - humanCount) / traders.length) * 100)
       : 0;
 
-  let mintAuthority = infoAttrs?.mint_authority ?? "unknown";
+  let mintAuthority = sanitizeDisplayText(
+    infoAttrs?.mint_authority,
+    "unknown",
+    16
+  );
   if (
     mintAuthority === "unknown" &&
     typeof params.rpcMintCheck?.mintAuthorityPresent === "boolean"
@@ -529,13 +693,23 @@ export function summarizeTokenAudit(params: {
     mintAuthority = params.rpcMintCheck.mintAuthorityPresent ? "yes" : "no";
   }
 
-  let freezeAuthority = infoAttrs?.freeze_authority ?? "unknown";
+  let freezeAuthority = sanitizeDisplayText(
+    infoAttrs?.freeze_authority,
+    "unknown",
+    16
+  );
   if (
     freezeAuthority === "unknown" &&
     typeof params.rpcMintCheck?.freezeAuthorityPresent === "boolean"
   ) {
     freezeAuthority = params.rpcMintCheck.freezeAuthorityPresent ? "yes" : "no";
   }
+
+  const rawGtScore = parseOptionalNum(infoAttrs?.gt_score);
+  const rawHolderCount = parseOptionalNum(infoAttrs?.holders?.count);
+  const rawDevPct = parseOptionalNum(infoAttrs?.developer_holding_percentage);
+  const poolNameRaw = primaryPool?.attributes?.name;
+  const dexIdRaw = primaryPool?.relationships?.dex?.data?.id;
 
   return {
     tokenAddress: params.tokenAddress,
@@ -547,28 +721,26 @@ export function summarizeTokenAudit(params: {
     fdvUsd,
     volume24hUsd,
     safety: {
-      gtScore:
-        typeof infoAttrs?.gt_score === "number"
-          ? Math.round(infoAttrs.gt_score * 10) / 10
-          : null,
+      gtScore: rawGtScore !== null ? Math.round(rawGtScore * 10) / 10 : null,
       gtVerified: Boolean(infoAttrs?.gt_verified),
       mintAuthority,
       freezeAuthority,
-      isHoneypot: infoAttrs?.is_honeypot ?? "unknown",
-      holderCount: infoAttrs?.holders?.count ?? null,
-      devHoldingPct:
-        infoAttrs?.developer_holding_percentage !== null &&
-        infoAttrs?.developer_holding_percentage !== undefined
-          ? parseNum(infoAttrs.developer_holding_percentage)
-          : null,
+      isHoneypot: sanitizeDisplayText(infoAttrs?.is_honeypot, "unknown", 16),
+      holderCount: rawHolderCount !== null ? Math.round(rawHolderCount) : null,
+      devHoldingPct: rawDevPct,
       nonLpTop10Pct: computeNonLpTop10Pct(params.topHolders),
-      poolReserveUsd: parseNum(
-        primaryPool?.attributes?.reserve_in_usd ??
-          overviewAttrs?.total_reserve_in_usd
+      poolReserveUsd: Math.max(
+        0,
+        parseNum(
+          primaryPool?.attributes?.reserve_in_usd ??
+            overviewAttrs?.total_reserve_in_usd
+        )
       ),
-      poolAddress: primaryPool?.attributes?.address ?? null,
-      poolName: primaryPool?.attributes?.name ?? null,
-      dexId: primaryPool?.relationships?.dex?.data?.id ?? null,
+      poolAddress: isBase58String(primaryPool?.attributes?.address, 32, 44)
+        ? primaryPool.attributes.address
+        : null,
+      poolName: poolNameRaw ? sanitizeDisplayText(poolNameRaw, "", 48) || null : null,
+      dexId: dexIdRaw ? sanitizeDisplayText(dexIdRaw, "", 24) || null : null,
     },
     headlinePnlUsd,
     humanCopyablePnlUsd,
@@ -579,6 +751,10 @@ export function summarizeTokenAudit(params: {
     dumperUnboughtCount,
     totalTradersAnalyzed: traders.length,
     topTradersUnavailableReason: params.topTradersUnavailableReason ?? null,
+    degraded: Boolean(params.degraded),
+    missingSources: Array.isArray(params.missingSources)
+      ? params.missingSources
+      : [],
     traders,
   };
 }
@@ -589,25 +765,59 @@ function getTradeTargetLeg(
   if (trade.kind === "buy") {
     const p = parseNum(trade.price_to_in_usd);
     return {
-      tokenAddress: trade.to_token_address,
+      tokenAddress:
+        typeof trade.to_token_address === "string" ? trade.to_token_address : "",
       priceUsd: p > 0 ? p : null,
-      tokenAmount: parseNum(trade.to_token_amount),
+      tokenAmount: Math.max(0, parseNum(trade.to_token_amount)),
     };
   }
   const p = parseNum(trade.price_from_in_usd);
   return {
-    tokenAddress: trade.from_token_address,
+    tokenAddress:
+      typeof trade.from_token_address === "string"
+        ? trade.from_token_address
+        : "",
     priceUsd: p > 0 ? p : null,
-    tokenAmount: parseNum(trade.from_token_amount),
+    tokenAmount: Math.max(0, parseNum(trade.from_token_amount)),
   };
+}
+
+function isValidCandleTuple(c: unknown): c is OhlcvCandleTuple {
+  if (!Array.isArray(c) || c.length < 5) {
+    return false;
+  }
+  const [ts, open, high, low, close] = c;
+  if (
+    typeof ts !== "number" ||
+    !Number.isFinite(ts) ||
+    ts <= 0 ||
+    typeof open !== "number" ||
+    !Number.isFinite(open) ||
+    open <= 0 ||
+    typeof high !== "number" ||
+    !Number.isFinite(high) ||
+    high <= 0 ||
+    typeof low !== "number" ||
+    !Number.isFinite(low) ||
+    low <= 0 ||
+    typeof close !== "number" ||
+    !Number.isFinite(close) ||
+    close <= 0
+  ) {
+    return false;
+  }
+  return high >= low;
 }
 
 function buildCandleMap(
   candles: OhlcvCandleTuple[]
 ): Map<number, OhlcvCandleTuple> {
   const map = new Map<number, OhlcvCandleTuple>();
+  if (!Array.isArray(candles)) {
+    return map;
+  }
   for (const c of candles) {
-    if (Array.isArray(c) && typeof c[0] === "number") {
+    if (isValidCandleTuple(c)) {
       map.set(c[0], c);
     }
   }
@@ -785,6 +995,7 @@ export function simulateWalletCopyLatency(params: {
   walletTransfers: WalletTransfersResponse | null;
   walletBalances: WalletBalancesResponse | null;
   ohlcvByPool: Record<string, OhlcvPoolData>;
+  sourceStatus?: WalletSourceStatusInput;
 }): WalletAuditResult {
   const symbolByMint = new Map<string, string>([
     ["So11111111111111111111111111111111111111112", "SOL"],
@@ -793,49 +1004,105 @@ export function simulateWalletCopyLatency(params: {
     ["Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", "USDT"],
   ]);
 
-  const pnlAttrs = params.walletPnl?.data?.attributes;
-  const realizedPnlUsd = parseNum(pnlAttrs?.total_realized_pnl_usd);
-  const unrealizedPnlUsd = parseNum(pnlAttrs?.total_unrealized_pnl_usd);
-  const totalTokens = pnlAttrs?.total_tokens ?? 0;
+  const pnlStatus: SourceStatus =
+    params.sourceStatus?.pnl ?? (params.walletPnl ? "ok" : "missing");
+  const tradesStatus: SourceStatus =
+    params.sourceStatus?.trades ?? (params.walletTrades ? "ok" : "missing");
+  const transfersStatus: SourceStatus =
+    params.sourceStatus?.transfers ??
+    (params.walletTransfers ? "ok" : "missing");
+  const balancesStatus: SourceStatus =
+    params.sourceStatus?.balances ?? (params.walletBalances ? "ok" : "missing");
 
-  for (const s of pnlAttrs?.token_stats ?? []) {
+  const pnlAttrs = params.walletPnl?.data?.attributes;
+  const realizedPnlUsd =
+    pnlStatus === "ok"
+      ? parseOptionalNum(pnlAttrs?.total_realized_pnl_usd)
+      : null;
+  const unrealizedPnlUsd =
+    pnlStatus === "ok"
+      ? parseOptionalNum(pnlAttrs?.total_unrealized_pnl_usd)
+      : null;
+  const totalTokens =
+    pnlStatus === "ok" ? parseOptionalNum(pnlAttrs?.total_tokens) : null;
+
+  const rawTokenStats = Array.isArray(pnlAttrs?.token_stats)
+    ? pnlAttrs.token_stats.filter(
+        (s) => Boolean(s && typeof s === "object" && typeof s.address === "string")
+      )
+    : [];
+  for (const s of rawTokenStats) {
     if (s.address && s.symbol) {
-      symbolByMint.set(s.address, s.symbol);
+      symbolByMint.set(
+        s.address,
+        sanitizeDisplayText(s.symbol, s.address.slice(0, 6), 16)
+      );
     }
   }
 
   const balAttrs = params.walletBalances?.data?.attributes;
-  const rawBalances = balAttrs?.balances ?? [];
+  const rawBalances = Array.isArray(balAttrs?.balances)
+    ? balAttrs.balances.filter(
+        (b) => Boolean(b && typeof b === "object" && typeof b.address === "string")
+      )
+    : [];
   for (const b of rawBalances) {
     if (b.address && b.symbol) {
-      symbolByMint.set(b.address, b.symbol);
+      symbolByMint.set(
+        b.address,
+        sanitizeDisplayText(b.symbol, b.address.slice(0, 6), 16)
+      );
     }
   }
 
   const candleMapsByPool = new Map<string, Map<number, OhlcvCandleTuple>>();
-  for (const [poolAddr, poolData] of Object.entries(params.ohlcvByPool)) {
+  for (const [poolAddr, poolData] of Object.entries(params.ohlcvByPool ?? {})) {
+    if (!poolData || typeof poolData !== "object") continue;
     if (poolData.baseAddress && poolData.baseSymbol) {
-      symbolByMint.set(poolData.baseAddress, poolData.baseSymbol);
+      symbolByMint.set(
+        poolData.baseAddress,
+        sanitizeDisplayText(poolData.baseSymbol, poolData.baseAddress.slice(0, 6), 16)
+      );
     }
     if (poolData.quoteAddress && poolData.quoteSymbol) {
-      symbolByMint.set(poolData.quoteAddress, poolData.quoteSymbol);
+      symbolByMint.set(
+        poolData.quoteAddress,
+        sanitizeDisplayText(
+          poolData.quoteSymbol,
+          poolData.quoteAddress.slice(0, 6),
+          16
+        )
+      );
     }
     candleMapsByPool.set(poolAddr, buildCandleMap(poolData.candles));
   }
 
-  for (const t of params.walletTransfers?.data ?? []) {
+  const rawTransfers = Array.isArray(params.walletTransfers?.data)
+    ? params.walletTransfers.data.filter(
+        (t) => Boolean(t && typeof t === "object" && t.attributes)
+      )
+    : [];
+  for (const t of rawTransfers) {
     if (t.attributes.token_address && t.attributes.symbol) {
-      symbolByMint.set(t.attributes.token_address, t.attributes.symbol);
+      symbolByMint.set(
+        t.attributes.token_address,
+        sanitizeDisplayText(
+          t.attributes.symbol,
+          t.attributes.token_address.slice(0, 6),
+          16
+        )
+      );
     }
   }
 
-  const tokenStats = (pnlAttrs?.token_stats ?? []).filter(
-    (s) => !BENCHMARK_MINTS.has(s.address)
+  const tokenStats = rawTokenStats.filter((s) => !BENCHMARK_MINTS.has(s.address));
+  const closedStats = tokenStats.filter((s) => {
+    const val = parseOptionalNum(s.realized_pnl_usd);
+    return val !== null && Math.abs(val) >= 1;
+  });
+  const wins = closedStats.filter(
+    (s) => (parseOptionalNum(s.realized_pnl_usd) ?? 0) > 0
   );
-  const closedStats = tokenStats.filter(
-    (s) => Math.abs(parseNum(s.realized_pnl_usd)) >= 1
-  );
-  const wins = closedStats.filter((s) => parseNum(s.realized_pnl_usd) > 0);
   const winRatePct =
     closedStats.length > 0
       ? Math.round((wins.length / closedStats.length) * 1000) / 10
@@ -848,7 +1115,7 @@ export function simulateWalletCopyLatency(params: {
     .filter((t) => parseNum(t.realized_pnl_usd) > 0)
     .slice(0, 3)
     .map((t) => ({
-      symbol: t.symbol || "TOKEN",
+      symbol: sanitizeDisplayText(t.symbol, "TOKEN", 16),
       address: t.address,
       realizedPnlUsd: parseNum(t.realized_pnl_usd),
     }));
@@ -857,12 +1124,19 @@ export function simulateWalletCopyLatency(params: {
     .filter((t) => parseNum(t.realized_pnl_usd) < 0)
     .slice(0, 3)
     .map((t) => ({
-      symbol: t.symbol || "TOKEN",
+      symbol: sanitizeDisplayText(t.symbol, "TOKEN", 16),
       address: t.address,
       realizedPnlUsd: parseNum(t.realized_pnl_usd),
     }));
 
-  const totalPortfolioUsd = parseNum(balAttrs?.total_value_usd);
+  const totalPortfolioUsd =
+    balancesStatus === "ok"
+      ? parseOptionalNum(balAttrs?.total_value_usd)
+      : null;
+  const totalHoldings =
+    balancesStatus === "ok"
+      ? parseOptionalNum(balAttrs?.total_holdings) ?? rawBalances.length
+      : null;
   const unpricedLookalikeCount = rawBalances.filter(
     (b) => b.value_usd === null
   ).length;
@@ -880,26 +1154,25 @@ export function simulateWalletCopyLatency(params: {
   const topHoldings = rawBalances
     .filter((b) => parseNum(b.value_usd) > 0)
     .slice(0, 6)
-    .map((b) => ({
-      symbol: b.symbol || "SPL",
-      name: b.name || b.symbol || "Token",
-      address: b.address,
-      valueUsd: parseNum(b.value_usd),
-      priceUsd: parseNum(b.price_usd),
-      h24ChangePct:
-        b.h24_price_change_percentage !== null &&
-        b.h24_price_change_percentage !== undefined
-          ? parseNum(b.h24_price_change_percentage)
-          : null,
-      reserveUsd:
-        b.total_reserve_in_usd !== null &&
-        b.total_reserve_in_usd !== undefined
-          ? parseNum(b.total_reserve_in_usd)
-          : null,
-    }));
+    .map((b) => {
+      const sym = sanitizeDisplayText(b.symbol, "SPL", 16);
+      return {
+        symbol: sym,
+        name: sanitizeDisplayText(b.name || b.symbol, sym, 40),
+        address: b.address,
+        valueUsd: parseNum(b.value_usd),
+        priceUsd: parseNum(b.price_usd),
+        h24ChangePct: parseOptionalNum(b.h24_price_change_percentage),
+        reserveUsd: parseOptionalNum(b.total_reserve_in_usd),
+      };
+    });
 
-  const rawTrades = (params.walletTrades?.data ?? []).filter(
-    (t) => !t.attributes.is_anomalous
+  const rawTrades = (
+    Array.isArray(params.walletTrades?.data) ? params.walletTrades.data : []
+  ).filter(
+    (t) =>
+      Boolean(t && typeof t === "object" && t.attributes) &&
+      !t.attributes.is_anomalous
   );
   const recentTrades = rawTrades.slice(0, 20);
 
@@ -914,15 +1187,17 @@ export function simulateWalletCopyLatency(params: {
     const addr = a.from_token_address;
     if (!addr || BENCHMARK_MINTS.has(addr)) continue;
     const ms = Date.parse(a.block_timestamp);
-    const amt = parseNum(a.from_token_amount);
+    const amt = Math.max(0, parseNum(a.from_token_amount));
     const prev = soldStatsByToken.get(addr);
     soldStatsByToken.set(addr, {
-      latestSellMs: Math.max(prev?.latestSellMs ?? 0, Number.isFinite(ms) ? ms : 0),
+      latestSellMs: Math.max(
+        prev?.latestSellMs ?? 0,
+        Number.isFinite(ms) ? ms : 0
+      ),
       soldAmount: (prev?.soldAmount ?? 0) + amt,
     });
   }
 
-  const rawTransfers = params.walletTransfers?.data ?? [];
   const inbound = rawTransfers.filter((t) => t.attributes.direction === "in");
   const outbound = rawTransfers.filter((t) => t.attributes.direction === "out");
 
@@ -933,12 +1208,17 @@ export function simulateWalletCopyLatency(params: {
     const soldInfo = soldStatsByToken.get(addr);
     if (!soldInfo) continue;
     const txMs = Date.parse(t.attributes.block_timestamp);
-    if (Number.isFinite(txMs) && soldInfo.latestSellMs > 0 && txMs > soldInfo.latestSellMs) {
+    if (
+      Number.isFinite(txMs) &&
+      soldInfo.latestSellMs > 0 &&
+      txMs > soldInfo.latestSellMs
+    ) {
       continue;
     }
     inboundAmountPriorByToken.set(
       addr,
-      (inboundAmountPriorByToken.get(addr) ?? 0) + parseNum(t.attributes.amount)
+      (inboundAmountPriorByToken.get(addr) ?? 0) +
+        Math.max(0, parseNum(t.attributes.amount))
     );
   }
 
@@ -955,14 +1235,21 @@ export function simulateWalletCopyLatency(params: {
   const replays: TradeLatencyReplay[] = recentTrades.map((item, idx) => {
     const a = item.attributes;
     const epochSec = Math.floor(Date.parse(a.block_timestamp) / 1_000);
-    const secIntoMin = Number.isFinite(epochSec) ? ((epochSec % 60) + 60) % 60 : 0;
+    const secIntoMin = Number.isFinite(epochSec)
+      ? ((epochSec % 60) + 60) % 60
+      : 0;
     const leg = getTradeTargetLeg(a);
-    const volumeUsd = parseNum(a.volume_in_usd);
-    const poolData = params.ohlcvByPool[a.pool_address];
-    const candleMap = candleMapsByPool.get(a.pool_address);
+    const volumeUsd = Math.max(0, parseNum(a.volume_in_usd));
+    const poolAddr = typeof a.pool_address === "string" ? a.pool_address : "";
+    const poolData = params.ohlcvByPool?.[poolAddr];
+    const candleMap = candleMapsByPool.get(poolAddr);
 
-    const poolAligned =
-      !poolData?.baseAddress || poolData.baseAddress === leg.tokenAddress;
+    // Require explicit baseAddress match so reversed/unknown pools never distort OHLCV drag
+    const poolAligned = Boolean(
+      poolData?.baseAddress &&
+        leg.tokenAddress &&
+        poolData.baseAddress === leg.tokenAddress
+    );
     const window =
       poolAligned && candleMap && Number.isFinite(epochSec)
         ? findOhlcvWindow(candleMap, epochSec)
@@ -977,17 +1264,18 @@ export function simulateWalletCopyLatency(params: {
     );
 
     const tokenSymbol =
-      symbolByMint.get(leg.tokenAddress) || leg.tokenAddress.slice(0, 6);
+      symbolByMint.get(leg.tokenAddress) ||
+      sanitizeDisplayText(leg.tokenAddress.slice(0, 6), "SPL", 16);
 
     return {
-      id: item.id || `${a.tx_hash}-${idx}`,
-      txHash: a.tx_hash,
-      timestamp: a.block_timestamp,
-      kind: a.kind,
+      id: item.id || `${a.tx_hash || "tx"}-${idx}`,
+      txHash: typeof a.tx_hash === "string" ? a.tx_hash : "",
+      timestamp: typeof a.block_timestamp === "string" ? a.block_timestamp : "",
+      kind: a.kind === "buy" || a.kind === "sell" ? a.kind : sanitizeDisplayText(a.kind, "swap", 12),
       tokenAddress: leg.tokenAddress,
       tokenSymbol,
-      poolAddress: a.pool_address,
-      poolDex: a.pool_dex,
+      poolAddress: poolAddr,
+      poolDex: sanitizeDisplayText(a.pool_dex, "solana", 24),
       volumeUsd,
       walletPriceUsd: leg.priceUsd,
       matchMode: outcome.matchMode,
@@ -1037,16 +1325,97 @@ export function simulateWalletCopyLatency(params: {
     }
   );
 
-  // Transparent Copyability Score (0-100)
+  const missingSources: string[] = [];
+  if (pnlStatus !== "ok") missingSources.push(`Wallet PnL (${pnlStatus})`);
+  if (tradesStatus !== "ok")
+    missingSources.push(`Wallet Trades (${tradesStatus})`);
+  if (transfersStatus !== "ok")
+    missingSources.push(`Token Transfers (${transfersStatus})`);
+  if (balancesStatus !== "ok")
+    missingSources.push(`Token Balances (${balancesStatus})`);
+  const ohlcvSkippedBudget = Boolean(params.sourceStatus?.ohlcvSkippedBudget);
+  if (ohlcvSkippedBudget) {
+    missingSources.push("1m OHLCV (latency budget)");
+  }
+
+  const coverage: WalletCoverage = {
+    pnl: pnlStatus,
+    trades: tradesStatus,
+    transfers: transfersStatus,
+    balances: balancesStatus,
+    ohlcvRequested: params.sourceStatus?.ohlcvRequested ?? Object.keys(params.ohlcvByPool ?? {}).length,
+    ohlcvSucceeded: params.sourceStatus?.ohlcvSucceeded ?? candleMapsByPool.size,
+    ohlcvSkippedBudget,
+    pricedTradeCount: pricedReplays.length,
+    degraded: missingSources.length > 0,
+    missingSources,
+  };
+
+  // Fail-closed Copyability Score: require primary PnL, Trades, and >=1 priced swap
+  const hasCoreCoverage =
+    pnlStatus === "ok" && tradesStatus === "ok" && pricedReplays.length > 0;
+
+  if (!hasCoreCoverage) {
+    const insufficientFlags: string[] = [];
+    if (pnlStatus !== "ok" || tradesStatus !== "ok") {
+      insufficientFlags.push(
+        `Insufficient upstream data (${missingSources.join(", ")}) to score copyability safely`
+      );
+    } else if (replays.length === 0) {
+      insufficientFlags.push(
+        "No recent non-anomalous DEX swaps available to verify execution cadence"
+      );
+    } else {
+      insufficientFlags.push(
+        "Recent DEX swaps lacked valid USD fill pricing to model latency drag"
+      );
+    }
+    if (inboundFundedSymbols.length > 0) {
+      insufficientFlags.push(
+        `Inbound token transfers matched sold tokens (${inboundFundedSymbols.slice(0, 3).join(", ")})`
+      );
+    }
+
+    return {
+      walletAddress: params.walletAddress,
+      copyabilityScore: null,
+      verdictLabel: "Insufficient Data",
+      verdictTone: "neutral",
+      coverage,
+      flags: insufficientFlags,
+      scoreBreakdown: [],
+      lifetime: {
+        realizedPnlUsd,
+        unrealizedPnlUsd,
+        totalTokens: totalTokens !== null ? Math.round(totalTokens) : null,
+        winRatePct,
+        closedTokenCount: closedStats.length,
+        topWinners,
+        topLosers,
+      },
+      portfolio: {
+        totalValueUsd: totalPortfolioUsd,
+        totalHoldings: totalHoldings !== null ? Math.round(totalHoldings) : null,
+        unpricedLookalikeCount,
+        thinLiquidityCount,
+        topHoldings,
+      },
+      transfers: {
+        recentInboundCount: inbound.length,
+        recentOutboundCount: outbound.length,
+        inboundFundedSymbols,
+      },
+      latencyPresets,
+      recentTradesCount: replays.length,
+      ohlcvMatchedTrades,
+      modeledTrades,
+      replays,
+    };
+  }
+
   let score = 82;
   const flags: string[] = [];
   const scoreBreakdown: ScoreBreakdownItem[] = [{ label: "Base Score", delta: 82 }];
-
-  if (replays.length === 0) {
-    score -= 20;
-    scoreBreakdown.push({ label: "No recent DEX swaps", delta: -20 });
-    flags.push("No recent DEX swaps available to verify live execution cadence");
-  }
 
   if (inboundFundedSymbols.length > 0) {
     const penalty = Math.min(30, inboundFundedSymbols.length * 15);
@@ -1060,7 +1429,7 @@ export function simulateWalletCopyLatency(params: {
     );
   }
 
-  if (realizedPnlUsd < 0) {
+  if (realizedPnlUsd !== null && realizedPnlUsd < 0) {
     score -= 20;
     scoreBreakdown.push({ label: "Negative lifetime realized PnL", delta: -20 });
     flags.push("Negative lifetime realized PnL on Solana");
@@ -1070,7 +1439,10 @@ export function simulateWalletCopyLatency(params: {
   if (drag30 !== null) {
     if (drag30 >= 400) {
       score -= 22;
-      scoreBreakdown.push({ label: "Severe +30s OHLCV/modeled drag", delta: -22 });
+      scoreBreakdown.push({
+        label: "Severe +30s OHLCV/modeled drag",
+        delta: -22,
+      });
       flags.push(
         `Severe +30s copy-trade slippage drag (${(drag30 / 100).toFixed(2)}%)`
       );
@@ -1084,6 +1456,8 @@ export function simulateWalletCopyLatency(params: {
   }
 
   if (
+    balancesStatus === "ok" &&
+    totalPortfolioUsd !== null &&
     thinLiquidityCount >= 2 &&
     totalPortfolioUsd >= 100 &&
     thinLiquidityValueUsd >= totalPortfolioUsd * 0.25
@@ -1098,9 +1472,17 @@ export function simulateWalletCopyLatency(params: {
     );
   }
 
-  if (winRatePct !== null && winRatePct >= 55 && realizedPnlUsd > 0) {
+  if (
+    winRatePct !== null &&
+    winRatePct >= 55 &&
+    realizedPnlUsd !== null &&
+    realizedPnlUsd > 0
+  ) {
     score += 8;
-    scoreBreakdown.push({ label: "Strong win rate & profitable lifetime", delta: 8 });
+    scoreBreakdown.push({
+      label: "Strong win rate & profitable lifetime",
+      delta: 8,
+    });
   }
 
   // Group multi-hop swap events by txHash before checking burst frequency
@@ -1108,7 +1490,7 @@ export function simulateWalletCopyLatency(params: {
     replays
       .reduce((map, r) => {
         const ms = Date.parse(r.timestamp);
-        if (Number.isFinite(ms) && !map.has(r.txHash)) {
+        if (Number.isFinite(ms) && r.txHash && !map.has(r.txHash)) {
           map.set(r.txHash, ms);
         }
         return map;
@@ -1129,18 +1511,43 @@ export function simulateWalletCopyLatency(params: {
       label: "6+ distinct tx swaps inside 2 minutes",
       delta: -25,
     });
-    flags.push("High-frequency burst detected (6+ distinct tx swaps under 2 minutes)");
+    flags.push(
+      "High-frequency burst detected (6+ distinct tx swaps under 2 minutes)"
+    );
   }
 
-  const copyabilityScore = Math.max(5, Math.min(98, Math.round(score)));
-  const verdictTone: "green" | "amber" | "red" =
-    copyabilityScore >= 70 ? "green" : copyabilityScore >= 45 ? "amber" : "red";
-  const verdictLabel =
-    verdictTone === "green"
-      ? "Copyable Cadence"
-      : verdictTone === "amber"
-        ? "High Latency Friction"
+  const clampedScore = Math.max(5, Math.min(98, Math.round(score)));
+  let copyabilityScore = clampedScore;
+  let verdictTone: "green" | "amber" | "red";
+  let verdictLabel: string;
+
+  if (coverage.degraded) {
+    // Partial coverage never receives a green Copyable Cadence badge
+    copyabilityScore = Math.min(69, clampedScore);
+    if (clampedScore > 69) {
+      scoreBreakdown.push({
+        label: "Partial coverage cap (missing secondary sources)",
+        delta: copyabilityScore - clampedScore,
+      });
+    }
+    verdictTone = copyabilityScore >= 45 ? "amber" : "red";
+    verdictLabel =
+      copyabilityScore >= 45
+        ? "Partial Coverage · Verify Manually"
         : "Uncopyable / High Risk";
+    flags.unshift(
+      `Partial upstream coverage (${coverage.missingSources.join(", ")}); green Copyable status withheld`
+    );
+  } else {
+    verdictTone =
+      copyabilityScore >= 70 ? "green" : copyabilityScore >= 45 ? "amber" : "red";
+    verdictLabel =
+      verdictTone === "green"
+        ? "Copyable Cadence"
+        : verdictTone === "amber"
+          ? "High Latency Friction"
+          : "Uncopyable / High Risk";
+  }
 
   if (flags.length === 0) {
     flags.push("Clean human swap spacing with manageable +30s execution drag");
@@ -1151,12 +1558,13 @@ export function simulateWalletCopyLatency(params: {
     copyabilityScore,
     verdictLabel,
     verdictTone,
+    coverage,
     flags,
     scoreBreakdown,
     lifetime: {
       realizedPnlUsd,
       unrealizedPnlUsd,
-      totalTokens,
+      totalTokens: totalTokens !== null ? Math.round(totalTokens) : null,
       winRatePct,
       closedTokenCount: closedStats.length,
       topWinners,
@@ -1164,7 +1572,7 @@ export function simulateWalletCopyLatency(params: {
     },
     portfolio: {
       totalValueUsd: totalPortfolioUsd,
-      totalHoldings: balAttrs?.total_holdings ?? rawBalances.length,
+      totalHoldings: totalHoldings !== null ? Math.round(totalHoldings) : null,
       unpricedLookalikeCount,
       thinLiquidityCount,
       topHoldings,

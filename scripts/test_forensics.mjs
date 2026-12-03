@@ -448,7 +448,7 @@ test("OHLCV 1m latency simulation handles exact timestamp lookup, missing gaps, 
   assert.ok(d[60] <= d[180]);
 });
 
-test("empty wallet trades returns null drag presets instead of fake percentages", () => {
+test("empty wallet trades or missing upstream returns Insufficient Data (fail-closed)", () => {
   const wallet = "EmptyTrades111111111111111111111111111111111";
   const res = simulateWalletCopyLatency({
     walletAddress: wallet,
@@ -457,12 +457,205 @@ test("empty wallet trades returns null drag presets instead of fake percentages"
     walletTransfers: { data: [] },
     walletBalances: null,
     ohlcvByPool: {},
+    sourceStatus: {
+      pnl: "error",
+      trades: "ok",
+      transfers: "error",
+      balances: "error",
+    },
   });
 
   assert.equal(res.recentTradesCount, 0);
+  assert.equal(res.copyabilityScore, null);
+  assert.equal(res.verdictLabel, "Insufficient Data");
+  assert.equal(res.verdictTone, "neutral");
+  assert.equal(res.coverage.degraded, true);
+  assert.equal(res.lifetime.realizedPnlUsd, null);
+  assert.equal(res.portfolio.totalValueUsd, null);
+  assert.deepEqual(res.scoreBreakdown, []);
   for (const preset of res.latencyPresets) {
     assert.equal(preset.avgDragBps, null);
     assert.equal(preset.dragPct, null);
     assert.equal(preset.estimatedCostPer1000Usd, null);
   }
+});
+
+test("partial wallet coverage caps score below green and withholds Copyable Cadence", () => {
+  const wallet = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
+  const tokenMint = "TokenA11111111111111111111111111111111111111";
+  const solMint = "So11111111111111111111111111111111111111112";
+  const pool = "Pool1111111111111111111111111111111111111111";
+
+  const res = simulateWalletCopyLatency({
+    walletAddress: wallet,
+    walletPnl: {
+      data: {
+        id: wallet,
+        type: "wallet_pnl",
+        attributes: {
+          wallet_address: wallet,
+          total_realized_pnl_usd: "50000",
+          total_unrealized_pnl_usd: "1000",
+          total_tokens: 5,
+          networks: [{ network: "solana", realized_pnl_usd: "50000", unrealized_pnl_usd: "1000", tokens: 5 }],
+          token_stats: [
+            {
+              network: "solana",
+              address: tokenMint,
+              name: "TokenA",
+              symbol: "TOKA",
+              decimals: 6,
+              realized_pnl_usd: "50000",
+              unrealized_pnl_usd: "0",
+              average_buy_price_usd: "0.10",
+              average_sell_price_usd: "0.20",
+              total_buy_count: 1,
+              total_sell_count: 1,
+              total_buy_token_amount: "1000",
+              total_sell_token_amount: "1000",
+              total_buy_usd: "100",
+              total_sell_usd: "200",
+            },
+          ],
+        },
+      },
+    },
+    walletTrades: {
+      data: [
+        {
+          id: "t-1",
+          type: "trade",
+          attributes: {
+            pool_address: pool,
+            pool_dex: "meteora",
+            block_number: 100,
+            block_timestamp: "2026-12-01T10:00:10.000Z",
+            tx_hash: "tx_valid_1",
+            tx_from_address: wallet,
+            kind: "buy",
+            from_token_address: solMint,
+            to_token_address: tokenMint,
+            from_token_amount: "1",
+            to_token_amount: "1000",
+            price_from_in_usd: "100",
+            price_to_in_usd: "0.10",
+            volume_in_usd: "100",
+            is_anomalous: false,
+          },
+        },
+      ],
+    },
+    walletTransfers: null,
+    walletBalances: null,
+    ohlcvByPool: {},
+    sourceStatus: {
+      pnl: "ok",
+      trades: "ok",
+      transfers: "error",
+      balances: "ok",
+      ohlcvSkippedBudget: true,
+    },
+  });
+
+  assert.equal(res.coverage.degraded, true);
+  assert.notEqual(res.verdictTone, "green");
+  assert.ok(res.copyabilityScore !== null && res.copyabilityScore <= 69);
+  assert.ok(res.verdictLabel.includes("Partial Coverage"));
+});
+
+test("malformed OHLCV tuples are dropped and missing baseAddress blocks OHLCV matching", () => {
+  const wallet = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
+  const pool = "PoolMissingBase1111111111111111111111111111";
+  const tokenMint = "TokenB11111111111111111111111111111111111111";
+  const solMint = "So11111111111111111111111111111111111111112";
+  const t0 = 1796255400;
+
+  const res = simulateWalletCopyLatency({
+    walletAddress: wallet,
+    walletPnl: {
+      data: {
+        id: wallet,
+        type: "wallet_pnl",
+        attributes: {
+          wallet_address: wallet,
+          total_realized_pnl_usd: "1000",
+          total_unrealized_pnl_usd: "0",
+          total_tokens: 1,
+          networks: [],
+          token_stats: [],
+        },
+      },
+    },
+    walletTrades: {
+      data: [
+        {
+          id: "t-bad-ohlcv",
+          type: "trade",
+          attributes: {
+            pool_address: pool,
+            pool_dex: "raydium",
+            block_number: 1,
+            block_timestamp: new Date((t0 + 5) * 1000).toISOString(),
+            tx_hash: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+            tx_from_address: wallet,
+            kind: "buy",
+            from_token_address: solMint,
+            to_token_address: tokenMint,
+            from_token_amount: "1",
+            to_token_amount: "100",
+            price_from_in_usd: "100",
+            price_to_in_usd: "0.10",
+            volume_in_usd: "100",
+            is_anomalous: false,
+          },
+        },
+      ],
+    },
+    walletTransfers: { data: [] },
+    walletBalances: {
+      data: {
+        id: wallet,
+        type: "wallet_balance",
+        attributes: { wallet_address: wallet, total_value_usd: "100", total_holdings: 0, balances: [] },
+      },
+    },
+    ohlcvByPool: {
+      [pool]: {
+        // baseAddress omitted + invalid high < low / NaN tuples
+        candles: [
+          [t0, 0.1, 0.05, 0.2, 0.1, 100],
+          [t0 + 60, NaN, 0.2, 0.1, 0.15, 100],
+        ],
+      },
+    },
+  });
+
+  assert.equal(res.ohlcvMatchedTrades, 0);
+  assert.equal(res.modeledTrades, 1);
+});
+
+test("sanitizes bidi control chars, image hosts, and derives fixed Solscan URLs", () => {
+  const evilSymbol = forensics.sanitizeDisplayText("BAD\u202Egp.png\u0007TOKEN", "SPL", 16);
+  assert.equal(evilSymbol.includes("\u202E"), false);
+  assert.equal(evilSymbol.includes("\u0007"), false);
+
+  assert.equal(
+    forensics.sanitizeImageUrl("https://coin-images.coingecko.com/coins/images/1/large/sol.png"),
+    "https://coin-images.coingecko.com/coins/images/1/large/sol.png"
+  );
+  assert.equal(forensics.sanitizeImageUrl("https://evil-tracker.example/pixel.png"), null);
+  assert.equal(forensics.sanitizeImageUrl("javascript:alert(1)"), null);
+
+  const c = classifyTopTrader(
+    {
+      ...STONK_TOP_TRADERS[5],
+      explorer_url: "https://phishing.example/steal?wallet=1",
+    },
+    STONK_SPOT_PRICE,
+    6
+  );
+  assert.equal(
+    c.explorerUrl,
+    "https://solscan.io/account/GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq"
+  );
 });

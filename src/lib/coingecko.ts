@@ -18,8 +18,12 @@ export type { ApiXrayTrace };
 export const COINGECKO_PLACEHOLDER_KEY = "your_coingecko_pro_api_key_here";
 const DEFAULT_BASE_URL = "https://pro-api.coingecko.com/api/v3";
 const SOLANA_NETWORK = "solana";
-const REQUEST_TIMEOUT_MS = 14_000;
+const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RETRY_AFTER_MS = 2_000;
+const ALLOWED_COINGECKO_HOSTS = new Set([
+  "pro-api.coingecko.com",
+  "api.coingecko.com",
+]);
 
 export class CoinGeckoConfigError extends Error {
   constructor(message: string) {
@@ -40,6 +44,13 @@ export class CoinGeckoApiError extends Error {
   }
 }
 
+export class RequestBudgetExceededError extends Error {
+  constructor(message = "Request latency budget exhausted.") {
+    super(message);
+    this.name = "RequestBudgetExceededError";
+  }
+}
+
 export interface CoinGeckoResponse<T = unknown> {
   data: T;
   endpoint: string;
@@ -51,11 +62,46 @@ export type QueryParams = Record<string, string | number | boolean | undefined>;
 
 export interface CoinGeckoFetchOptions {
   revalidateSeconds?: number;
+  deadlineMs?: number;
+  allowRetry?: boolean;
 }
+
+export type ForwardedFetchOptions = Pick<
+  CoinGeckoFetchOptions,
+  "deadlineMs" | "allowRetry"
+>;
 
 export function isCoinGeckoConfigured(): boolean {
   const key = process.env.COINGECKO_API_KEY?.trim();
   return Boolean(key && key !== COINGECKO_PLACEHOLDER_KEY);
+}
+
+export function validateCoinGeckoBaseUrl(rawBaseUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawBaseUrl.trim());
+  } catch {
+    throw new CoinGeckoConfigError("Invalid COINGECKO_API_BASE_URL.");
+  }
+
+  if (parsed.protocol !== "https:") {
+    throw new CoinGeckoConfigError(
+      "COINGECKO_API_BASE_URL must use https://."
+    );
+  }
+  if (!ALLOWED_COINGECKO_HOSTS.has(parsed.hostname.toLowerCase())) {
+    throw new CoinGeckoConfigError(
+      "COINGECKO_API_BASE_URL must target pro-api.coingecko.com or api.coingecko.com."
+    );
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new CoinGeckoConfigError(
+      "COINGECKO_API_BASE_URL must not contain credentials, query params, or hash fragments."
+    );
+  }
+
+  const cleanPath = parsed.pathname.replace(/\/+$/, "");
+  return `${parsed.origin}${cleanPath}`;
 }
 
 function getCoinGeckoConfig(): { apiKey: string; baseUrl: string } {
@@ -68,28 +114,20 @@ function getCoinGeckoConfig(): { apiKey: string; baseUrl: string } {
 
   const rawBaseUrl =
     process.env.COINGECKO_API_BASE_URL?.trim() || DEFAULT_BASE_URL;
-  let parsed: URL;
-  try {
-    parsed = new URL(rawBaseUrl);
-  } catch {
-    throw new CoinGeckoConfigError("Invalid COINGECKO_API_BASE_URL.");
-  }
-  if (
-    parsed.protocol !== "https:" ||
-    (!parsed.hostname.endsWith(".coingecko.com") &&
-      parsed.hostname !== "coingecko.com")
-  ) {
-    throw new CoinGeckoConfigError(
-      "COINGECKO_API_BASE_URL must use https:// on a coingecko.com domain."
-    );
-  }
-
-  const baseUrl = rawBaseUrl.replace(/\/+$/, "");
+  const baseUrl = validateCoinGeckoBaseUrl(rawBaseUrl);
   return { apiKey, baseUrl };
 }
 
 function buildEndpointPath(path: string, searchParams?: QueryParams): string {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  if (
+    normalizedPath.includes("..") ||
+    normalizedPath.startsWith("//") ||
+    normalizedPath.includes("\\")
+  ) {
+    throw new CoinGeckoConfigError("Invalid CoinGecko endpoint path.");
+  }
+
   if (!searchParams) {
     return normalizedPath;
   }
@@ -135,13 +173,25 @@ export async function cgFetch<T = unknown>(
   const startedAt = Date.now();
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    let attemptTimeoutMs = REQUEST_TIMEOUT_MS;
+    if (options?.deadlineMs !== undefined) {
+      const remainingMs = options.deadlineMs - Date.now();
+      if (remainingMs < 1_000) {
+        throw new RequestBudgetExceededError(
+          "Request latency budget exhausted before upstream call."
+        );
+      }
+      attemptTimeoutMs = Math.min(REQUEST_TIMEOUT_MS, remainingMs);
+    }
+
     const fetchInit: RequestInit & { next?: { revalidate: number } } = {
       method: "GET",
+      redirect: "error",
       headers: {
         accept: "application/json",
         "x-cg-pro-api-key": apiKey,
       },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(attemptTimeoutMs),
     };
 
     if (typeof options?.revalidateSeconds === "number") {
@@ -152,22 +202,47 @@ export async function cgFetch<T = unknown>(
 
     const res = await fetch(url, fetchInit);
     if (res.ok) {
-      const data = (await res.json()) as T;
+      let parsed: unknown;
+      try {
+        parsed = await res.json();
+      } catch {
+        throw new CoinGeckoApiError(
+          `Invalid JSON returned from CoinGecko API for ${endpoint}`,
+          502,
+          endpoint
+        );
+      }
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+        throw new CoinGeckoApiError(
+          `Unexpected JSON shape returned from CoinGecko API for ${endpoint}`,
+          502,
+          endpoint
+        );
+      }
       return {
-        data,
+        data: parsed as T,
         endpoint,
         fetchedAt: new Date().toISOString(),
         latencyMs: Date.now() - startedAt,
       };
     }
 
-    if (attempt === 0 && shouldRetryStatus(res.status)) {
+    if (
+      attempt === 0 &&
+      options?.allowRetry !== false &&
+      shouldRetryStatus(res.status)
+    ) {
       const delayMs =
         res.status === 429
           ? parseRetryDelayMs(res.headers.get("retry-after"))
           : 750;
-      await sleep(delayMs);
-      continue;
+      const canAffordRetry =
+        options?.deadlineMs === undefined ||
+        options.deadlineMs - Date.now() - delayMs >= 2_500;
+      if (canAffordRetry) {
+        await sleep(delayMs);
+        continue;
+      }
     }
 
     throw new CoinGeckoApiError(
@@ -184,7 +259,10 @@ export async function cgFetch<T = unknown>(
   );
 }
 
-export async function getSolanaMegafilterPools(params?: QueryParams) {
+export async function getSolanaMegafilterPools(
+  params?: QueryParams,
+  fetchOpts?: ForwardedFetchOptions
+) {
   return cgFetch<MegafilterResponse>(
     "/onchain/pools/megafilter",
     {
@@ -198,71 +276,98 @@ export async function getSolanaMegafilterPools(params?: QueryParams) {
       include: "base_token",
       ...params,
     },
-    { revalidateSeconds: 60 }
+    { revalidateSeconds: 60, ...fetchOpts }
   );
 }
 
-export async function getSolanaTokenInfo(tokenAddress: string) {
+export async function getSolanaTokenInfo(
+  tokenAddress: string,
+  fetchOpts?: ForwardedFetchOptions
+) {
   return cgFetch<TokenInfoResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/tokens/${encodeURIComponent(tokenAddress)}/info`,
     undefined,
-    { revalidateSeconds: 120 }
+    { revalidateSeconds: 120, ...fetchOpts }
   );
 }
 
-export async function getSolanaTopHolders(tokenAddress: string, holders = 20) {
+export async function getSolanaTopHolders(
+  tokenAddress: string,
+  holders = 20,
+  fetchOpts?: ForwardedFetchOptions
+) {
   return cgFetch<TopHoldersResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/tokens/${encodeURIComponent(tokenAddress)}/top_holders`,
     { holders },
-    { revalidateSeconds: 120 }
+    { revalidateSeconds: 120, ...fetchOpts }
   );
 }
 
-export async function getSolanaTopTraders(tokenAddress: string, traders = 20) {
+export async function getSolanaTopTraders(
+  tokenAddress: string,
+  traders = 20,
+  fetchOpts?: ForwardedFetchOptions
+) {
   return cgFetch<TopTradersResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/tokens/${encodeURIComponent(tokenAddress)}/top_traders`,
     { traders, sort: "realized_pnl_usd_desc" },
-    { revalidateSeconds: 120 }
+    { revalidateSeconds: 120, ...fetchOpts }
   );
 }
 
-export async function getSolanaWalletPnl(walletAddress: string, perPage = 50) {
+export async function getSolanaWalletPnl(
+  walletAddress: string,
+  perPage = 50,
+  fetchOpts?: ForwardedFetchOptions
+) {
   return cgFetch<WalletPnlResponse>(
     `/onchain/wallets/${encodeURIComponent(walletAddress)}/pnl`,
     { networks: SOLANA_NETWORK, sort: "total_buy_usd_desc", per_page: perPage },
-    { revalidateSeconds: 120 }
+    { revalidateSeconds: 120, ...fetchOpts }
   );
 }
 
-export async function getSolanaWalletTrades(walletAddress: string) {
+export async function getSolanaWalletTrades(
+  walletAddress: string,
+  fetchOpts?: ForwardedFetchOptions
+) {
   return cgFetch<WalletTradesResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/wallets/${encodeURIComponent(walletAddress)}/trades`,
     undefined,
-    { revalidateSeconds: 60 }
+    { revalidateSeconds: 60, ...fetchOpts }
   );
 }
 
-export async function getSolanaWalletTransfers(walletAddress: string) {
+export async function getSolanaWalletTransfers(
+  walletAddress: string,
+  fetchOpts?: ForwardedFetchOptions
+) {
   return cgFetch<WalletTransfersResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/wallets/${encodeURIComponent(walletAddress)}/transfers`,
     undefined,
-    { revalidateSeconds: 120 }
+    { revalidateSeconds: 120, ...fetchOpts }
   );
 }
 
-export async function getSolanaWalletBalances(walletAddress: string) {
+export async function getSolanaWalletBalances(
+  walletAddress: string,
+  fetchOpts?: ForwardedFetchOptions
+) {
   return cgFetch<WalletBalancesResponse>(
     `/onchain/wallets/${encodeURIComponent(walletAddress)}/balances`,
     { networks: SOLANA_NETWORK, per_page: 50 },
-    { revalidateSeconds: 60 }
+    { revalidateSeconds: 60, ...fetchOpts }
   );
 }
 
-export async function getSolanaTokenOverview(tokenAddress: string) {
+export async function getSolanaTokenOverview(
+  tokenAddress: string,
+  fetchOpts?: ForwardedFetchOptions
+) {
   return cgFetch<TokenOverviewResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/tokens/${encodeURIComponent(tokenAddress)}`,
     { include: "top_pools" },
-    { revalidateSeconds: 60 }
+    { revalidateSeconds: 60, ...fetchOpts }
   );
 }
 
@@ -271,7 +376,12 @@ export async function getSolanaPoolOhlcv(
   timeframe: "minute" | "hour" | "day" = "minute",
   aggregate = 1,
   limit = 100,
-  opts?: { beforeTimestamp?: number; includeEmptyIntervals?: boolean }
+  opts?: {
+    beforeTimestamp?: number;
+    includeEmptyIntervals?: boolean;
+    deadlineMs?: number;
+    allowRetry?: boolean;
+  }
 ) {
   return cgFetch<PoolOhlcvResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/pools/${encodeURIComponent(poolAddress)}/ohlcv/${timeframe}`,
@@ -281,7 +391,11 @@ export async function getSolanaPoolOhlcv(
       before_timestamp: opts?.beforeTimestamp,
       include_empty_intervals: opts?.includeEmptyIntervals ? "true" : undefined,
     },
-    { revalidateSeconds: 120 }
+    {
+      revalidateSeconds: 120,
+      deadlineMs: opts?.deadlineMs,
+      allowRetry: opts?.allowRetry,
+    }
   );
 }
 

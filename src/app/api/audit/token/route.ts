@@ -3,6 +3,7 @@ import {
   type ApiXrayTrace,
   CoinGeckoApiError,
   CoinGeckoConfigError,
+  RequestBudgetExceededError,
   getSolanaTokenInfo,
   getSolanaTokenOverview,
   getSolanaTopHolders,
@@ -10,16 +11,36 @@ import {
   isCoinGeckoConfigured,
   toXrayTrace,
 } from "@/lib/coingecko";
-import { summarizeTokenAudit } from "@/lib/forensics";
+import { type TokenAuditResult, summarizeTokenAudit } from "@/lib/forensics";
 import {
+  CoalescedCache,
+  acquireAuditSlot,
   applyCacheHeaders,
   checkRateLimit,
+  consumeUpstreamBudget,
   getClientIp,
+  noStoreJson,
   rateLimitResponse,
 } from "@/lib/rate-limit";
 import { inspectSolanaAccount, isValidSolanaAddress } from "@/lib/solana";
 
 export const maxDuration = 30;
+
+interface CachedTokenPayload {
+  status: number;
+  retryAfter?: number;
+  cacheable: boolean;
+  body: { audit: TokenAuditResult; xray: ApiXrayTrace[] } | { error: string };
+}
+
+const tokenCache = new CoalescedCache<CachedTokenPayload>(150);
+
+function isNotFoundLikeError(reason: unknown): boolean {
+  return (
+    reason instanceof CoinGeckoApiError &&
+    (reason.status === 400 || reason.status === 404 || reason.status === 422)
+  );
+}
 
 export async function GET(request: NextRequest) {
   const rl = checkRateLimit("audit-token", getClientIp(request), 20);
@@ -29,131 +50,261 @@ export async function GET(request: NextRequest) {
 
   const address = request.nextUrl.searchParams.get("address")?.trim() ?? "";
   if (!isValidSolanaAddress(address)) {
-    return NextResponse.json(
-      { error: "Invalid Solana token address." },
-      { status: 400 }
-    );
+    return noStoreJson({ error: "Invalid Solana token address." }, 400);
   }
   if (!isCoinGeckoConfigured()) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "COINGECKO_API_KEY is not configured on the server." },
-      { status: 503 }
+      503
     );
   }
 
   try {
-    const [overviewRes, infoRes, holdersRes, tradersRes, rpcRes] =
-      await Promise.allSettled([
-        getSolanaTokenOverview(address),
-        getSolanaTokenInfo(address),
-        getSolanaTopHolders(address, 20),
-        getSolanaTopTraders(address, 20),
-        inspectSolanaAccount(address),
-      ]);
+    const result = await tokenCache.getOrRun(address, async () => {
+      const releaseSlot = acquireAuditSlot();
+      if (!releaseSlot) {
+        return {
+          cacheable: false,
+          ttlMs: 0,
+          value: {
+            status: 503,
+            retryAfter: 3,
+            cacheable: false,
+            body: {
+              error: "Audit capacity reached. Please retry in a few seconds.",
+            },
+          },
+        };
+      }
 
-    const xray: ApiXrayTrace[] = [];
+      try {
+        const budget = consumeUpstreamBudget(4);
+        if (!budget.allowed) {
+          return {
+            cacheable: false,
+            ttlMs: 0,
+            value: {
+              status: 429,
+              retryAfter: budget.resetSec,
+              cacheable: false,
+              body: {
+                error: `Shared API budget reached. Please wait ${budget.resetSec}s and retry.`,
+              },
+            },
+          };
+        }
 
-    const tokenOverview =
-      overviewRes.status === "fulfilled" ? overviewRes.value.data : null;
-    if (overviewRes.status === "fulfilled") {
-      xray.push(
-        toXrayTrace(
-          "Token Market & Top Pools",
-          "https://docs.coingecko.com/reference/token-data-contract-address",
-          overviewRes.value
-        )
-      );
-    }
+        const deadlineMs = Date.now() + 23_000;
+        const rpcDeadline = Math.min(deadlineMs, Date.now() + 4_000);
+        const encodedAddr = encodeURIComponent(address);
 
-    const tokenInfo = infoRes.status === "fulfilled" ? infoRes.value.data : null;
-    if (infoRes.status === "fulfilled") {
-      xray.push(
-        toXrayTrace(
-          "Token Security & GT Score",
-          "https://docs.coingecko.com/reference/token-info-contract-address",
-          infoRes.value
-        )
-      );
-    }
+        const [overviewRes, infoRes, holdersRes, tradersRes, rpcRes] =
+          await Promise.allSettled([
+            getSolanaTokenOverview(address, { deadlineMs }),
+            getSolanaTokenInfo(address, { deadlineMs }),
+            getSolanaTopHolders(address, 20, { deadlineMs }),
+            getSolanaTopTraders(address, 20, { deadlineMs }),
+            inspectSolanaAccount(address, rpcDeadline),
+          ]);
 
-    const topHolders =
-      holdersRes.status === "fulfilled" ? holdersRes.value.data : null;
-    if (holdersRes.status === "fulfilled") {
-      xray.push(
-        toXrayTrace(
-          "Top Holders Concentration",
-          "https://docs.coingecko.com/reference/top-token-holders-token-address",
-          holdersRes.value
-        )
-      );
-    }
+        const xray: ApiXrayTrace[] = [];
+        const missingSources: string[] = [];
+        let degraded = false;
 
-    let topTraders = null;
-    let topTradersUnavailableReason: string | null = null;
-    if (tradersRes.status === "fulfilled") {
-      topTraders = tradersRes.value.data;
-      xray.push(
-        toXrayTrace(
-          "Top Traders Leaderboard",
-          "https://docs.coingecko.com/reference/top-token-traders-token-address",
-          tradersRes.value
-        )
-      );
-    } else {
-      const reason = tradersRes.reason;
-      const status = reason instanceof CoinGeckoApiError ? reason.status : 0;
-      topTradersUnavailableReason =
-        status === 400 || status === 404 || status === 422
-          ? "CoinGecko Top Traders covers tokens created after Sep 1, 2023 and excludes stablecoins and wrapped SOL."
-          : "Top Traders data is temporarily unavailable for this token.";
-      xray.push({
-        label: "Top Traders Leaderboard",
-        endpoint: `/onchain/networks/solana/tokens/${address}/top_traders`,
-        latencyMs: 0,
-        fetchedAt: new Date().toISOString(),
-        docsUrl:
-          "https://docs.coingecko.com/reference/top-token-traders-token-address",
-        ok: false,
-        note: topTradersUnavailableReason,
-      });
-    }
+        const tokenOverview =
+          overviewRes.status === "fulfilled" ? overviewRes.value.data : null;
+        if (overviewRes.status === "fulfilled") {
+          xray.push(
+            toXrayTrace(
+              "Token Market & Top Pools",
+              "https://docs.coingecko.com/reference/token-data-contract-address",
+              overviewRes.value
+            )
+          );
+        } else {
+          degraded = true;
+          missingSources.push("Token Market Overview");
+        }
 
-    if (!tokenOverview && !tokenInfo) {
-      return NextResponse.json(
-        {
-          error:
-            "Token metadata was not found on Solana. If this is a user wallet address, switch to Wallet Replay mode.",
-        },
-        { status: 404 }
-      );
-    }
+        const tokenInfo =
+          infoRes.status === "fulfilled" ? infoRes.value.data : null;
+        if (infoRes.status === "fulfilled") {
+          xray.push(
+            toXrayTrace(
+              "Token Security & GT Score",
+              "https://docs.coingecko.com/reference/token-info-contract-address",
+              infoRes.value
+            )
+          );
+        } else {
+          degraded = true;
+          missingSources.push("Token Info");
+        }
 
-    const rpcMintCheck =
-      rpcRes.status === "fulfilled" && rpcRes.value.kind === "mint"
-        ? {
-            mintAuthorityPresent: rpcRes.value.mintAuthorityPresent,
-            freezeAuthorityPresent: rpcRes.value.freezeAuthorityPresent,
+        if (!tokenOverview && !tokenInfo) {
+          const anyConfigErr =
+            (overviewRes.status === "rejected" &&
+              overviewRes.reason instanceof CoinGeckoConfigError) ||
+            (infoRes.status === "rejected" &&
+              infoRes.reason instanceof CoinGeckoConfigError);
+          if (anyConfigErr) {
+            return {
+              cacheable: false,
+              ttlMs: 0,
+              value: {
+                status: 503,
+                cacheable: false,
+                body: { error: "CoinGecko API configuration error on server." },
+              },
+            };
           }
-        : undefined;
+          const bothNotFound =
+            overviewRes.status === "rejected" &&
+            infoRes.status === "rejected" &&
+            isNotFoundLikeError(overviewRes.reason) &&
+            isNotFoundLikeError(infoRes.reason);
 
-    const audit = summarizeTokenAudit({
-      tokenAddress: address,
-      tokenOverview,
-      tokenInfo,
-      topHolders,
-      topTraders,
-      topTradersUnavailableReason,
-      rpcMintCheck,
+          if (!bothNotFound) {
+            const anyBudgetOrThrottle = [overviewRes, infoRes].some(
+              (r) =>
+                r.status === "rejected" &&
+                (r.reason instanceof RequestBudgetExceededError ||
+                  (r.reason instanceof CoinGeckoApiError &&
+                    r.reason.status === 429))
+            );
+            return {
+              cacheable: false,
+              ttlMs: 0,
+              value: {
+                status: anyBudgetOrThrottle ? 503 : 502,
+                cacheable: false,
+                body: {
+                  error:
+                    "Upstream Solana token data is temporarily unavailable. Please try again shortly.",
+                },
+              },
+            };
+          }
+
+          return {
+            cacheable: false,
+            ttlMs: 0,
+            value: {
+              status: 404,
+              cacheable: false,
+              body: {
+                error:
+                  "Token metadata was not found on Solana. If this is a user wallet address, switch to Wallet Replay mode.",
+              },
+            },
+          };
+        }
+
+        const topHolders =
+          holdersRes.status === "fulfilled" ? holdersRes.value.data : null;
+        if (holdersRes.status === "fulfilled") {
+          xray.push(
+            toXrayTrace(
+              "Top Holders Concentration",
+              "https://docs.coingecko.com/reference/top-token-holders-token-address",
+              holdersRes.value
+            )
+          );
+        } else {
+          degraded = true;
+          missingSources.push("Top Holders");
+        }
+
+        let topTraders = null;
+        let topTradersUnavailableReason: string | null = null;
+        if (tradersRes.status === "fulfilled") {
+          topTraders = tradersRes.value.data;
+          xray.push(
+            toXrayTrace(
+              "Top Traders Leaderboard",
+              "https://docs.coingecko.com/reference/top-token-traders-token-address",
+              tradersRes.value
+            )
+          );
+        } else {
+          const reason = tradersRes.reason;
+          const status = reason instanceof CoinGeckoApiError ? reason.status : 0;
+          const expectedExclusion =
+            status === 400 || status === 404 || status === 422;
+          if (!expectedExclusion) {
+            degraded = true;
+            missingSources.push("Top Traders");
+          }
+          topTradersUnavailableReason = expectedExclusion
+            ? "CoinGecko Top Traders covers tokens created after Sep 1, 2023 and excludes stablecoins and wrapped SOL."
+            : "Top Traders data is temporarily unavailable for this token.";
+          xray.push({
+            label: "Top Traders Leaderboard",
+            endpoint: `/onchain/networks/solana/tokens/${encodedAddr}/top_traders`,
+            latencyMs: 0,
+            fetchedAt: new Date().toISOString(),
+            docsUrl:
+              "https://docs.coingecko.com/reference/top-token-traders-token-address",
+            ok: false,
+            note: topTradersUnavailableReason,
+          });
+        }
+
+        const rpcMintCheck =
+          rpcRes.status === "fulfilled" && rpcRes.value.kind === "mint"
+            ? {
+                mintAuthorityPresent: rpcRes.value.mintAuthorityPresent,
+                freezeAuthorityPresent: rpcRes.value.freezeAuthorityPresent,
+              }
+            : undefined;
+
+        const audit = summarizeTokenAudit({
+          tokenAddress: address,
+          tokenOverview,
+          tokenInfo,
+          topHolders,
+          topTraders,
+          topTradersUnavailableReason,
+          degraded,
+          missingSources,
+          rpcMintCheck,
+        });
+
+        const cacheable = !degraded;
+        return {
+          cacheable,
+          ttlMs: cacheable ? 60_000 : 0,
+          value: {
+            status: 200,
+            cacheable,
+            body: { audit, xray },
+          },
+        };
+      } finally {
+        releaseSlot();
+      }
     });
 
-    return applyCacheHeaders(NextResponse.json({ audit, xray }), 120, 600);
+    if (result.status !== 200) {
+      const resp = noStoreJson(result.body, result.status);
+      if (result.retryAfter) {
+        resp.headers.set("Retry-After", String(result.retryAfter));
+      }
+      return resp;
+    }
+
+    if (!result.cacheable) {
+      return noStoreJson(result.body, 200);
+    }
+
+    return applyCacheHeaders(NextResponse.json(result.body), 120, 600);
   } catch (err) {
     if (err instanceof CoinGeckoConfigError) {
-      return NextResponse.json({ error: err.message }, { status: 503 });
+      return noStoreJson({ error: err.message }, 503);
     }
-    return NextResponse.json(
+    return noStoreJson(
       { error: "Unexpected error while auditing Solana token." },
-      { status: 500 }
+      500
     );
   }
 }

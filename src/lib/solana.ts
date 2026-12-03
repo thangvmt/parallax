@@ -14,6 +14,62 @@ export interface SolanaAccountInspection {
   rpcErrored: boolean;
 }
 
+function isDisallowedRpcHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    !host ||
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "0.0.0.0" ||
+    host === "::1" ||
+    host === "::" ||
+    host.startsWith("fe80:") ||
+    host.startsWith("fc") ||
+    host.startsWith("fd")
+  ) {
+    return true;
+  }
+
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4Match) {
+    const [a, b] = [Number(ipv4Match[1]), Number(ipv4Match[2])];
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function validateSolanaRpcUrl(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new Error("Invalid SOLANA_RPC_URL.");
+  }
+
+  if (parsed.protocol !== "https:") {
+    throw new Error("SOLANA_RPC_URL must use https://.");
+  }
+  if (parsed.username || parsed.password || parsed.hash) {
+    throw new Error("SOLANA_RPC_URL must not contain credentials or fragments.");
+  }
+  if (isDisallowedRpcHost(parsed.hostname)) {
+    throw new Error("SOLANA_RPC_URL host is not permitted.");
+  }
+
+  return parsed.toString();
+}
+
 export function isValidSolanaAddress(input: string): boolean {
   const trimmed = input.trim();
   if (!trimmed || trimmed.length < 32 || trimmed.length > 44) {
@@ -35,16 +91,33 @@ export function shortenAddress(address: string, head = 4, tail = 4): string {
 }
 
 export async function inspectSolanaAccount(
-  address: string
+  address: string,
+  deadlineMs?: number
 ): Promise<SolanaAccountInspection> {
   if (!isValidSolanaAddress(address)) {
     return { kind: "unknown", rpcErrored: false };
   }
 
-  const rpcUrl = process.env.SOLANA_RPC_URL?.trim() || DEFAULT_SOLANA_RPC;
+  let rpcUrl: string;
+  try {
+    rpcUrl = validateSolanaRpcUrl(
+      process.env.SOLANA_RPC_URL?.trim() || DEFAULT_SOLANA_RPC
+    );
+  } catch {
+    return { kind: "unknown", rpcErrored: true };
+  }
+
+  const remainingMs =
+    deadlineMs !== undefined ? deadlineMs - Date.now() : 4_000;
+  if (remainingMs < 500) {
+    return { kind: "unknown", rpcErrored: true };
+  }
+  const timeoutMs = Math.min(4_000, remainingMs);
+
   try {
     const res = await fetch(rpcUrl, {
       method: "POST",
+      redirect: "error",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         jsonrpc: "2.0",
@@ -52,12 +125,13 @@ export async function inspectSolanaAccount(
         method: "getAccountInfo",
         params: [address, { encoding: "jsonParsed" }],
       }),
-      signal: AbortSignal.timeout(4_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
       return { kind: "unknown", rpcErrored: true };
     }
     const json = (await res.json()) as {
+      error?: unknown;
       result?: {
         value?: {
           owner?: string;
@@ -73,7 +147,12 @@ export async function inspectSolanaAccount(
         } | null;
       };
     };
-    const info = json?.result?.value;
+
+    if (!json || typeof json !== "object" || json.error || !("result" in json)) {
+      return { kind: "unknown", rpcErrored: true };
+    }
+
+    const info = json.result?.value;
     if (!info) {
       return { kind: "unknown", rpcErrored: false };
     }

@@ -1,15 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  type ApiXrayTrace,
   CoinGeckoApiError,
   CoinGeckoConfigError,
+  RequestBudgetExceededError,
   getSolanaMegafilterPools,
   toXrayTrace,
 } from "@/lib/coingecko";
-import { parseNum, sanitizeHttpsUrl } from "@/lib/forensics";
 import {
+  parseNum,
+  sanitizeDisplayText,
+  sanitizeImageUrl,
+} from "@/lib/forensics";
+import {
+  CoalescedCache,
   applyCacheHeaders,
   checkRateLimit,
+  consumeUpstreamBudget,
   getClientIp,
+  noStoreJson,
   rateLimitResponse,
 } from "@/lib/rate-limit";
 
@@ -29,6 +38,15 @@ export interface TrendingPoolToken {
   imageUrl: string | null;
 }
 
+interface TrendingCachePayload {
+  status: number;
+  retryAfter?: number;
+  cacheable: boolean;
+  body: { items: TrendingPoolToken[]; xray: ApiXrayTrace[] } | { error: string };
+}
+
+const trendingCache = new CoalescedCache<TrendingCachePayload>(10);
+
 export async function GET(request: NextRequest) {
   const rl = checkRateLimit("trending", getClientIp(request), 60);
   if (!rl.allowed) {
@@ -36,79 +54,152 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const res = await getSolanaMegafilterPools();
-    const includedMap = new Map<string, Record<string, unknown>>();
-    for (const item of res.data.included ?? []) {
-      includedMap.set(item.id, item.attributes ?? {});
-    }
-
-    const seenTokens = new Set<string>();
-    const items: TrendingPoolToken[] = [];
-
-    for (const pool of res.data.data ?? []) {
-      const baseId = pool.relationships?.base_token?.data?.id ?? "";
-      const tokenAddress = baseId.replace(/^solana_/, "");
-      if (!tokenAddress || seenTokens.has(tokenAddress)) {
-        continue;
+    const result = await trendingCache.getOrRun("trending", async () => {
+      const budget = consumeUpstreamBudget(1);
+      if (!budget.allowed) {
+        return {
+          cacheable: false,
+          ttlMs: 0,
+          value: {
+            status: 429,
+            retryAfter: budget.resetSec,
+            cacheable: false,
+            body: {
+              error: `Shared API budget reached. Please wait ${budget.resetSec}s and retry.`,
+            },
+          },
+        };
       }
-      seenTokens.add(tokenAddress);
 
-      const tokenAttrs = includedMap.get(baseId);
-      const rawName = pool.attributes.name || "TOKEN / SOL";
-      const guessedSymbol = rawName.split("/")[0]?.trim() || "TOKEN";
-      const symbol =
-        typeof tokenAttrs?.symbol === "string" && tokenAttrs.symbol
-          ? tokenAttrs.symbol
-          : guessedSymbol;
-      const name =
-        typeof tokenAttrs?.name === "string" && tokenAttrs.name
-          ? tokenAttrs.name
-          : symbol;
-      const imageUrl =
-        typeof tokenAttrs?.image_url === "string"
-          ? sanitizeHttpsUrl(tokenAttrs.image_url, null)
-          : null;
-
-      items.push({
-        tokenAddress,
-        poolAddress: pool.attributes.address,
-        symbol,
-        name,
-        poolName: rawName,
-        dex: pool.relationships?.dex?.data?.id ?? "solana",
-        priceUsd: parseNum(pool.attributes.base_token_price_usd),
-        h24VolumeUsd: parseNum(pool.attributes.volume_usd?.h24),
-        reserveUsd: parseNum(pool.attributes.reserve_in_usd),
-        h24ChangePct: parseNum(pool.attributes.price_change_percentage?.h24),
-        imageUrl,
+      const res = await getSolanaMegafilterPools(undefined, {
+        deadlineMs: Date.now() + 20_000,
       });
 
-      if (items.length >= 8) {
-        break;
+      const includedMap = new Map<string, Record<string, unknown>>();
+      const rawIncluded = Array.isArray(res.data?.included)
+        ? res.data.included
+        : [];
+      for (const item of rawIncluded) {
+        if (item && typeof item.id === "string") {
+          includedMap.set(item.id, item.attributes ?? {});
+        }
       }
+
+      const seenTokens = new Set<string>();
+      const items: TrendingPoolToken[] = [];
+      const rawPools = Array.isArray(res.data?.data) ? res.data.data : [];
+
+      for (const pool of rawPools) {
+        if (!pool || typeof pool !== "object" || !pool.attributes) continue;
+        const baseId = pool.relationships?.base_token?.data?.id ?? "";
+        const tokenAddress = baseId.replace(/^solana_/, "");
+        if (!tokenAddress || seenTokens.has(tokenAddress)) {
+          continue;
+        }
+        seenTokens.add(tokenAddress);
+
+        const tokenAttrs = includedMap.get(baseId);
+        const rawPoolName = sanitizeDisplayText(
+          pool.attributes.name,
+          "TOKEN / SOL",
+          48
+        );
+        const guessedSymbol = sanitizeDisplayText(
+          rawPoolName.split("/")[0],
+          "TOKEN",
+          16
+        );
+        const symbol = sanitizeDisplayText(
+          tokenAttrs?.symbol,
+          guessedSymbol,
+          16
+        );
+        const name = sanitizeDisplayText(tokenAttrs?.name, symbol, 48);
+        const imageUrl = sanitizeImageUrl(tokenAttrs?.image_url);
+
+        items.push({
+          tokenAddress,
+          poolAddress:
+            typeof pool.attributes.address === "string"
+              ? pool.attributes.address
+              : "",
+          symbol,
+          name,
+          poolName: rawPoolName,
+          dex: sanitizeDisplayText(
+            pool.relationships?.dex?.data?.id,
+            "solana",
+            24
+          ),
+          priceUsd: Math.max(0, parseNum(pool.attributes.base_token_price_usd)),
+          h24VolumeUsd: Math.max(0, parseNum(pool.attributes.volume_usd?.h24)),
+          reserveUsd: Math.max(0, parseNum(pool.attributes.reserve_in_usd)),
+          h24ChangePct: parseNum(pool.attributes.price_change_percentage?.h24),
+          imageUrl,
+        });
+
+        if (items.length >= 8) {
+          break;
+        }
+      }
+
+      return {
+        cacheable: true,
+        ttlMs: 45_000,
+        value: {
+          status: 200,
+          cacheable: true,
+          body: {
+            items,
+            xray: [
+              toXrayTrace(
+                "Solana Megafilter Pools",
+                "https://docs.coingecko.com/reference/pools-megafilter",
+                res
+              ),
+            ],
+          },
+        },
+      };
+    });
+
+    if (result.status !== 200) {
+      const resp = noStoreJson(result.body, result.status);
+      if (result.retryAfter) {
+        resp.headers.set("Retry-After", String(result.retryAfter));
+      }
+      return resp;
     }
 
-    const response = NextResponse.json({
-      items,
-      xray: [
-        toXrayTrace(
-          "Solana Megafilter Pools",
-          "https://docs.coingecko.com/reference/pools-megafilter",
-          res
-        ),
-      ],
-    });
-    return applyCacheHeaders(response, 60, 300);
+    return applyCacheHeaders(NextResponse.json(result.body), 60, 300);
   } catch (err) {
     if (err instanceof CoinGeckoConfigError) {
-      return NextResponse.json({ error: err.message }, { status: 503 });
+      return noStoreJson({ error: err.message }, 503);
+    }
+    if (err instanceof RequestBudgetExceededError) {
+      return noStoreJson(
+        { error: "Upstream market data request timed out. Please retry." },
+        504
+      );
     }
     if (err instanceof CoinGeckoApiError) {
-      return NextResponse.json({ error: err.message }, { status: err.status });
+      if (err.status === 429) {
+        return noStoreJson(
+          {
+            error:
+              "Rate limited by upstream market data provider. Please retry shortly.",
+          },
+          429
+        );
+      }
+      return noStoreJson(
+        { error: "Upstream Solana market data is temporarily unavailable." },
+        502
+      );
     }
-    return NextResponse.json(
+    return noStoreJson(
       { error: "Failed to load trending Solana pools." },
-      { status: 500 }
+      500
     );
   }
 }

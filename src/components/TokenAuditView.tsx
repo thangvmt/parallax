@@ -11,9 +11,10 @@ import {
 import {
   type ClassifiedTrader,
   type TokenAuditResult,
+  buildSolscanAccountUrl,
   formatCompactUsd,
   formatTokenPriceUsd,
-  sanitizeHttpsUrl,
+  sanitizeImageUrl,
 } from "@/lib/forensics";
 import { exportTokenReceiptPng } from "@/lib/export-receipt";
 
@@ -80,10 +81,20 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
     }
   }, [audit.traders, filter]);
 
-  const safeImageUrl = sanitizeHttpsUrl(audit.imageUrl, null);
+  const safeImageUrl = sanitizeImageUrl(audit.imageUrl);
 
   return (
     <div className="space-y-5">
+      {audit.degraded ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3 text-xs font-medium text-amber-900 flex items-start gap-2.5">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+          <div>
+            <strong className="font-bold">Partial Upstream Coverage:</strong>{" "}
+            {audit.missingSources.join(", ")}. Some market or holder metrics may be incomplete.
+          </div>
+        </div>
+      ) : null}
+
       {/* Hero Summary */}
       <section className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
         <div className="ceramic-card rounded-[22px] p-6 flex flex-col justify-between gap-4">
@@ -94,6 +105,7 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
                 <img
                   src={safeImageUrl}
                   alt={audit.symbol}
+                  referrerPolicy="no-referrer"
                   className="h-12 w-12 rounded-2xl border border-slate-200 object-cover bg-slate-100"
                 />
               ) : (
@@ -271,7 +283,7 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
               Top Traders Forensics
             </h3>
             <p className="text-xs text-slate-500">
-              Click any wallet to run a +10s to +3m copy-trade latency replay
+              Heuristic classification · informational only, not financial advice · click any wallet to replay +10s to +3m latency
             </p>
           </div>
 
@@ -330,11 +342,7 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {filteredTraders.map((trader) => {
-                  const safeExplorer =
-                    sanitizeHttpsUrl(
-                      trader.explorerUrl,
-                      `https://solscan.io/account/${trader.address}`
-                    ) ?? `https://solscan.io/account/${trader.address}`;
+                  const safeExplorer = buildSolscanAccountUrl(trader.address);
                   return (
                     <tr
                       key={trader.address}
@@ -353,15 +361,17 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
                             {trader.address.slice(0, 4)}...
                             {trader.address.slice(-4)}
                           </span>
-                          <a
-                            href={safeExplorer}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-slate-400 hover:text-[#4F5BFF]"
-                            title="View on Solscan"
-                          >
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          </a>
+                          {safeExplorer ? (
+                            <a
+                              href={safeExplorer}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-slate-400 hover:text-[#4F5BFF]"
+                              title="View on Solscan"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          ) : null}
                         </div>
                       </td>
                       <td className="py-3.5 px-3 text-right font-extrabold text-[#181C2E]">

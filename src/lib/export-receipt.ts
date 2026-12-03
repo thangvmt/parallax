@@ -1,9 +1,11 @@
-import type {
-  LatencyPresetSeconds,
-  TokenAuditResult,
-  WalletAuditResult,
+import {
+  type LatencyPresetSeconds,
+  type TokenAuditResult,
+  type WalletAuditResult,
+  formatCompactUsd,
+  formatTokenPriceUsd,
+  sanitizeDisplayText,
 } from "./forensics";
-import { formatCompactUsd, formatTokenPriceUsd } from "./forensics";
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -121,10 +123,11 @@ function wrapLines(
 export async function exportTokenReceiptPng(audit: TokenAuditResult) {
   const fontFamily = await resolveCanvasFont();
   const { canvas, ctx, w, h } = setupCanvas();
+  const safeSymbol = sanitizeDisplayText(audit.symbol, "TOKEN", 16);
 
   ctx.fillStyle = "#181C2E";
   ctx.font = `800 34px ${fontFamily}`;
-  ctx.fillText(`$${audit.symbol} Top Trader Audit.`, 48, 68, w - 410);
+  ctx.fillText(`$${safeSymbol} Top Trader Audit.`, 48, 68, w - 410);
 
   ctx.fillStyle = "#4F5BFF";
   ctx.fillText(
@@ -250,7 +253,7 @@ export async function exportTokenReceiptPng(audit: TokenAuditResult) {
           ? "#B45309"
           : "#B91C1C";
     ctx.font = `700 12.5px ${fontFamily}`;
-    ctx.fillText(row.label, 910, y + 30, 225);
+    ctx.fillText(sanitizeDisplayText(row.label, "Classified", 32), 910, y + 30, 225);
   });
   ctx.restore();
 
@@ -263,10 +266,15 @@ export async function exportTokenReceiptPng(audit: TokenAuditResult) {
     ctx,
     fontFamily,
     h,
-    "· Parallax Solana Analytics · Informational only, not financial advice"
+    "· Parallax Solana Analytics · Heuristic estimate · informational only, not financial advice"
   );
 
-  triggerDownload(canvas, `parallax-${audit.symbol.toLowerCase()}-audit.png`);
+  const symbolSlug =
+    safeSymbol
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, "")
+      .slice(0, 24) || "token";
+  triggerDownload(canvas, `parallax-${symbolSlug}-audit.png`);
 }
 
 export async function exportWalletReceiptPng(
@@ -285,6 +293,10 @@ export async function exportWalletReceiptPng(
     preset.estimatedCostPer1000Usd !== null
       ? `-$${preset.estimatedCostPer1000Usd}`
       : "N/A";
+  const scoreHeadline =
+    audit.copyabilityScore !== null
+      ? `Copyable score ${audit.copyabilityScore}/100`
+      : sanitizeDisplayText(audit.verdictLabel, "Insufficient Data", 32);
 
   ctx.fillStyle = "#181C2E";
   ctx.font = `800 34px ${fontFamily}`;
@@ -296,7 +308,7 @@ export async function exportWalletReceiptPng(
 
   ctx.fillStyle = "#4F5BFF";
   ctx.fillText(
-    `Copyable score ${audit.copyabilityScore}/100 · ${preset.label} latency drag ${dragPctText}`,
+    `${scoreHeadline} · ${preset.label} latency drag ${dragPctText}`,
     48,
     110,
     w - 96
@@ -315,11 +327,18 @@ export async function exportWalletReceiptPng(
   ctx.fillStyle = "#181C2E";
   ctx.fill();
 
+  const realizedColor =
+    audit.lifetime.realizedPnlUsd === null
+      ? "#94A3B8"
+      : audit.lifetime.realizedPnlUsd >= 0
+        ? "#34D399"
+        : "#F87171";
+
   const metrics = [
     {
       label: "LIFETIME REALIZED PNL",
       val: formatCompactUsd(audit.lifetime.realizedPnlUsd, true),
-      color: audit.lifetime.realizedPnlUsd >= 0 ? "#34D399" : "#F87171",
+      color: realizedColor,
     },
     {
       label: `${preset.label} LATENCY DRAG`,
@@ -333,8 +352,16 @@ export async function exportWalletReceiptPng(
     },
     {
       label: "INBOUND FUNDED SELLS",
-      val: `${audit.transfers.inboundFundedSymbols.length}`,
-      color: audit.transfers.inboundFundedSymbols.length > 0 ? "#F87171" : "#34D399",
+      val:
+        audit.coverage.transfers === "ok"
+          ? `${audit.transfers.inboundFundedSymbols.length}`
+          : "N/A",
+      color:
+        audit.coverage.transfers !== "ok"
+          ? "#94A3B8"
+          : audit.transfers.inboundFundedSymbols.length > 0
+            ? "#F87171"
+            : "#34D399",
     },
   ];
 
@@ -356,13 +383,21 @@ export async function exportWalletReceiptPng(
 
   ctx.fillStyle = "#64748B";
   ctx.font = `700 11px ${fontFamily}`;
-  ctx.fillText("PARALLAX FORENSIC FLAGS", 80, 382);
+  ctx.fillText(
+    audit.coverage.degraded
+      ? "PARALLAX FORENSIC FLAGS (PARTIAL UPSTREAM COVERAGE)"
+      : "PARALLAX FORENSIC FLAGS",
+    80,
+    382
+  );
 
   ctx.fillStyle = "#181C2E";
   ctx.font = `600 15.5px ${fontFamily}`;
   let y = 418;
-  for (const flag of audit.flags.slice(0, 4)) {
-    const wrapped = wrapLines(ctx, `• ${flag}`, w - 160);
+  for (const rawFlag of audit.flags.slice(0, 4)) {
+    const safeFlag = sanitizeDisplayText(rawFlag, "", 140);
+    if (!safeFlag) continue;
+    const wrapped = wrapLines(ctx, `• ${safeFlag}`, w - 160);
     for (const line of wrapped) {
       if (y > 588) break;
       ctx.fillText(line, 80, y);
@@ -375,11 +410,11 @@ export async function exportWalletReceiptPng(
     ctx,
     fontFamily,
     h,
-    "· Parallax Latency Simulator · Informational only, not financial advice"
+    "· Parallax Latency Simulator · Heuristic estimate · informational only, not financial advice"
   );
 
-  triggerDownload(
-    canvas,
-    `parallax-wallet-${audit.walletAddress.slice(0, 6)}.png`
-  );
+  const walletSlug =
+    audit.walletAddress.replace(/[^1-9A-HJ-NP-Za-km-z]/g, "").slice(0, 8) ||
+    "wallet";
+  triggerDownload(canvas, `parallax-wallet-${walletSlug}.png`);
 }

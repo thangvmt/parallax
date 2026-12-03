@@ -36,7 +36,7 @@ Open `http://localhost:3000`.
 
 ## How CoinGecko API is used
 
-All CoinGecko requests are routed through a server-only proxy (`src/lib/coingecko.ts`) with Edge CDN cache headers (`s-maxage`, `stale-while-revalidate`) and per-IP rate limiting (`src/lib/rate-limit.ts`) so `COINGECKO_API_KEY` never leaves the server or touches browser code.
+Parallax is a public open-source hackathon web app protected by server-only key isolation (`src/lib/coingecko.ts`), strict host/redirect/RPC egress validation, Edge CDN cache headers (`s-maxage`, `stale-while-revalidate` strictly for complete non-degraded responses; degraded and error responses return `Cache-Control: no-store`), in-flight request coalescing, hard-capped per-IP rate limiting, shared upstream budgets & concurrency caps (`src/lib/rate-limit.ts`), and request-level deadline budgets so `COINGECKO_API_KEY` never leaves the server or touches browser code.
 
 Parallax relies on CoinGecko Solana onchain endpoints as its core analytical engine (inspectable live via the in-app **API X-Ray** drawer):
 - `/onchain/pools/megafilter` — screens active Solana liquidity pools with GT Score and volume/liquidity floors.
