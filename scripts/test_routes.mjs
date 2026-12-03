@@ -107,12 +107,18 @@ test.after(() => {
   fs.rmSync(TMP_ROUTES_DIR, { recursive: true, force: true });
 });
 
-function makeMockRequest(urlStr, ip = "203.0.113.10") {
+function makeMockRequest(urlStr, ip = "203.0.113.10", extraHeaders = {}) {
   const url = new URL(urlStr);
+  const headerMap = new Map(
+    Object.entries(extraHeaders).map(([k, v]) => [k.toLowerCase(), String(v)])
+  );
+  if (!headerMap.has("x-vercel-forwarded-for")) {
+    headerMap.set("x-vercel-forwarded-for", ip);
+  }
   return {
     nextUrl: url,
     headers: {
-      get: (k) => (k.toLowerCase() === "x-vercel-forwarded-for" ? ip : null),
+      get: (k) => headerMap.get(String(k).toLowerCase()) ?? null,
     },
   };
 }
@@ -922,6 +928,39 @@ test("mixed OHLCV pool coverage (1 matched, 1 empty) fails closed with <=69 and 
     assert.equal(hypeSearchJson.items[1].skewedLiquidity, true);
   } finally {
     globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
+    else process.env.COINGECKO_API_KEY = prevKey;
+  }
+});
+
+test("searchRoute enforces Same-Origin on Vercel and returns 403 no-store to bare requests", async () => {
+  const prevVercel = process.env.VERCEL;
+  const prevKey = process.env.COINGECKO_API_KEY;
+  process.env.VERCEL = "1";
+  delete process.env.COINGECKO_API_KEY;
+
+  try {
+    const bareRes = await searchRoute.GET(
+      makeMockRequest("https://parallax.tatthang.io/api/search?q=BONK", "203.0.113.99", {
+        host: "parallax.tatthang.io",
+      })
+    );
+    assert.equal(bareRes.status, 403);
+    assert.equal(bareRes.headers.get("cache-control"), "no-store");
+
+    const sameOriginRes = await searchRoute.GET(
+      makeMockRequest("https://parallax.tatthang.io/api/search?q=BONK", "203.0.113.99", {
+        host: "parallax.tatthang.io",
+        "sec-fetch-site": "same-origin",
+        referer: "https://parallax.tatthang.io/",
+      })
+    );
+    assert.equal(sameOriginRes.status, 200);
+    const sameOriginJson = await sameOriginRes.json();
+    assert.ok(Array.isArray(sameOriginJson.items));
+  } finally {
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
     if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
     else process.env.COINGECKO_API_KEY = prevKey;
   }

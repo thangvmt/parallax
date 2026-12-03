@@ -8,6 +8,8 @@ import {
   CoalescedCache,
   applyCacheHeaders,
   checkRateLimit,
+  checkSameOriginRequest,
+  forbiddenOriginResponse,
   getClientIp,
   noStoreJson,
   rateLimitResponse,
@@ -31,6 +33,11 @@ interface ResolveResult {
 const resolveCache = new CoalescedCache<ResolveResult>(500);
 
 export async function GET(request: NextRequest) {
+  const originCheck = checkSameOriginRequest(request);
+  if (!originCheck.allowed) {
+    return forbiddenOriginResponse();
+  }
+
   const rl = checkRateLimit("resolve", getClientIp(request), 30);
   if (!rl.allowed) {
     return rateLimitResponse(rl.resetSec);

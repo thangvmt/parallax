@@ -2,6 +2,8 @@ import { NextRequest } from "next/server";
 import { isCoinGeckoConfigured } from "@/lib/coingecko";
 import {
   checkRateLimit,
+  checkSameOriginRequest,
+  forbiddenOriginResponse,
   getClientIp,
   noStoreJson,
   rateLimitResponse,
@@ -15,6 +17,11 @@ import {
 export const maxDuration = 15;
 
 export async function GET(request: NextRequest) {
+  const originCheck = checkSameOriginRequest(request);
+  if (!originCheck.allowed) {
+    return forbiddenOriginResponse();
+  }
+
   const rl = checkRateLimit("unmask", getClientIp(request), 10);
   if (!rl.allowed) {
     return rateLimitResponse(rl.resetSec);

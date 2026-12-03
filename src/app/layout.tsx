@@ -15,9 +15,24 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Parallax · Solana Copy-Trade Reality Checker",
+  metadataBase: new URL("https://parallax.tatthang.io"),
+  title: "Parallax · Solana Pre-Trade Reality Check",
   description:
-    "Strip bots, routers, and transfer dumpers from Solana top-trader leaderboards and simulate real copy-trade PnL under execution latency. Data by CoinGecko API.",
+    "Check any Solana coin before buying, or any wallet before copying. Catches micro-buy maker bots, ticker clones, non-DEX transfer dumpers, and shared app relayers. Data by CoinGecko API.",
+  openGraph: {
+    title: "Parallax · Solana Pre-Trade Reality Check",
+    description:
+      "Check any Solana coin before buying, or any wallet before copying. Catches micro-buy maker bots, ticker clones, non-DEX transfer dumpers, and shared app relayers. Data by CoinGecko API.",
+    url: "https://parallax.tatthang.io",
+    siteName: "Parallax",
+    type: "website",
+  },
+  twitter: {
+    card: "summary",
+    title: "Parallax · Solana Pre-Trade Reality Check",
+    description:
+      "Check any Solana coin before buying, or any wallet before copying. Catches micro-buy maker bots, ticker clones, non-DEX transfer dumpers, and shared app relayers. Data by CoinGecko API.",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

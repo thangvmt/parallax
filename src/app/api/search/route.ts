@@ -22,6 +22,8 @@ import {
   CoalescedCache,
   applyCacheHeaders,
   checkRateLimit,
+  checkSameOriginRequest,
+  forbiddenOriginResponse,
   getClientIp,
   noStoreJson,
   rateLimitResponse,
@@ -72,6 +74,11 @@ function poolRankScore(item: SearchTokenItem): number {
 }
 
 export async function GET(request: NextRequest) {
+  const originCheck = checkSameOriginRequest(request);
+  if (!originCheck.allowed) {
+    return forbiddenOriginResponse();
+  }
+
   const rl = checkRateLimit("search", getClientIp(request), 45);
   if (!rl.allowed) {
     return rateLimitResponse(rl.resetSec);

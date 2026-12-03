@@ -417,3 +417,146 @@ test("schema validators check nested base_token.data.id and Solana RPC unmask ex
     globalThis.fetch = prevFetch;
   }
 });
+
+test("checkSameOriginRequest enforces same-origin web requests and allows localhost", () => {
+  function mockReq(urlStr, headersMap = {}) {
+    const url = new URL(urlStr);
+    const lowerMap = new Map(
+      Object.entries(headersMap).map(([k, v]) => [k.toLowerCase(), String(v)])
+    );
+    return {
+      nextUrl: url,
+      headers: {
+        get: (k) => lowerMap.get(String(k).toLowerCase()) ?? null,
+      },
+    };
+  }
+
+  assert.deepEqual(
+    rateLimit.checkSameOriginRequest(
+      mockReq("https://parallax.tatthang.io/api/search?q=BONK", {
+        host: "parallax.tatthang.io",
+        "sec-fetch-site": "same-origin",
+      }),
+      { enforce: true }
+    ),
+    { allowed: true }
+  );
+
+  assert.deepEqual(
+    rateLimit.checkSameOriginRequest(
+      mockReq("https://parallax.tatthang.io/api/search?q=BONK", {
+        host: "parallax.tatthang.io",
+        referer: "https://parallax.tatthang.io/?token=abc",
+      }),
+      { enforce: true }
+    ),
+    { allowed: true }
+  );
+
+  assert.deepEqual(
+    rateLimit.checkSameOriginRequest(
+      mockReq("https://parallax.tatthang.io/api/search?q=BONK", {
+        host: "parallax.tatthang.io",
+        origin: "https://parallax.tatthang.io",
+      }),
+      { enforce: true }
+    ),
+    { allowed: true }
+  );
+
+  assert.deepEqual(
+    rateLimit.checkSameOriginRequest(
+      mockReq("http://localhost:3000/api/search?q=BONK", {
+        host: "localhost:3000",
+      }),
+      { enforce: true }
+    ),
+    { allowed: true }
+  );
+
+  assert.deepEqual(
+    rateLimit.checkSameOriginRequest(
+      mockReq("https://parallax.tatthang.io/api/search?q=BONK", {
+        host: "parallax.tatthang.io",
+      }),
+      { enforce: true }
+    ),
+    { allowed: false, reason: "missing_origin_proof" }
+  );
+
+  assert.deepEqual(
+    rateLimit.checkSameOriginRequest(
+      mockReq("https://parallax.tatthang.io/api/search?q=BONK", {
+        host: "parallax.tatthang.io",
+        origin: "https://evil.com",
+      }),
+      { enforce: true }
+    ),
+    { allowed: false, reason: "origin_mismatch" }
+  );
+
+  assert.deepEqual(
+    rateLimit.checkSameOriginRequest(
+      mockReq("https://parallax.tatthang.io/api/search?q=BONK", {
+        host: "parallax.tatthang.io",
+        origin: "null",
+      }),
+      { enforce: true }
+    ),
+    { allowed: false, reason: "origin_mismatch" }
+  );
+
+  assert.deepEqual(
+    rateLimit.checkSameOriginRequest(
+      mockReq("https://parallax.tatthang.io/api/search?q=BONK", {
+        host: "parallax.tatthang.io",
+        origin: "https://parallax.tatthang.io",
+        "sec-fetch-site": "cross-site",
+      }),
+      { enforce: true }
+    ),
+    { allowed: false, reason: "sec_fetch_site_blocked" }
+  );
+
+  assert.deepEqual(
+    rateLimit.checkSameOriginRequest(
+      mockReq("https://parallax.tatthang.io/api/search?q=BONK", {
+        host: "parallax.tatthang.io",
+        referer: "https://evil.com/",
+      }),
+      { enforce: true }
+    ),
+    { allowed: false, reason: "referer_mismatch" }
+  );
+});
+
+test("isSharedBudgetConfigured detects UPSTASH_REDIS_REST_* and KV_REST_API_* fallbacks", () => {
+  const keys = [
+    "UPSTASH_REDIS_REST_URL",
+    "UPSTASH_REDIS_REST_TOKEN",
+    "KV_REST_API_URL",
+    "KV_REST_API_TOKEN",
+  ];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+
+  try {
+    for (const k of keys) delete process.env[k];
+    assert.equal(rateLimit.isSharedBudgetConfigured(), false);
+
+    process.env.UPSTASH_REDIS_REST_URL = "https://example.upstash.io";
+    process.env.UPSTASH_REDIS_REST_TOKEN = "token_upstash";
+    assert.equal(rateLimit.isSharedBudgetConfigured(), true);
+
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    process.env.KV_REST_API_URL = "https://example.upstash.io";
+    process.env.KV_REST_API_TOKEN = "token_kv";
+    assert.equal(rateLimit.isSharedBudgetConfigured(), true);
+  } finally {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  }
+});

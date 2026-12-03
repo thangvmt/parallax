@@ -24,6 +24,8 @@ import {
   acquireAuditSlot,
   applyCacheHeaders,
   checkRateLimit,
+  checkSameOriginRequest,
+  forbiddenOriginResponse,
   getClientIp,
   noStoreJson,
   rateLimitResponse,
@@ -83,6 +85,11 @@ function classifyRejection(reason: unknown): {
 }
 
 export async function GET(request: NextRequest) {
+  const originCheck = checkSameOriginRequest(request);
+  if (!originCheck.allowed) {
+    return forbiddenOriginResponse();
+  }
+
   const rl = checkRateLimit("audit-wallet", getClientIp(request), 15);
   if (!rl.allowed) {
     return rateLimitResponse(rl.resetSec);

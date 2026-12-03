@@ -18,6 +18,8 @@ import {
   CoalescedCache,
   applyCacheHeaders,
   checkRateLimit,
+  checkSameOriginRequest,
+  forbiddenOriginResponse,
   getClientIp,
   noStoreJson,
   rateLimitResponse,
@@ -51,6 +53,11 @@ interface TrendingCachePayload {
 const trendingCache = new CoalescedCache<TrendingCachePayload>(10);
 
 export async function GET(request: NextRequest) {
+  const originCheck = checkSameOriginRequest(request);
+  if (!originCheck.allowed) {
+    return forbiddenOriginResponse();
+  }
+
   const rl = checkRateLimit("trending", getClientIp(request), 60);
   if (!rl.allowed) {
     return rateLimitResponse(rl.resetSec);

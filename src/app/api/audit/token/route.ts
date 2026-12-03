@@ -20,6 +20,8 @@ import {
   acquireAuditSlot,
   applyCacheHeaders,
   checkRateLimit,
+  checkSameOriginRequest,
+  forbiddenOriginResponse,
   getClientIp,
   noStoreJson,
   rateLimitResponse,
@@ -58,6 +60,11 @@ function isNotFoundLikeError(reason: unknown): boolean {
 }
 
 export async function GET(request: NextRequest) {
+  const originCheck = checkSameOriginRequest(request);
+  if (!originCheck.allowed) {
+    return forbiddenOriginResponse();
+  }
+
   const rl = checkRateLimit("audit-token", getClientIp(request), 20);
   if (!rl.allowed) {
     return rateLimitResponse(rl.resetSec);

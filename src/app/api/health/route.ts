@@ -1,5 +1,6 @@
 import { NextResponse, connection } from "next/server";
 import { isCoinGeckoConfigured } from "@/lib/coingecko";
+import { isSharedBudgetConfigured } from "@/lib/rate-limit";
 
 export async function GET() {
   await connection();
@@ -8,6 +9,7 @@ export async function GET() {
       status: "ok",
       app: "parallax",
       mode: isCoinGeckoConfigured() ? "live" : "demo",
+      sharedBudget: isSharedBudgetConfigured() ? "redis" : "local",
       timestamp: new Date().toISOString(),
     },
     {

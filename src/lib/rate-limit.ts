@@ -213,17 +213,36 @@ export function consumeUpstreamBudget(
   };
 }
 
+export function getUpstashCredentials(): { url: string; token: string } | null {
+  const url =
+    process.env.UPSTASH_REDIS_REST_URL?.trim() ||
+    process.env.KV_REST_API_URL?.trim() ||
+    "";
+  const token =
+    process.env.UPSTASH_REDIS_REST_TOKEN?.trim() ||
+    process.env.KV_REST_API_TOKEN?.trim() ||
+    "";
+  if (!url || !token) {
+    return null;
+  }
+  return { url, token };
+}
+
+export function isSharedBudgetConfigured(): boolean {
+  return Boolean(getUpstashCredentials());
+}
+
 export async function consumeSharedUpstreamBudget(
   cost = 1,
   maxPerMin = readPositiveIntEnv("COINGECKO_BUDGET_PER_MIN", 180),
   deadlineMs?: number
 ): Promise<SharedBudgetResult> {
   const safeCost = Math.max(1, Math.round(cost));
-  const upstashUrlRaw = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  const upstashCreds = getUpstashCredentials();
   const requireShared = process.env.PARALLAX_REQUIRE_SHARED_BUDGET === "true";
 
-  if (upstashUrlRaw && upstashToken) {
+  if (upstashCreds) {
+    const { url: upstashUrlRaw, token: upstashToken } = upstashCreds;
     try {
       const cleanUrl = validateUpstashRestUrl(upstashUrlRaw);
       const remainingMs =
@@ -349,6 +368,109 @@ export function rateLimitResponse(resetSec: number) {
         "Cache-Control": "no-store",
       },
     }
+  );
+}
+
+function extractHttpHost(raw: string): string | null {
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return null;
+    }
+    return parsed.host.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function isLocalHostValue(host: string): boolean {
+  return (
+    host === "localhost" ||
+    host.startsWith("localhost:") ||
+    host === "127.0.0.1" ||
+    host.startsWith("127.0.0.1:") ||
+    host === "[::1]" ||
+    host.startsWith("[::1]:") ||
+    host === "::1"
+  );
+}
+
+export function checkSameOriginRequest(
+  request: NextRequest,
+  options?: { enforce?: boolean }
+): { allowed: boolean; reason?: string } {
+  const shouldEnforce =
+    options?.enforce ??
+    ((process.env.VERCEL === "1" || process.env.NODE_ENV === "production") &&
+      process.env.PARALLAX_ALLOW_DIRECT_API !== "true");
+  if (!shouldEnforce) {
+    return { allowed: true };
+  }
+
+  const expectedHosts = new Set<string>();
+  const xForwardedHost = request.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  if (xForwardedHost) expectedHosts.add(xForwardedHost);
+
+  const hostHeader = request.headers.get("host")?.trim().toLowerCase();
+  if (hostHeader) expectedHosts.add(hostHeader);
+
+  const nextHost = request.nextUrl?.host?.trim().toLowerCase();
+  if (nextHost) expectedHosts.add(nextHost);
+
+  const extraHosts = process.env.PARALLAX_ALLOWED_HOSTS;
+  if (extraHosts) {
+    for (const entry of extraHosts.split(",")) {
+      const cleaned = entry.trim().toLowerCase();
+      if (cleaned) expectedHosts.add(cleaned);
+    }
+  }
+
+  for (const candidate of expectedHosts) {
+    if (isLocalHostValue(candidate)) {
+      return { allowed: true };
+    }
+  }
+
+  const origin = request.headers.get("origin")?.trim() ?? "";
+  const referer = request.headers.get("referer")?.trim() ?? "";
+  const secFetchSite =
+    request.headers.get("sec-fetch-site")?.trim().toLowerCase() ?? "";
+
+  if (origin) {
+    const originHost = extractHttpHost(origin);
+    if (!originHost || !expectedHosts.has(originHost)) {
+      return { allowed: false, reason: "origin_mismatch" };
+    }
+  }
+
+  if (referer) {
+    const refererHost = extractHttpHost(referer);
+    if (!refererHost || !expectedHosts.has(refererHost)) {
+      return { allowed: false, reason: "referer_mismatch" };
+    }
+  }
+
+  if (secFetchSite && secFetchSite !== "same-origin") {
+    return { allowed: false, reason: "sec_fetch_site_blocked" };
+  }
+
+  const hasProof =
+    secFetchSite === "same-origin" || Boolean(origin) || Boolean(referer);
+  if (!hasProof) {
+    return { allowed: false, reason: "missing_origin_proof" };
+  }
+
+  return { allowed: true };
+}
+
+export function forbiddenOriginResponse() {
+  return noStoreJson(
+    { error: "Direct API access is restricted to the Parallax web app." },
+    403
   );
 }
 

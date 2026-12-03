@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
-  BookOpen,
   Flame,
   Layers,
   Loader2,
@@ -566,30 +565,6 @@ export function ParallaxApp({
                 </p>
               </div>
             </div>
-
-            <div className="flex items-center gap-2">
-              <Link
-                href="/method"
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 py-2 text-xs font-bold text-slate-700 hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
-              >
-                <BookOpen className="h-3.5 w-3.5" />
-                <span>Method</span>
-              </Link>
-
-              <button
-                type="button"
-                onClick={() => setXrayOpen(true)}
-                title="Inspect live CoinGecko and Solana RPC endpoints behind this check"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#181C2E] px-3 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#252B46] transition"
-              >
-                <Radar className="h-3.5 w-3.5 text-[#818CF8]" />
-                <span>
-                  {xrayTraces.length > 0
-                    ? `API X-Ray (${xrayTraces.length})`
-                    : "API X-Ray"}
-                </span>
-              </button>
-            </div>
           </div>
         </header>
 
@@ -1027,16 +1002,33 @@ export function ParallaxApp({
       {/* Attribution Footer */}
       <footer className="border-t border-slate-200/80 bg-white/70">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-4 text-xs text-slate-500">
-          <span>
-            <strong className="text-slate-700">Data by CoinGecko API</strong> ·
-            Solana Pre-Trade Check ·{" "}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>
+              <strong className="text-slate-700">Data by CoinGecko API</strong> ·
+              Solana Pre-Trade Check
+            </span>
+            <span aria-hidden="true">·</span>
             <Link
               href="/method"
               className="text-[#4F5BFF] hover:underline font-semibold"
             >
               Methodology
             </Link>
-          </span>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => setXrayOpen(true)}
+              title="Inspect live CoinGecko and Solana RPC endpoints behind this check"
+              className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-[#4F5BFF] hover:underline transition"
+            >
+              <Radar className="h-3 w-3" />
+              <span>
+                {xrayTraces.length > 0
+                  ? `API Trace (${xrayTraces.length})`
+                  : "API Trace"}
+              </span>
+            </button>
+          </div>
           <span>
             Heuristics filter traps but cannot predict future prices · Not financial advice.
           </span>
