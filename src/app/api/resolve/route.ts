@@ -24,6 +24,8 @@ export const maxDuration = 15;
 interface ResolveResult {
   kind: "token" | "wallet";
   degraded: boolean;
+  emptyAccount?: boolean;
+  programRejected?: boolean;
 }
 
 const resolveCache = new CoalescedCache<ResolveResult>(500);
@@ -72,6 +74,13 @@ export async function GET(request: NextRequest) {
         cacheable: true,
         ttlMs: 120_000,
         value: { kind: "token", degraded: false },
+      };
+    }
+    if (inspection.kind === "program") {
+      return {
+        cacheable: false,
+        ttlMs: 0,
+        value: { kind: "wallet", degraded: false, programRejected: true },
       };
     }
     if (inspection.kind === "wallet") {
@@ -131,15 +140,38 @@ export async function GET(request: NextRequest) {
     }
 
     return {
-      cacheable: true,
-      ttlMs: 120_000,
-      value: { kind: "wallet", degraded: false },
+      cacheable: inspection.kind !== "empty",
+      ttlMs: inspection.kind !== "empty" ? 120_000 : 0,
+      value: {
+        kind: "wallet",
+        degraded: false,
+        emptyAccount: inspection.kind === "empty",
+      },
     };
   });
 
-  if (result.degraded) {
+  if (result.programRejected) {
     return noStoreJson(
-      { address, kind: result.kind, degraded: true, mode: "live", demoMode: false },
+      {
+        error:
+          "This is an executable Solana program address, not a token mint or trader wallet.",
+        mode: "live",
+        demoMode: false,
+      },
+      400
+    );
+  }
+
+  if (result.degraded || result.emptyAccount) {
+    return noStoreJson(
+      {
+        address,
+        kind: result.kind,
+        degraded: result.degraded,
+        emptyAccount: Boolean(result.emptyAccount),
+        mode: "live",
+        demoMode: false,
+      },
       200
     );
   }

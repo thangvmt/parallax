@@ -1,0 +1,280 @@
+{
+  "verifiedAt": "2026-12-03T15:22:53.628Z",
+  "balancesByMint": {
+    "7K52aYQW9rWGjwZmQ7o2d1P6E7bji6hSMsqaLy5EcxLh": {
+      "3JansGYQpHfPTVi4Q4b26pfH7zyj6S8ZbT2K1puXPsyj": 0,
+      "C8FgQZbVxem7i79kyRzCmapNTKucsF5SYz3NbuDo2ah": 30267719.764796,
+      "GgbCFRHHAPv5i1fqt1D1buf8FPNA31oKrkZvXDyZymsT": 0,
+      "92Dext4dHcqnUbQtMGxEGGamw2zjkKZds5QteRCA3n5u": 0,
+      "CYhe5YVJxVuwWBTpL4B32UNhh1XLaCKQQcSUDPpNA1eo": 0,
+      "HDCVMWAzf6h5REn1DmXc8fX1AL8TVkzrdciNddf9TfFA": 0,
+      "3DMv3SzM3xWjkafPiARzS5ZFRs6a65AdBFfiCJ4YvSVQ": 0,
+      "7tCwDHQ3TEMFE4HK3o5S89wvrHBNB44jAnMMcxmSDkWF": 0,
+      "EqiFgyNw6kgrmYstWyrP8VjKhka7XEmKTZzHSmwpr1Zb": 0,
+      "4xbeoxDPTUeiaAvt5afxNtLHPYqUW7Xb3X4sK8sMvCqQ": 0
+    },
+    "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx": {
+      "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51": 0,
+      "FrhLfj81LRpMR3EwSSCGPzHmxsnoq8h628ne68vK5oMN": 2432253.090823752,
+      "4GQeEya6ZTwvXre4Br6ZfDyfe2WQMkcDz2QbkJZazVqS": 368385.395092685,
+      "Cek7ZofJtYcgTMhXWxQcFhFEW6TMfMdUUjEja1nmbEyF": 0,
+      "7dGrdJRYtsNR8UYxZ3TnifXGjGc9eRYLq9sELwYpuuUu": 0,
+      "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq": 435.947823481,
+      "2xGeHfqdPPNhg6ehu1TjtgJFUePySZNmSwzrZsc59RPp": 0,
+      "GCvHhEUYQwTJ8jyf8Lc4bv8jBXyZU4LMMsZCobwEPzvM": 0,
+      "jCqtH41KhJNHgEXR378o44xXopjSEbfMVReAyvZTASi": 0,
+      "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk": 0,
+      "DtvmxrTACskMG2W8a6KXgSemUfvyNVeQTgfpJoGvMVKx": 3.853785751,
+      "9nXDunV8eNvYSVys7JSBkm2hz9Q79Q3EYeko19srVeMC": 102421.807388441,
+      "gasTzr94Pmp4Gf8vknQnqxeYxdgwFjbgdJa4msYRpnB": 0,
+      "Em8J3gBWapfVBGVhVipwQnLrqCvnWBnLajw6XFsFECPF": 9e-9,
+      "2mYnTfkQGxzRe8v8HcAtnMXFRveyu7tNSgZfwaMeLGzf": 0,
+      "zV18RQeme9fDZUbCGf7skSWNz6Vphs5j3PQUHjHdcgi": 0,
+      "HRAgtMD7JLBipYzunZFUNNSGSXs81CfcrJ9bet47Rqpv": 4253012.778925353,
+      "FHpcNSe6tb2n15bAdq4BkeYWGyZKFD7yLYrH92ng7wCT": 0,
+      "7i6oamkqzseiw22thKqidCzs7ucCF74feKXmUrpcWws4": 3.64272675,
+      "CAcPyBM3t7NhrFDAVxToqoBoM8zumrXf8NPsj7Pn9pa9": 1e-9
+    },
+    "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM": {
+      "257NW6dpsweSLuWuCzn2NhYmwRKkZ152me9h7hxZwqJr": 8191090.293846,
+      "7Yxs5JKM5aA2hbpzQPriDmH6Wd3BbXZ6DVUpypLxsgS4": 0,
+      "BvovJeBAzTLJYb4kFbpHduc5A6j36XjtENi7V4ccnpfr": 2329556.824518,
+      "AUwuNgsiAPE8dgTDQYaYSYjEY3ohGkvuXms946VnyN6V": 0
+    },
+    "Ai66LHZG9MCzg1WKdawwqduVAXpNDUuV8M3uyq5ppump": {
+      "6b5JivZqr5G8SCjgDQxqm8DgtiN4PufJRFS8yCWSFxRk": 13.590829
+    },
+    "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN": {
+      "4EtAJ1p8RjqccEVhEhaYnEgQ6kA4JHR8oYqyLFwARUj6": 0,
+      "GiQtBSJ8utNu9qQ9seCUD6bye5AUH4sesSBP9hEHZFVx": 0,
+      "C5tTsPKB9o9Jgqi1SfuwbHY9UHchx5w7VcmCMp5Tmsxu": 0,
+      "3AWDTDGZiW8joyfA52LKL7GUWLoKBCBUBLUE5JoWgBCu": 0
+    },
+    "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": {
+      "6W6UVRCU3FUsMY5Kd5jC6eEAyAVeUMLdXjhPB9WnSwPp": 4447991.266857,
+      "8fwvYgwNPnxzUbYmaYuzufzWRSdfMsd4Rg29gNfxCnsF": 926579.396265,
+      "9Mxii8yyhJreryi1PsGUSjBQ4ENtiAijdHeUHKTGWQp8": 378932.262387,
+      "6jN1Be8eRr2KFecbxEUoTeVjzwAGsuBJ2agMu27XvSaK": 4437264.661825,
+      "CvvXhhGgrFV8TnXBEPmuDMbHjzqRHhrKNohFoeFdoKev": 0,
+      "8BQCU1eQD9rSbxqPpjfG8uHEoKZv69mtr6SswnRsm9N2": 1164689.319388,
+      "4J9F8TwhCYoKroAQxyWa1h4XKtiw7KNBMNNcjQyg9VAq": 82585.119696,
+      "8i62DFT2sEXPkYUNtehyYJoYndUG3sDjopsCFDFzCtxb": 0
+    },
+    "B34nXKzCgsJb9ChLuSHPRpXLE3WFSWyeT8Cqkzzmpump": {
+      "GhMxDMDe3YgkHDLYeCPrJ5CKi1N8kVYtSRpKDViG28ue": 0,
+      "AY8hKzMQva6otqqDU7DZVF2rFLK7VHt9NRKq9kY2Hwvr": 10031775.016239,
+      "2R9ChbiE94Y5gadYKHq8z9pRupvxzxhoeiot1YFbRtMV": 5000000,
+      "DqpBbRozamFgjixAoQy6aUUh4ueZZcMnyfNRKagMofMM": 0,
+      "6M8veUzgjRH9uEbKs8JFjLoAcTcZKfJ6WCWdUsahwp7F": 0,
+      "FfztZq1outrYfyYbKw5P4LGo4xUc4XYEdf7o91UdS7qu": 0,
+      "6zLffsScmCYnKh78LtteTA53zCQ9WSrEuCMiHVzBU3LR": 0
+    },
+    "9cRCn9rGT8V2imeM2BaKs13yhMEais3ruM3rPvTGpump": {
+      "3H9LVHarjBoZ2YPEsgFbVD1zuERCGwfp4AeyHoHsFSEC": 0.070412,
+      "9H9HU7RsFnovQ9jPXo4Er9EPCdNQaHEtey8f6CpAC4AZ": 3.155819,
+      "6HcrxubcevZQs1fcPTVnywzw7N2XWqsyAPxqnmg78UMg": 0,
+      "37ByujbQA6wGZ9a2L1QhFZZHTNf8WYnV9BzHnhboNEYN": 0,
+      "CxCTVjvgK3bWcgavMKo8PushR8ycw1atrWiSTruZrdtT": 0,
+      "3inTyfqCpLwa4U812GmB3FPcGz6iFWxHbaNpw5dPrTg2": 0,
+      "GkdYWRjFzZW3oxbRaPJ43C5385E4GtfgW3vwfK2ZAtac": 0
+    },
+    "BPxxfRCXkUVhig4HS1Lh7kZqV6SPJhzfEk4x6fVBjPCy": {
+      "7o64rkfZcfjCfh9Hx9UVhT5ixd6mtbK68Y3otMeVFJVK": 0
+    },
+    "4CxjZyMNoF1p6eXHXHv1TWpS2X47CuUmLwtGe18spump": {
+      "8bXzTJq3sNkzD8T1mXVCaMvg1D3CL1heYJBgSPM8WVow": 4674915.061435,
+      "EFmDSnRbFCHkUz3z9vVMahma725xe8zXoT1ru7ymwAgz": 7772754.164924,
+      "81cyWDnEL5PoSEkdeHcbEwBvgCPTs3Lq4RXtrTC2FpS4": 0,
+      "G9adg7sYPLHTKqrndMKpgbCNL7dwqRn8pEGsAFZmPPSM": 2.011775,
+      "E5KPzhc3NdWztE6qg1juWfZKTUHLdhD3efFCzBZUXWka": 9955112.599183,
+      "4xWDve97NgBBEuziLq7ZTSdfGNNW8vMR4ZnWcBS4Wwfm": 0,
+      "4B84JPcX9D7VX2jmq9nMvGoSmL3GVaxUYCqnuo2ZiTVp": 1236027.706994,
+      "4261EzsHGSwiFUS1g68bcykDBZZEWNBAj8WPhLJEeHuy": 11588.541546,
+      "3WxibuvNHxSfMY5mBXfzqmbA3svtKpWBUtCqan33PxJS": 1359954.507865,
+      "27w9CGM5ivdstyJBHd9Xb7ZfXnXR2UiDkWXfF6NdPcar": 0,
+      "8diSRcVLDifjCz3omDmkcqQZnZ57vhwNXKtPTGpQ8T4R": 0.16323
+    },
+    "9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump": {
+      "4GQeEya6ZTwvXre4Br6ZfDyfe2WQMkcDz2QbkJZazVqS": 840893.686898,
+      "7rhxnLV8C77o6d8oz26AgK8x8m5ePsdeRawjqvojbjnQ": 0.789028,
+      "MfDuWeqSHEqTFVYZ7LoexgAK9dxk7cy4DFJWjWMGVWa": 2362705.64286,
+      "BbiDBH2wtancNy9d26bP79g1HaoKCrgR3bMA5UKrNKxo": 0,
+      "GCvHhEUYQwTJ8jyf8Lc4bv8jBXyZU4LMMsZCobwEPzvM": 0,
+      "3LkGTjNsF2zWc2ddBPHYyEJJZKqbdHJDgfjztxnjwL5R": 0.519308,
+      "JD1dHSqYkrXvqUVL8s6gzL1yB7kpYymsHfwsGxgwp55h": 200.986192,
+      "9j6dHYVg6jkWX2Ejp1i6M4HkzRqKtVdWfLNE9ZUhsUxM": 0,
+      "Hwn5NSN2TWFYt4yxzAHT2cPJ7Y86168PqTHm161oXyZ2": 0.000001,
+      "FkaLnX17cXZGyeu3kZGdHCNdFMJJzBrPPYVvd18B3MZp": 1153026.346554,
+      "JD38n7ynKYcgPpF7k1BhXEeREu1KqptU93fVGy3S624k": 150.903826,
+      "EZopeJNmE6WQSnfRyQaxJ29psZP1KBv2WWqQzNbPZnTr": 0.000001,
+      "5Fc7o7MexBkAxw5QgiAe1fsjo8NM2UaYJzcuA3QpwRJz": 0.070546,
+      "5yQZjysdrGinrtYAXTEQDkGYHoRDQyh1pW3gNUt9pneg": 0,
+      "HzuK5PCN6gi8gaKHZwRMhXS4sJiHyUFM3dtBHXLykVQU": 0,
+      "8pY1AukbuPgUE3EetyLa59rFLMimJGT94ZzbMEZcQF4w": 0.000233,
+      "8JhckE5RX7pZno85WzGAPVdLfQ7po4MHmenwXzSockhx": 0.000008,
+      "JD25qVdtd65FoiXNmR89JjmoJdYk9sjYQeSTZAALFiMy": 151.606869,
+      "HbjRwJqFQJxEEhczcPznd8BJci3wj9fRzAPsP8bSuvCN": 0,
+      "j1oeQoPeuEDmjvyMwBmCWexzCQup77kbKKxV59CnYbd": 0
+    },
+    "9hjBLBrc7WZW2H8UQvBAvG5WiTZotXUv2Bdcn4f4pump": {
+      "9SbpRzApy9ruStXLPXNsAqEHKrF3jPKLxSEyQ9monnsB": 12686149.24525,
+      "7Di42mhPAkuWpWV9Wpu1C5GNMYVftzYcJiw9eArmxgH3": 0,
+      "GFEiwBRnFPcHj7XgV6izo8Qpx6KoqEp9LKHSqy4L8mRs": 0
+    },
+    "7SL2VnfYsChvog5oQY9Nmtqu1wceaMiQzWoqoLQpump": {
+      "2NVzrXBBLYeSYdSqvDR71KkMBAtkArp1cMbVBj7FjJ85": 0,
+      "VJSDW6S74YXR4rRR9P4xwhMvLZJQMhrUb8XMFirUsy1": 0,
+      "B9oKseVKRntTvfADyaUoH7oVmoyVbBfUf4NKyQc4KK2D": 0,
+      "GgbCFRHHAPv5i1fqt1D1buf8FPNA31oKrkZvXDyZymsT": 0,
+      "AuPp4YTMTyqxYXQnHc5KUc6pUuCSsHQpBJhgnD45yqrf": 0,
+      "2aKJam4z1fNcdTY4JCQoFAZ4As5kUMJCWxhesujozBqs": 0
+    },
+    "Df6yfrKC8kZE3KNkrHERKzAetSxbrWeniQfyJY4Jpump": {
+      "H6RErn6vTw3ZSLBN9iNpP3cAq8CETh6dy6HVkEwPonjE": 0,
+      "HfqgVXrKv8vBoqLGqGgEpxAR1vw6hUH28CUkdytU2Cuf": 0,
+      "4GwjiXRfCerHjrf7fjPPsewLMTu3gN7pMnkA3bGcANT3": 0,
+      "6KVyzB7Sxx2Rnk7J8ZEhBZPbKyiRq3tPY9YNhtCjcems": 0,
+      "GjXEpdA59dTCVN4Z6pE9P3hK5Sczvk8BBFgPb3f2M4Fs": 0,
+      "28MyYrYpRwAwiACFwKQbzJ7LXAq3tSBPTJzrmG6ep1Fi": 0,
+      "ERjCjBRinnL5zGgURC2DneErtqzojV7oNHhqiGnHcXW1": 0,
+      "65jT5wk8FQyUWcSjgBsBRLU5NiSYGVYwRSKRiopPNAQ3": 0
+    },
+    "74SBV4zDXxTRgv1pEMoECskKBkZHc2yGPnc7GYVepump": {
+      "f1BuDDhr9myYFm8X49sQ5RharwsoNPvXDtB18CMA1fu": 0,
+      "Hj9MtpvvpSc6jFyKqYtA4AtK58xwHWGjcUHhvafKhm2X": 0,
+      "65qGwfc7kw5pTvBzSqm1Cvgh7FYNkXVpDrxJzHNJmEC5": 0
+    },
+    "ukHH6c7mMyiWCf1b9pnWe25TSpkDDt3H5pQZgZ74J82": {
+      "BYuQ36E8umdYD9hxH5Xqsc9A2uL4zRVaHGA8H3cUUnCs": 0,
+      "5mmGw9UNfSokMvZYxBuB3VnAy3To2KKakdCHrsRrmJi4": 0,
+      "FYq4ynY2RGYFd5CQC756BE9tBWkrJSEkSpwJ4MjWZKFp": 0,
+      "4gQYeDooUUHXG6wXDaUR3sL68ZHr2niim2aiZiQNgvGv": 43000
+    },
+    "GJAFwWjJ3vnTsrQVabjBVK2TYB1YtRCQXRDfDgUnpump": {
+      "25t5RCFqGbLTqG8TGJgpwxbnvhwJeJivWzjCSKGMA5FV": 0,
+      "DNLFULTWBTkpfwpXZeMA7ckMbQntHuLqxZq6RH6xnaji": 0,
+      "2brzD1rU8m71zf23bfgtw3vn9pqZG2CDxYU3nQ5pPizN": 0,
+      "3XcHbc5Z7GfM3nXkP7NE8GT7ZawVsekxEfmPCofD1kcc": 0,
+      "CqWVLXaj8r6vud5SfFr81SzmFoqXa5daLi1WbpQZxuhV": 0,
+      "ERiV3PKhzZJqFrqMmG1iMMcEQisTiQCoHS7hgwVnjhWh": 0,
+      "85TMiRBoDjZiFjHUwrrBkqZDh4o3SHMPtgbDXM7N7Qff": 1.724796,
+      "HEHuAEtncBvNrojE3UBUpnWN8R6UWfqBTbra8vjXpmpb": 0,
+      "9k5KsBmKdA5nNu47watotfDyGYBNySFMQDFNjUzYXb9C": 0
+    }
+  },
+  "excludedBots": {
+    "GgbCFRHHAPv5i1fqt1D1buf8FPNA31oKrkZvXDyZymsT": {
+      "reason": "Automated cadence (19,177 sampled swaps, max single coin 4,997)",
+      "totalTokens": 16228,
+      "totalSwaps": 19177,
+      "maxSingleSwaps": 4997,
+      "maxSingleBuys": 2236,
+      "isBot": true
+    },
+    "2NVzrXBBLYeSYdSqvDR71KkMBAtkArp1cMbVBj7FjJ85": {
+      "reason": "Automated cadence (282,963 sampled swaps, max single coin 93,122)",
+      "totalTokens": 106,
+      "totalSwaps": 282963,
+      "maxSingleSwaps": 93122,
+      "maxSingleBuys": 50403,
+      "isBot": true
+    },
+    "AY8hKzMQva6otqqDU7DZVF2rFLK7VHt9NRKq9kY2Hwvr": {
+      "reason": "Automated cadence (6,429 sampled swaps, max single coin 3,870)",
+      "totalTokens": 451,
+      "totalSwaps": 6429,
+      "maxSingleSwaps": 3870,
+      "maxSingleBuys": 1937,
+      "isBot": true
+    },
+    "3H9LVHarjBoZ2YPEsgFbVD1zuERCGwfp4AeyHoHsFSEC": {
+      "reason": "Automated cadence (3,077 sampled swaps, max single coin 834)",
+      "totalTokens": 1176,
+      "totalSwaps": 3077,
+      "maxSingleSwaps": 834,
+      "maxSingleBuys": 413,
+      "isBot": true
+    },
+    "3JansGYQpHfPTVi4Q4b26pfH7zyj6S8ZbT2K1puXPsyj": {
+      "reason": "Automated cadence (4,528 sampled swaps, max single coin 574)",
+      "totalTokens": 483,
+      "totalSwaps": 4528,
+      "maxSingleSwaps": 574,
+      "maxSingleBuys": 409,
+      "isBot": true
+    },
+    "DNLFULTWBTkpfwpXZeMA7ckMbQntHuLqxZq6RH6xnaji": {
+      "reason": "Automated cadence (2,630 sampled swaps, max single coin 673)",
+      "totalTokens": 113,
+      "totalSwaps": 2630,
+      "maxSingleSwaps": 673,
+      "maxSingleBuys": 359,
+      "isBot": true
+    },
+    "7Di42mhPAkuWpWV9Wpu1C5GNMYVftzYcJiw9eArmxgH3": {
+      "reason": "Automated cadence (2,470 sampled swaps, max single coin 1,079)",
+      "totalTokens": 590,
+      "totalSwaps": 2470,
+      "maxSingleSwaps": 1079,
+      "maxSingleBuys": 549,
+      "isBot": true
+    },
+    "EqiFgyNw6kgrmYstWyrP8VjKhka7XEmKTZzHSmwpr1Zb": {
+      "reason": "Automated cadence (25,214 sampled swaps, max single coin 4,475)",
+      "totalTokens": 29488,
+      "totalSwaps": 25214,
+      "maxSingleSwaps": 4475,
+      "maxSingleBuys": 2527,
+      "isBot": true
+    },
+    "VJSDW6S74YXR4rRR9P4xwhMvLZJQMhrUb8XMFirUsy1": {
+      "reason": "Automated cadence (43,850 sampled swaps, max single coin 11,987)",
+      "totalTokens": 33621,
+      "totalSwaps": 43850,
+      "maxSingleSwaps": 11987,
+      "maxSingleBuys": 5764,
+      "isBot": true
+    },
+    "AuPp4YTMTyqxYXQnHc5KUc6pUuCSsHQpBJhgnD45yqrf": {
+      "reason": "Automated cadence (7,738 sampled swaps, max single coin 3,562)",
+      "totalTokens": 11187,
+      "totalSwaps": 7738,
+      "maxSingleSwaps": 3562,
+      "maxSingleBuys": 1787,
+      "isBot": true
+    },
+    "6M8veUzgjRH9uEbKs8JFjLoAcTcZKfJ6WCWdUsahwp7F": {
+      "reason": "Automated cadence (7,131 sampled swaps, max single coin 1,523)",
+      "totalTokens": 3508,
+      "totalSwaps": 7131,
+      "maxSingleSwaps": 1523,
+      "maxSingleBuys": 767,
+      "isBot": true
+    },
+    "GFEiwBRnFPcHj7XgV6izo8Qpx6KoqEp9LKHSqy4L8mRs": {
+      "reason": "Automated cadence (2,294 sampled swaps, max single coin 849)",
+      "totalTokens": 617,
+      "totalSwaps": 2294,
+      "maxSingleSwaps": 849,
+      "maxSingleBuys": 433,
+      "isBot": true
+    },
+    "4xbeoxDPTUeiaAvt5afxNtLHPYqUW7Xb3X4sK8sMvCqQ": {
+      "reason": "Automated cadence (3,749 sampled swaps, max single coin 723)",
+      "totalTokens": 1111,
+      "totalSwaps": 3749,
+      "maxSingleSwaps": 723,
+      "maxSingleBuys": 358,
+      "isBot": true
+    },
+    "ERjCjBRinnL5zGgURC2DneErtqzojV7oNHhqiGnHcXW1": {
+      "reason": "Automated cadence (3,835 sampled swaps, max single coin 976)",
+      "totalTokens": 2258,
+      "totalSwaps": 3835,
+      "maxSingleSwaps": 976,
+      "maxSingleBuys": 514,
+      "isBot": true
+    }
+  },
+  "screenedCount": 91
+}

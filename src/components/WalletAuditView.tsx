@@ -17,6 +17,7 @@ import {
   UserSearch,
   XCircle,
 } from "lucide-react";
+import type { ApiXrayTrace } from "@/lib/coingecko-types";
 import {
   BENCHMARK_MINTS,
   type LatencyPresetSeconds,
@@ -26,6 +27,7 @@ import {
   buildSolscanAccountUrl,
   buildSolscanTxUrl,
   formatCompactUsd,
+  formatTicker,
   formatTokenPriceUsd,
 } from "@/lib/forensics";
 import { exportWalletReceiptPng } from "@/lib/export-receipt";
@@ -35,14 +37,18 @@ interface WalletAuditViewProps {
   demoMode: boolean;
   onSelectToken: (tokenAddress: string) => void;
   onSelectWallet: (walletAddress: string) => void;
+  onAppendXray?: (trace: ApiXrayTrace) => void;
 }
 
 interface UnmaskRow {
   txHash: string;
   realSigner: string | null;
+  coSigners?: string[];
+  relayerInTx?: boolean;
   feePayer: string | null;
   blockTime: number | null;
   rpcErrored: boolean;
+  errorReason?: string | null;
 }
 
 const DELAY_OPTIONS: LatencyPresetSeconds[] = [10, 30, 60, 180];
@@ -86,6 +92,7 @@ export function WalletAuditView({
   demoMode,
   onSelectToken,
   onSelectWallet,
+  onAppendXray,
 }: WalletAuditViewProps) {
   const [selectedDelaySec, setSelectedDelaySec] =
     useState<LatencyPresetSeconds>(30);
@@ -148,10 +155,14 @@ export function WalletAuditView({
       );
       const json = (await res.json()) as {
         results?: UnmaskRow[];
+        xray?: ApiXrayTrace;
         error?: string;
       };
+      if (json.xray) {
+        onAppendXray?.(json.xray);
+      }
       if (!res.ok || !json.results) {
-        throw new Error(json.error || "Failed to unmask relayer transactions.");
+        throw new Error(json.error || "Failed to inspect relayer transactions.");
       }
       setUnmaskRows(json.results);
     } catch (err) {
@@ -199,9 +210,20 @@ export function WalletAuditView({
         <div className="navy-card rounded-[22px] p-6 text-white flex flex-col justify-between gap-5 tabular-nums">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
-                PRE-COPY WALLET VERDICT
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
+                  PRE-COPY WALLET VERDICT
+                </span>
+                <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-300">
+                  {audit.fetchedAt
+                    ? demoMode
+                      ? `Snapshot ${audit.fetchedAt.slice(0, 10)}`
+                      : `Live · ${audit.fetchedAt.slice(11, 16)} UTC`
+                    : demoMode
+                      ? "Snapshot"
+                      : "Live"}
+                </span>
+              </div>
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <h2 className="font-mono text-lg font-bold text-white">
                   {audit.walletAddress.slice(0, 6)}...
@@ -276,6 +298,9 @@ export function WalletAuditView({
               <div className="text-xs font-semibold text-slate-200 mt-0.5">
                 {audit.verdictLabel}
               </div>
+              <div className="text-[10px] text-slate-400 mt-0.5">
+                70+ Copyable · 45-69 Caution · &lt;45 Do Not Copy
+              </div>
             </div>
 
             <div>
@@ -289,9 +314,9 @@ export function WalletAuditView({
                 {formatCompactUsd(audit.exTop1.realizedPnlExTop1Usd, true)}
               </div>
               <div className="text-xs font-medium text-slate-300 mt-0.5">
-                PnL Excl. #{1} Coin
+                PnL Excl. #1 Coin (Top-30)
                 {audit.exTop1.topTokenSymbol
-                  ? ` ($${audit.exTop1.topTokenSymbol})`
+                  ? ` (${formatTicker(audit.exTop1.topTokenSymbol)})`
                   : ""}
               </div>
             </div>
@@ -303,8 +328,8 @@ export function WalletAuditView({
                   : "N/A"}
               </div>
               <div className="text-xs font-medium text-slate-300 mt-0.5">
-                {activePreset.ohlcvMatchedCount > 0
-                  ? `${activePreset.label} Lag (n=${activePreset.ohlcvMatchedCount})`
+                {audit.uniqueMeasuredTxCount > 0
+                  ? `${activePreset.label} 1m Est (n=${audit.uniqueMeasuredTxCount} txs)`
                   : `${activePreset.label} No 1m Candles`}
               </div>
             </div>
@@ -339,7 +364,7 @@ export function WalletAuditView({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
                   <UserSearch className="h-4 w-4" />
-                  Shared Relayer Wallet Detected — Inspect Underlying Signers
+                  Shared Relayer Detected — Inspect Co-Signers (Solana RPC)
                 </span>
                 <button
                   type="button"
@@ -349,8 +374,10 @@ export function WalletAuditView({
                 >
                   {unmasking ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : unmaskRows ? (
+                    "Retry Co-Signer Lookup"
                   ) : (
-                    "Unmask via Solana RPC"
+                    "Inspect Co-Signers (RPC)"
                   )}
                 </button>
               </div>
@@ -359,52 +386,72 @@ export function WalletAuditView({
               ) : null}
               {unmaskRows ? (
                 <div className="space-y-1.5 text-xs">
-                  {unmaskRows.map((row) => (
-                    <div
-                      key={row.txHash}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-black/25 px-3 py-1.5 font-mono"
-                    >
-                      <span className="text-slate-400">
-                        tx {row.txHash.slice(0, 6)}...{row.txHash.slice(-4)}
-                      </span>
-                      {row.realSigner ? (
+                  {unmaskRows.map((row) => {
+                    const txUrl = buildSolscanTxUrl(row.txHash);
+                    return (
+                      <div
+                        key={row.txHash}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-black/25 px-3 py-1.5 font-mono"
+                      >
                         <div className="flex items-center gap-2">
-                          <span className="text-emerald-300 font-bold">
-                            Signer: {row.realSigner.slice(0, 5)}...
-                            {row.realSigner.slice(-4)}
-                          </span>
-                          {!demoMode ? (
-                            <button
-                              type="button"
-                              onClick={() => onSelectWallet(row.realSigner!)}
-                              className="rounded bg-[#4F5BFF] px-2 py-0.5 font-sans text-[10px] font-bold text-white hover:bg-[#3E4AE8]"
-                            >
-                              Check Real User
-                            </button>
-                          ) : (
+                          {txUrl ? (
                             <a
-                              href={buildSolscanAccountUrl(row.realSigner) ?? "#"}
+                              href={txUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="font-sans text-[10px] font-bold text-indigo-300 hover:underline"
+                              className="inline-flex items-center gap-1 text-slate-300 hover:text-white hover:underline"
                             >
-                              Solscan
+                              tx {row.txHash.slice(0, 6)}...{row.txHash.slice(-4)}
+                              <ExternalLink className="h-3 w-3" />
                             </a>
+                          ) : (
+                            <span className="text-slate-400">
+                              tx {row.txHash.slice(0, 6)}...{row.txHash.slice(-4)}
+                            </span>
                           )}
+                          {row.feePayer ? (
+                            <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-slate-300">
+                              Fee: {row.feePayer.slice(0, 4)}...{row.feePayer.slice(-4)}
+                            </span>
+                          ) : null}
                         </div>
-                      ) : (
-                        <span className="text-slate-400">
-                          {row.rpcErrored
-                            ? "RPC rate-limited / unavailable"
-                            : "No secondary signer found"}
-                        </span>
-                      )}
-                    </div>
-                  ))}
+                        {row.realSigner ? (
+                          <div className="flex items-center gap-2">
+                            <span className="text-emerald-300 font-bold">
+                              Co-signer: {row.realSigner.slice(0, 5)}...
+                              {row.realSigner.slice(-4)}
+                            </span>
+                            {!demoMode ? (
+                              <button
+                                type="button"
+                                onClick={() => onSelectWallet(row.realSigner!)}
+                                className="rounded bg-[#4F5BFF] px-2 py-0.5 font-sans text-[10px] font-bold text-white hover:bg-[#3E4AE8]"
+                              >
+                                Inspect Co-Signer
+                              </button>
+                            ) : (
+                              <a
+                                href={buildSolscanAccountUrl(row.realSigner) ?? "#"}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-sans text-[10px] font-bold text-indigo-300 hover:underline"
+                              >
+                                Solscan
+                              </a>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-300 font-sans text-[11px]">
+                            {row.errorReason || "No secondary co-signer found"}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="text-[11px] text-slate-300">
-                  Reads Solana <code className="font-mono">getTransaction</code> on up to 3 recent swaps to extract the real co-signing trader wallet (<code className="font-mono">SIGNERS[1]</code>).
+                  Reads Solana <code className="font-mono">getTransaction (v1)</code> on up to 3 swaps where this relayer signed, surfacing candidate co-signing trader wallets and fee payers.
                 </p>
               )}
             </div>
@@ -419,7 +466,7 @@ export function WalletAuditView({
                 <Clock className="h-3.5 w-3.5 text-[#4F5BFF]" /> Measured Copy Delay
               </span>
               <span className="font-mono text-[11px] text-slate-500">
-                {audit.ohlcvMatchedTrades} / {audit.recentTradesCount} OHLCV 1m
+                {audit.uniqueMeasuredTxCount} / {audit.uniqueRecentTxCount} txs OHLCV 1m
               </span>
             </div>
 
@@ -583,9 +630,12 @@ export function WalletAuditView({
             <h3 className="text-sm font-extrabold text-[#181C2E]">
               Top Wins vs Top Losses
             </h3>
-            <span className="font-mono text-xs text-slate-500">
+            <span
+              className="font-mono text-xs text-slate-500"
+              title="Share of positive realized PnL across the top-30 tokens sorted by buy volume"
+            >
               {audit.exTop1.topTokenSharePct !== null
-                ? `#1 share: ${audit.exTop1.topTokenSharePct}%`
+                ? `#1 share (top-30): ${audit.exTop1.topTokenSharePct}%`
                 : "Top 30"}
             </span>
           </div>
@@ -650,9 +700,12 @@ export function WalletAuditView({
             <h3 className="text-sm font-extrabold text-[#181C2E]">
               Top Current Holdings
             </h3>
-            <span className="font-mono text-[11px] text-slate-500">
+            <span
+              className="font-mono text-[11px] text-slate-500"
+              title="Unpriced = no reliable spot USD price; low-LP = pool reserve under $10K"
+            >
               {audit.coverage.balances === "ok"
-                ? `${audit.portfolio.unpricedLookalikeCount} unpriced · ${audit.portfolio.thinLiquidityCount} thin`
+                ? `${audit.portfolio.unpricedLookalikeCount} unpriced · ${audit.portfolio.thinLiquidityCount} low-LP (<$10K)`
                 : "Unavailable"}
             </span>
           </div>
@@ -697,10 +750,10 @@ export function WalletAuditView({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-6 py-4">
           <div>
             <h3 className="text-base font-extrabold text-[#181C2E]">
-              Recent Swaps &amp; Measured {activePreset.label} Lag ({audit.ohlcvMatchedTrades} / {audit.recentTradesCount} measured)
+              Recent Swaps &amp; {activePreset.label} 1m-Candle Est. ({audit.uniqueMeasuredTxCount} / {audit.uniqueRecentTxCount} unique txs)
             </h3>
             <p className="text-xs text-slate-500">
-              Averages include ONLY swaps matched to real CoinGecko 1m pool candles; unmatched rows show &ldquo;No 1m candle&rdquo; instead of guessed constants.
+              Estimated strictly from CoinGecko 1m pool candles (averaged by unique txHash, {audit.ohlcvMatchedTrades}/{audit.recentTradesCount} raw swap legs matched); unmatched rows show &ldquo;No 1m candle&rdquo;.
             </p>
           </div>
         </div>
@@ -711,7 +764,7 @@ export function WalletAuditView({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse tabular-nums">
+            <table className="w-full min-w-[740px] text-left border-collapse tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <th className="py-3 pl-6 pr-3">Time (UTC)</th>

@@ -39,15 +39,27 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const deadlineMs = Date.now() + 9_000;
+  const startedAt = Date.now();
+  const deadlineMs = startedAt + 9_000;
   const results = await Promise.all(
     txs.map((tx) => unmaskRelayerTransaction(tx, relayer, deadlineMs))
   );
+  const latencyMs = Date.now() - startedAt;
+  const successCount = results.filter((r) => Boolean(r.realSigner)).length;
 
   return noStoreJson(
     {
       relayer,
       results,
+      xray: {
+        label: `Solana RPC Co-Signer Inspection (${txs.length} tx${txs.length === 1 ? "" : "s"})`,
+        endpoint: "Solana RPC getTransaction (maxSupportedTransactionVersion=1)",
+        latencyMs,
+        fetchedAt: new Date().toISOString(),
+        docsUrl: "https://solana.com/docs/rpc/http/gettransaction",
+        ok: results.some((r) => !r.rpcErrored),
+        note: `${successCount}/${results.length} co-signer(s) extracted`,
+      },
       mode: isCoinGeckoConfigured() ? "live" : "demo",
       demoMode: !isCoinGeckoConfigured(),
     },

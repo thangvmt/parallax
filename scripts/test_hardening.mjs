@@ -344,31 +344,75 @@ test("schema validators check nested base_token.data.id and Solana RPC unmask ex
   const prevFetch = globalThis.fetch;
   const relayer = "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51";
   const realUser = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
-  globalThis.fetch = async () =>
-    new Response(
+  let requestedTxVersion = null;
+  globalThis.fetch = async (_url, init) => {
+    const parsed = init?.body ? JSON.parse(String(init.body)) : {};
+    if (parsed.method === "getTransaction") {
+      requestedTxVersion = parsed.params?.[1]?.maxSupportedTransactionVersion;
+      if (parsed.params?.[0] === validSig) {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              blockTime: 1796255400,
+              transaction: {
+                message: {
+                  accountKeys: [
+                    { pubkey: relayer, signer: true },
+                    { pubkey: realUser, signer: true },
+                    { pubkey: "11111111111111111111111111111111", signer: false },
+                  ],
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      // Unrelated tx where relayer never participated
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            blockTime: 1796255401,
+            transaction: {
+              message: {
+                accountKeys: [{ pubkey: realUser, signer: true }],
+              },
+            },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    }
+    // getAccountInfo executable program check
+    return new Response(
       JSON.stringify({
         jsonrpc: "2.0",
         id: 1,
-        result: {
-          blockTime: 1796255400,
-          transaction: {
-            message: {
-              accountKeys: [
-                { pubkey: relayer, signer: true },
-                { pubkey: realUser, signer: true },
-                { pubkey: "11111111111111111111111111111111", signer: false },
-              ],
-            },
-          },
-        },
+        result: { value: { owner: "BPFLoaderUpgradeab1e11111111111111111111111", executable: true } },
       }),
       { status: 200, headers: { "content-type": "application/json" } }
     );
+  };
   try {
     const res = await solana.unmaskRelayerTransaction(validSig, relayer);
+    assert.equal(requestedTxVersion, 1);
     assert.equal(res.rpcErrored, false);
+    assert.equal(res.relayerInTx, true);
     assert.equal(res.feePayer, relayer);
     assert.equal(res.realSigner, realUser);
+
+    const unrelatedSig = "3eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d4444444444444444444444444444444444";
+    const unrelatedRes = await solana.unmaskRelayerTransaction(unrelatedSig, relayer);
+    assert.equal(unrelatedRes.relayerInTx, false);
+    assert.equal(unrelatedRes.realSigner, null);
+    assert.equal(unrelatedRes.rpcErrored, false);
+
+    const progRes = await solana.inspectSolanaAccount("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+    assert.equal(progRes.kind, "program");
   } finally {
     globalThis.fetch = prevFetch;
   }

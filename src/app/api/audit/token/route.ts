@@ -33,7 +33,11 @@ import {
   validateTopHoldersPayload,
   validateTopTradersPayload,
 } from "@/lib/schemas";
-import { inspectSolanaAccount, isValidSolanaAddress } from "@/lib/solana";
+import {
+  getBatchSplAtaBalances,
+  inspectSolanaAccount,
+  isValidSolanaAddress,
+} from "@/lib/solana";
 
 export const maxDuration = 30;
 
@@ -249,7 +253,7 @@ export async function GET(request: NextRequest) {
               cacheable: false,
               body: {
                 error:
-                  "Token metadata was not found on Solana. If this is a user wallet address, switch to Wallet Replay mode.",
+                  "Token metadata was not found on Solana. If this is a user wallet address, switch to Wallet Audit mode.",
               },
             },
           };
@@ -345,28 +349,45 @@ export async function GET(request: NextRequest) {
           ""
         ).trim();
 
+        const traderOwners = Array.isArray(topTraders?.data?.attributes?.traders)
+          ? topTraders.data.attributes.traders
+              .map((t) => (typeof t?.address === "string" ? t.address : ""))
+              .filter(Boolean)
+          : [];
+        const mintTokenProgramId =
+          rpcRes.status === "fulfilled" && rpcRes.value.kind === "mint"
+            ? rpcRes.value.tokenProgramId
+            : undefined;
+
         let poolTrades = null;
         let searchPools = null;
-        if (deadlineMs - Date.now() >= 4_000) {
-          const phase2Promises: [
-            Promise<Awaited<ReturnType<typeof getSolanaPoolTrades>> | null>,
-            Promise<Awaited<ReturnType<typeof searchSolanaPools>> | null>,
-          ] = [
+        let rpcBalancesByOwner: Record<string, number> | null = null;
+        const canQuerySearch =
+          resolvedSymbol.length >= 2 && resolvedSymbol.toUpperCase() !== "UNKNOWN";
+
+        if (deadlineMs - Date.now() >= 3_500) {
+          const [poolTradesRes, searchRes, ataRes] = await Promise.allSettled([
             primaryPoolAddr
               ? getSolanaPoolTrades(primaryPoolAddr, {
                   deadlineMs,
                   allowRetry: false,
                 })
               : Promise.resolve(null),
-            resolvedSymbol.length >= 2 && resolvedSymbol.toUpperCase() !== "UNKNOWN"
+            canQuerySearch
               ? searchSolanaPools(resolvedSymbol, {
                   deadlineMs,
                   allowRetry: false,
                 })
               : Promise.resolve(null),
-          ];
-          const [poolTradesRes, searchRes] =
-            await Promise.allSettled(phase2Promises);
+            traderOwners.length > 0
+              ? getBatchSplAtaBalances({
+                  owners: traderOwners,
+                  mintAddress: address,
+                  tokenProgramId: mintTokenProgramId,
+                  deadlineMs,
+                })
+              : Promise.resolve(null),
+          ]);
 
           if (poolTradesRes.status === "fulfilled" && poolTradesRes.value) {
             poolTrades = validatePoolTradesPayload(poolTradesRes.value.data);
@@ -382,7 +403,7 @@ export async function GET(request: NextRequest) {
               missingSources.push("Pool Recent Trades (invalid schema)");
               degraded = true;
             }
-          } else if (primaryPoolAddr && poolTradesRes.status === "rejected") {
+          } else if (primaryPoolAddr) {
             missingSources.push("Pool Recent Trades");
             degraded = true;
           }
@@ -397,8 +418,46 @@ export async function GET(request: NextRequest) {
                   searchRes.value
                 )
               );
+            } else {
+              missingSources.push("Pool Clone Search (invalid schema)");
+              degraded = true;
             }
+          } else if (canQuerySearch) {
+            missingSources.push("Pool Clone Search");
+            degraded = true;
           }
+
+          if (ataRes.status === "fulfilled" && ataRes.value) {
+            if (!ataRes.value.rpcErrored) {
+              rpcBalancesByOwner = ataRes.value.balancesByOwner;
+              xray.push({
+                label: `Solana RPC ATA Holdings (${traderOwners.length} traders)`,
+                endpoint: "Solana RPC getMultipleAccounts (derived ATAs)",
+                latencyMs: ataRes.value.latencyMs,
+                fetchedAt: new Date().toISOString(),
+                docsUrl: "https://solana.com/docs/rpc/http/getmultipleaccounts",
+                ok: true,
+              });
+            } else {
+              missingSources.push("Solana RPC Holdings");
+              degraded = true;
+              xray.push({
+                label: "Solana RPC ATA Holdings",
+                endpoint: "Solana RPC getMultipleAccounts (derived ATAs)",
+                latencyMs: ataRes.value.latencyMs,
+                fetchedAt: new Date().toISOString(),
+                docsUrl: "https://solana.com/docs/rpc/http/getmultipleaccounts",
+                ok: false,
+                note: "RPC ATA balance lookup failed or timed out.",
+              });
+            }
+          } else if (traderOwners.length > 0) {
+            missingSources.push("Solana RPC Holdings");
+            degraded = true;
+          }
+        } else {
+          degraded = true;
+          missingSources.push("Phase 2 Deep Checks (latency budget)");
         }
 
         const rpcErrored =
@@ -411,6 +470,7 @@ export async function GET(request: NextRequest) {
               }
             : undefined;
 
+        const fetchedAt = new Date().toISOString();
         const audit = summarizeTokenAudit({
           tokenAddress: address,
           tokenOverview,
@@ -421,6 +481,11 @@ export async function GET(request: NextRequest) {
           degraded,
           missingSources,
           rpcMintCheck,
+          rpcBalancesByOwner,
+          primaryPoolCreatedAt:
+            tokenOverview?.included?.[0]?.attributes?.pool_created_at ?? null,
+          coingeckoCoinId: tokenInfo?.data?.attributes?.coingecko_coin_id ?? null,
+          fetchedAt,
           poolTrades,
           searchPools,
         });

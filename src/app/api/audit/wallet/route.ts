@@ -36,7 +36,7 @@ import {
   validateWalletTradesPayload,
   validateWalletTransfersPayload,
 } from "@/lib/schemas";
-import { isValidSolanaAddress } from "@/lib/solana";
+import { inspectSolanaAccount, isValidSolanaAddress } from "@/lib/solana";
 
 export const maxDuration = 30;
 
@@ -129,15 +129,37 @@ export async function GET(request: NextRequest) {
       try {
         const deadlineMs = Date.now() + 23_000;
         const phase1Deadline = Math.min(deadlineMs, Date.now() + 14_000);
+        const rpcDeadline = Math.min(deadlineMs, Date.now() + 3_500);
         const encodedAddr = encodeURIComponent(address);
 
-        const [pnlRes, tradesRes, transfersRes, balancesRes] =
+        const [pnlRes, tradesRes, transfersRes, balancesRes, rpcRes] =
           await Promise.allSettled([
             getSolanaWalletPnl(address, 30, { deadlineMs: phase1Deadline }),
             getSolanaWalletTrades(address, { deadlineMs: phase1Deadline }),
             getSolanaWalletTransfers(address, { deadlineMs: phase1Deadline }),
             getSolanaWalletBalances(address, { deadlineMs: phase1Deadline }),
+            inspectSolanaAccount(address, rpcDeadline),
           ]);
+
+        if (
+          rpcRes.status === "fulfilled" &&
+          (rpcRes.value.kind === "mint" || rpcRes.value.kind === "program")
+        ) {
+          return {
+            cacheable: false,
+            ttlMs: 0,
+            value: {
+              status: 400,
+              cacheable: false,
+              body: {
+                error:
+                  rpcRes.value.kind === "mint"
+                    ? "This address is a Solana token mint, not a wallet. Run Token Audit instead."
+                    : "This address is an executable Solana program, not a trader wallet.",
+              },
+            },
+          };
+        }
 
         const xray: ApiXrayTrace[] = [];
 
@@ -443,6 +465,7 @@ export async function GET(request: NextRequest) {
           walletBalances,
           ohlcvByPool,
           knownOperator: lookupKnownOperator(address),
+          fetchedAt: new Date().toISOString(),
           sourceStatus: {
             pnl: pnlStatus,
             trades: tradesStatus,

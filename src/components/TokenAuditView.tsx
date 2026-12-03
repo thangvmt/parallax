@@ -22,6 +22,7 @@ import {
   buildGmgnWalletUrl,
   buildSolscanAccountUrl,
   formatCompactUsd,
+  formatTicker,
   formatTokenPriceUsd,
   sanitizeImageUrl,
 } from "@/lib/forensics";
@@ -31,6 +32,7 @@ interface TokenAuditViewProps {
   audit: TokenAuditResult;
   demoMode: boolean;
   demoWalletAddresses: Set<string>;
+  onSelectToken?: (tokenAddress: string) => void;
   onSelectWallet: (walletAddress: string) => void;
 }
 
@@ -99,6 +101,7 @@ export function TokenAuditView({
   audit,
   demoMode,
   demoWalletAddresses,
+  onSelectToken,
   onSelectWallet,
 }: TokenAuditViewProps) {
   const [filter, setFilter] = useState<FilterTab>(
@@ -132,6 +135,14 @@ export function TokenAuditView({
   const safeImageUrl = sanitizeImageUrl(audit.imageUrl);
   const gmgnTokenUrl = buildGmgnTokenUrl(audit.tokenAddress);
   const checks = audit.preBuyChecks;
+  const ticker = formatTicker(audit.symbol);
+  const fetchedLabel = audit.fetchedAt
+    ? demoMode
+      ? `Snapshot ${audit.fetchedAt.slice(0, 10)}`
+      : `Live · ${audit.fetchedAt.slice(11, 16)} UTC`
+    : demoMode
+      ? "Snapshot"
+      : "Live";
 
   const verdictBadge =
     checks.verdict.tone === "red"
@@ -190,10 +201,13 @@ export function TokenAuditView({
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-2xl font-extrabold tracking-tight text-[#181C2E]">
-                    ${audit.symbol}
+                    {ticker}
                   </h2>
                   <span className="text-sm font-semibold text-slate-500">
                     {audit.name}
+                  </span>
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-500">
+                    {fetchedLabel}
                   </span>
                   {audit.safety.gtVerified && audit.safety.gtScore !== null ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
@@ -272,10 +286,16 @@ export function TokenAuditView({
             </div>
             <div>
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Pool LP
+                {audit.safety.totalLiquidityUsd &&
+                audit.safety.totalLiquidityUsd > audit.safety.poolReserveUsd * 1.1
+                  ? "Total LP (Primary)"
+                  : "Pool LP"}
               </div>
               <div className="mt-0.5 text-base font-extrabold text-[#181C2E]">
-                {formatCompactUsd(audit.safety.poolReserveUsd)}
+                {audit.safety.totalLiquidityUsd &&
+                audit.safety.totalLiquidityUsd > audit.safety.poolReserveUsd * 1.1
+                  ? `${formatCompactUsd(audit.safety.totalLiquidityUsd)} (${formatCompactUsd(audit.safety.poolReserveUsd)})`
+                  : formatCompactUsd(audit.safety.poolReserveUsd)}
               </div>
             </div>
           </div>
@@ -354,6 +374,25 @@ export function TokenAuditView({
               <p className="text-xs text-slate-600 leading-relaxed">
                 {item.detail}
               </p>
+              {title.startsWith("2.") &&
+              checks.cloneAndLiquidity.largestOtherTokenAddress &&
+              onSelectToken ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSelectToken(
+                      checks.cloneAndLiquidity.largestOtherTokenAddress!
+                    )
+                  }
+                  className="self-start inline-flex items-center gap-1 text-[11px] font-bold text-[#4F5BFF] hover:underline pt-0.5"
+                >
+                  Inspect competing mint (
+                  {checks.cloneAndLiquidity.largestOtherTokenAddress.slice(0, 5)}
+                  ...
+                  {checks.cloneAndLiquidity.largestOtherTokenAddress.slice(-4)})
+                  <ArrowRight className="h-3 w-3" />
+                </button>
+              ) : null}
             </div>
           );
         })}
@@ -413,10 +452,10 @@ export function TokenAuditView({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
           <div>
             <h3 className="text-base font-extrabold text-[#181C2E]">
-              Top 20 Profitable Wallets on ${audit.symbol}
+              Top 20 Profitable Wallets on {ticker}
             </h3>
             <p className="text-xs text-slate-500">
-              Showing real human candidates first so you see who exited vs still holds.
+              Showing human-paced candidates first · Live holdings verified via Solana RPC ATA balances.
             </p>
           </div>
 
@@ -426,7 +465,7 @@ export function TokenAuditView({
                 ["HUMAN", `Real Humans (${checks.leaderboardQuality.realHumanCount})`],
                 ["ALL", `All ${audit.totalTradersAnalyzed}`],
                 ["BOTS", `Bots & Apps (${checks.leaderboardQuality.botsAndAppsCount})`],
-                ["DUMPERS", `No DEX Buy (${checks.leaderboardQuality.noDexBuyCount})`],
+                ["DUMPERS", `Non-DEX / Anomalies (${checks.leaderboardQuality.noDexBuyCount})`],
               ] as Array<[FilterTab, string]>
             ).map(([key, label]) => (
               <button
@@ -458,25 +497,25 @@ export function TokenAuditView({
         ) : filteredTraders.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 space-y-2">
             <p>
-              No wallets in the Top 20 passed the Real Human filter for ${audit.symbol}.
+              No wallets in the Top 20 passed the Real Human filter for {ticker}.
             </p>
             <button
               type="button"
               onClick={() => setFilter("ALL")}
               className="text-xs font-bold text-[#4F5BFF] hover:underline"
             >
-              Show all {audit.totalTradersAnalyzed} flagged bots &amp; dumpers
+              Show all {audit.totalTradersAnalyzed} flagged bots &amp; non-DEX sellers
             </button>
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse tabular-nums">
+            <table className="w-full min-w-[680px] text-left border-collapse tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <th className="py-3 pl-6 pr-3 text-center w-10">#</th>
                   <th className="py-3 px-3">Wallet</th>
                   <th className="py-3 px-3 text-right">Realized PnL</th>
-                  <th className="py-3 px-3">Still Holding?</th>
+                  <th className="py-3 px-3">Still Holding (RPC)?</th>
                   <th className="py-3 px-3 text-right">Buys / Sells</th>
                   <th className="py-3 px-4">Classification</th>
                   <th className="py-3 pl-3 pr-6 text-right">Check Wallet</th>
@@ -488,10 +527,9 @@ export function TokenAuditView({
                   const gmgnUrl = buildGmgnWalletUrl(trader.address);
                   const canReplay =
                     !demoMode || demoWalletAddresses.has(trader.address);
-                  const estHoldingUsd =
-                    audit.priceUsd > 0 && trader.tokenBalance > 0
-                      ? trader.tokenBalance * audit.priceUsd
-                      : Math.max(0, trader.unrealizedPnlUsd);
+                  const holdingVerified = trader.holdingSource === "rpc_ata";
+                  const onchainVal = trader.onchainHoldingUsd ?? 0;
+                  const onchainAmt = trader.onchainBalance ?? 0;
 
                   return (
                     <tr
@@ -538,13 +576,21 @@ export function TokenAuditView({
                         {formatCompactUsd(trader.realizedPnlUsd, true)}
                       </td>
                       <td className="py-3.5 px-3">
-                        {estHoldingUsd >= 100 ? (
+                        {!holdingVerified ? (
+                          <span className="inline-flex rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
+                            Unverified
+                          </span>
+                        ) : onchainVal >= 100 ? (
                           <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                            Holding ~{formatCompactUsd(estHoldingUsd)}
+                            Holding ~{formatCompactUsd(onchainVal)}
+                          </span>
+                        ) : onchainAmt > 0 ? (
+                          <span className="inline-flex rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                            &lt; $100
                           </span>
                         ) : (
                           <span className="inline-flex rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
-                            Sold Out
+                            0 on-chain
                           </span>
                         )}
                       </td>

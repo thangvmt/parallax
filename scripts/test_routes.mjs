@@ -48,6 +48,7 @@ function transpileFile(relSrc, outRel) {
   const snapPath = path.join(ROOT_DIR, "src", "data", "reality-index-snapshot.json").replace(/\\/g, "/");
   const demoWalletsPath = path.join(ROOT_DIR, "src", "data", "demo-wallets.json").replace(/\\/g, "/");
   const demoTokenChecksPath = path.join(ROOT_DIR, "src", "data", "demo-token-checks.json").replace(/\\/g, "/");
+  const verificationsPath = path.join(ROOT_DIR, "src", "data", "snapshot-wallet-verifications.json").replace(/\\/g, "/");
 
   js = js
     .replace(
@@ -61,6 +62,10 @@ function transpileFile(relSrc, outRel) {
     .replace(
       /import rawSnapshot from "\.\.\/data\/reality-index-snapshot\.json";/,
       `const rawSnapshot = JSON.parse(fs.readFileSync(${JSON.stringify(snapPath)}, "utf8"));`
+    )
+    .replace(
+      /import rawVerifications from "\.\.\/data\/snapshot-wallet-verifications\.json";/,
+      `const rawVerifications = JSON.parse(fs.readFileSync(${JSON.stringify(verificationsPath)}, "utf8"));`
     )
     .replace(/from\s+"next\/server";/g, 'from "./next-server-stub.mjs";')
     .replace(/from\s+"@\/lib\/coingecko";/g, 'from "./coingecko.mjs";')
@@ -119,7 +124,8 @@ function jsonRes(body, status = 200) {
 
 const VALID_WALLET_1 = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
 const VALID_WALLET_2 = "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk";
-const VALID_WALLET_3 = "GgbCFRHHAPv5i1fqt1D1buf8FPNA31oKrkZvXDyZymsT";
+const VALID_WALLET_3 = new PublicKey(new Uint8Array(32).fill(21)).toBase58();
+const EXCLUDED_BOT_WALLET = "GgbCFRHHAPv5i1fqt1D1buf8FPNA31oKrkZvXDyZymsT";
 const UNINDEXED_ADDRESS = "2xGeHfqdPPNhg6ehu1TjtgJFUePySZNmSwzrZsc59RPp";
 const TOKEN_MINT = "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx";
 const SOL_MINT = "So11111111111111111111111111111111111111112";
@@ -136,6 +142,11 @@ test("reality-index cohorts match exact snapshot partitions (24 memes, 30 all, 2
   assert.equal(summary.cohorts.xstocks_2.tokenCount, 2);
   assert.equal(summary.cohorts.xstocks_2.totalSlots, 40);
   assert.equal(summary.cohorts.xstocks_2.humanSlots, 0);
+  assert.equal(
+    summary.cleanHumanWallets.some((w) => w.address === EXCLUDED_BOT_WALLET),
+    false
+  );
+  assert.ok(summary.verifiedTransferDumpers[0].matchedInboundTransferCount > 0);
 });
 
 test("Zero-Key Demo Mode works offline when API key unset, and NEVER triggers when key IS set", async () => {
@@ -670,6 +681,26 @@ test("mixed OHLCV pool coverage (1 matched, 1 empty) fails closed with <=69 and 
     assert.equal(degradedResolve.headers.get("cache-control"), "no-store");
     const degradedJson = await degradedResolve.json();
     assert.equal(degradedJson.degraded, true);
+
+    // /api/resolve executable SPL Token Program -> HTTP 400 rejection
+    globalThis.fetch = async () =>
+      jsonRes({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          value: {
+            owner: "NativeLoader1111111111111111111111111111111",
+            executable: true,
+          },
+        },
+      });
+    const programResolve = await resolveRoute.GET(
+      makeMockRequest(
+        "http://localhost/api/resolve?address=TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "203.0.113.44"
+      )
+    );
+    assert.equal(programResolve.status, 400);
   } finally {
     globalThis.fetch = prevFetch;
     if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;

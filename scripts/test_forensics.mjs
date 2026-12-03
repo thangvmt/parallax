@@ -918,3 +918,231 @@ test("maker-bot, clone check, relayer cap <=12, exTop1 and mixed OHLCV fail-clos
   assert.notEqual(mixedRes.verdictTone, "green");
   assert.ok(mixedRes.copyabilityScore !== null && mixedRes.copyabilityScore <= 69);
 });
+
+test("v2.1 regressions: formatTicker, LMEOW 1.0-1.5x wording, deep LP/uniqueBuyers calibration, RPC holdings, burst/empty/swing wallets", () => {
+  assert.equal(forensics.formatTicker("$$WIF"), "$WIF");
+
+  // 1.0x-1.5x competing LP must NEVER claim "(this LP leads)"
+  const lmeowClone = forensics.analyzeCopycatClones({
+    tokenAddress: "MintSmall22222222222222222222222222222222222",
+    symbol: "LMEOW",
+    poolReserveUsd: 37_100,
+    totalLiquidityUsd: 37_100,
+    marketCapUsd: 100_000,
+    fdvUsd: 100_000,
+    gtScore: 45,
+    mintAuthority: "no",
+    freezeAuthority: "no",
+    searchPools: {
+      data: [
+        {
+          id: "p-larger-147x",
+          type: "pool",
+          attributes: {
+            name: "LMEOW / SOL",
+            reserve_in_usd: "54700",
+            volume_usd: { h24: "80000" },
+          },
+          relationships: {
+            base_token: { data: { id: "solana_MintBigger222222222222222222222222222222", type: "token" } },
+          },
+        },
+      ],
+    },
+  });
+  assert.equal(lmeowClone.status, "warn");
+  assert.equal(lmeowClone.headline.includes("this LP leads"), false);
+  assert.equal(lmeowClone.isLargestLiquidityPool, false);
+
+  // Deep liquidity large cap ($TRUMP-like) with revoked auth & high GT Score must NOT trigger red "Contract risk"
+  const deepCapCheck = forensics.analyzeCopycatClones({
+    tokenAddress: "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+    symbol: "TRUMP",
+    poolReserveUsd: 3_770_000,
+    totalLiquidityUsd: 10_000_000,
+    marketCapUsd: 250_000_000,
+    fdvUsd: 853_000_000,
+    gtScore: 87,
+    coingeckoCoinId: "official-trump",
+    mintAuthority: "no",
+    freezeAuthority: "no",
+    searchPools: { data: [] },
+  });
+  assert.equal(deepCapCheck.status, "pass");
+
+  // Retail spread across 70 buyers (68% small buys = 1.43 buys/wallet) downgrades to warn instead of false-red maker-bot
+  const retailSmallBuys = {
+    data: Array.from({ length: 100 }, (_, i) => ({
+      id: `r-${i}`,
+      type: "trade",
+      attributes: {
+        kind: "buy",
+        block_timestamp: "2026-12-03T10:00:00Z",
+        volume_in_usd: i < 68 ? "6.50" : "25.00",
+        tx_from_address: `Retail${i % 70}1111111111111111111111111111111`,
+        is_anomalous: false,
+      },
+    })),
+  };
+  const retailCheck = forensics.analyzePoolTradesForMakerBot(retailSmallBuys);
+  assert.equal(retailCheck.status, "warn");
+
+  // Empty wallet -> ZERO PASS cards
+  const emptyWalletRes = simulateWalletCopyLatency({
+    walletAddress: "EmptyWlt111111111111111111111111111111111111",
+    walletPnl: {
+      data: {
+        id: "EmptyWlt111111111111111111111111111111111111",
+        type: "wallet_pnl",
+        attributes: {
+          wallet_address: "EmptyWlt111111111111111111111111111111111111",
+          total_realized_pnl_usd: "0",
+          total_unrealized_pnl_usd: "0",
+          total_tokens: 0,
+          networks: [],
+          token_stats: [],
+        },
+      },
+    },
+    walletTrades: { data: [] },
+    walletTransfers: { data: [] },
+    walletBalances: null,
+    ohlcvByPool: {},
+  });
+  assert.equal(emptyWalletRes.copyabilityScore, null);
+  for (const check of Object.values(emptyWalletRes.preCopyChecks)) {
+    assert.notEqual(check.status, "pass");
+  }
+
+  // Burst (10 txs inside 8s) -> cadenceAndFunding fails and skips invalid swaps/day extrapolation
+  const baseSec = 1796255400;
+  const burstTrades = Array.from({ length: 10 }, (_, i) => ({
+    id: `burst-${i}`,
+    type: "trade",
+    attributes: {
+      pool_address: "Pool1111111111111111111111111111111111111111",
+      pool_dex: "meteora",
+      block_number: 100 + i,
+      block_timestamp: new Date((baseSec + (i % 8)) * 1000).toISOString(),
+      tx_hash: `BurstTx${i}11111111111111111111111111111111111`,
+      tx_from_address: "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
+      kind: "buy",
+      from_token_address: "So11111111111111111111111111111111111111112",
+      to_token_address: "TokenA11111111111111111111111111111111111111",
+      from_token_amount: "1",
+      to_token_amount: "10",
+      price_from_in_usd: "100",
+      price_to_in_usd: "10",
+      volume_in_usd: "100",
+      is_anomalous: false,
+    },
+  }));
+  const burstRes = simulateWalletCopyLatency({
+    walletAddress: "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
+    walletPnl: {
+      data: {
+        id: "GZetT3",
+        type: "wallet_pnl",
+        attributes: {
+          wallet_address: "GZetT3",
+          total_realized_pnl_usd: "50000",
+          total_unrealized_pnl_usd: "0",
+          total_tokens: 3,
+          networks: [],
+          token_stats: [],
+        },
+      },
+    },
+    walletTrades: { data: burstTrades },
+    walletTransfers: { data: [] },
+    walletBalances: null,
+    ohlcvByPool: {},
+  });
+  assert.equal(burstRes.preCopyChecks.cadenceAndFunding.status, "fail");
+  assert.equal(burstRes.cadence.estimatedTradesPerDay, null);
+
+  // Relayer fails skillVsOneHit; historical swing trader with 0 recent swaps gets amber partial cap <=64
+  const relayerAddr = "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51";
+  const relayerCheck = simulateWalletCopyLatency({
+    walletAddress: relayerAddr,
+    walletPnl: {
+      data: {
+        id: relayerAddr,
+        type: "wallet_pnl",
+        attributes: {
+          wallet_address: relayerAddr,
+          total_realized_pnl_usd: "5000000",
+          total_unrealized_pnl_usd: "0",
+          total_tokens: 20,
+          networks: [],
+          token_stats: [],
+        },
+      },
+    },
+    walletTrades: { data: [] },
+    walletTransfers: { data: [] },
+    walletBalances: null,
+    ohlcvByPool: {},
+  });
+  assert.equal(relayerCheck.preCopyChecks.skillVsOneHit.status, "fail");
+
+  const swingAddr = "4EtAJ1p8RjqccEVhEhaYnEgQ6kA4JHR8oYqyLFwARUj6";
+  const swingCheck = simulateWalletCopyLatency({
+    walletAddress: swingAddr,
+    walletPnl: {
+      data: {
+        id: swingAddr,
+        type: "wallet_pnl",
+        attributes: {
+          wallet_address: swingAddr,
+          total_realized_pnl_usd: "1000000",
+          total_unrealized_pnl_usd: "0",
+          total_tokens: 15,
+          networks: [],
+          token_stats: [
+            {
+              network: "solana",
+              address: "MintSwing11111111111111111111111111111111111",
+              name: "SWING",
+              symbol: "SWING",
+              decimals: 6,
+              realized_pnl_usd: "500000",
+              unrealized_pnl_usd: "0",
+              average_buy_price_usd: "0.1",
+              average_sell_price_usd: "0.2",
+              total_buy_count: 10,
+              total_sell_count: 10,
+              total_buy_token_amount: "100",
+              total_sell_token_amount: "100",
+              total_buy_usd: "1000",
+              total_sell_usd: "2000",
+            },
+            {
+              network: "solana",
+              address: "MintSwing22222222222222222222222222222222222",
+              name: "SWG2",
+              symbol: "SWG2",
+              decimals: 6,
+              realized_pnl_usd: "500000",
+              unrealized_pnl_usd: "0",
+              average_buy_price_usd: "0.1",
+              average_sell_price_usd: "0.2",
+              total_buy_count: 10,
+              total_sell_count: 10,
+              total_buy_token_amount: "100",
+              total_sell_token_amount: "100",
+              total_buy_usd: "1000",
+              total_sell_usd: "2000",
+            },
+          ],
+        },
+      },
+    },
+    walletTrades: { data: [] },
+    walletTransfers: { data: [] },
+    walletBalances: null,
+    ohlcvByPool: {},
+  });
+  assert.equal(swingCheck.verdictTone, "amber");
+  assert.ok(swingCheck.copyabilityScore !== null && swingCheck.copyabilityScore <= 64);
+});

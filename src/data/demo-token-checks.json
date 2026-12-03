@@ -1,5 +1,5 @@
 {
-  "snapshotAt": "2026-12-03T13:23:15.497Z",
+  "snapshotAt": "2026-12-03T15:22:53.628Z",
   "tokens": {
     "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx": {
       "capturedAt": "2026-12-03T13:23:14.557Z",
@@ -3718,7 +3718,29 @@
           "ok": true,
           "note": "Zero-key demo snapshot (2026-12-03)"
         }
-      ]
+      ],
+      "rpcBalancesByOwner": {
+        "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51": 0,
+        "FrhLfj81LRpMR3EwSSCGPzHmxsnoq8h628ne68vK5oMN": 2432253.090823752,
+        "4GQeEya6ZTwvXre4Br6ZfDyfe2WQMkcDz2QbkJZazVqS": 368385.395092685,
+        "Cek7ZofJtYcgTMhXWxQcFhFEW6TMfMdUUjEja1nmbEyF": 0,
+        "7dGrdJRYtsNR8UYxZ3TnifXGjGc9eRYLq9sELwYpuuUu": 0,
+        "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq": 435.947823481,
+        "2xGeHfqdPPNhg6ehu1TjtgJFUePySZNmSwzrZsc59RPp": 0,
+        "GCvHhEUYQwTJ8jyf8Lc4bv8jBXyZU4LMMsZCobwEPzvM": 0,
+        "jCqtH41KhJNHgEXR378o44xXopjSEbfMVReAyvZTASi": 0,
+        "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk": 0,
+        "DtvmxrTACskMG2W8a6KXgSemUfvyNVeQTgfpJoGvMVKx": 3.853785751,
+        "9nXDunV8eNvYSVys7JSBkm2hz9Q79Q3EYeko19srVeMC": 102421.807388441,
+        "gasTzr94Pmp4Gf8vknQnqxeYxdgwFjbgdJa4msYRpnB": 0,
+        "Em8J3gBWapfVBGVhVipwQnLrqCvnWBnLajw6XFsFECPF": 9e-9,
+        "2mYnTfkQGxzRe8v8HcAtnMXFRveyu7tNSgZfwaMeLGzf": 0,
+        "zV18RQeme9fDZUbCGf7skSWNz6Vphs5j3PQUHjHdcgi": 0,
+        "HRAgtMD7JLBipYzunZFUNNSGSXs81CfcrJ9bet47Rqpv": 4253012.778925353,
+        "FHpcNSe6tb2n15bAdq4BkeYWGyZKFD7yLYrH92ng7wCT": 0,
+        "7i6oamkqzseiw22thKqidCzs7ucCF74feKXmUrpcWws4": 3.64272675,
+        "CAcPyBM3t7NhrFDAVxToqoBoM8zumrXf8NPsj7Pn9pa9": 1e-9
+      }
     },
     "9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump": {
       "capturedAt": "2026-12-03T13:23:15.497Z",
@@ -7437,7 +7459,29 @@
           "ok": true,
           "note": "Zero-key demo snapshot (2026-12-03)"
         }
-      ]
+      ],
+      "rpcBalancesByOwner": {
+        "4GQeEya6ZTwvXre4Br6ZfDyfe2WQMkcDz2QbkJZazVqS": 840893.686898,
+        "7rhxnLV8C77o6d8oz26AgK8x8m5ePsdeRawjqvojbjnQ": 0.789028,
+        "MfDuWeqSHEqTFVYZ7LoexgAK9dxk7cy4DFJWjWMGVWa": 2362705.64286,
+        "BbiDBH2wtancNy9d26bP79g1HaoKCrgR3bMA5UKrNKxo": 0,
+        "GCvHhEUYQwTJ8jyf8Lc4bv8jBXyZU4LMMsZCobwEPzvM": 0,
+        "3LkGTjNsF2zWc2ddBPHYyEJJZKqbdHJDgfjztxnjwL5R": 0.519308,
+        "JD1dHSqYkrXvqUVL8s6gzL1yB7kpYymsHfwsGxgwp55h": 200.986192,
+        "9j6dHYVg6jkWX2Ejp1i6M4HkzRqKtVdWfLNE9ZUhsUxM": 0,
+        "Hwn5NSN2TWFYt4yxzAHT2cPJ7Y86168PqTHm161oXyZ2": 0.000001,
+        "FkaLnX17cXZGyeu3kZGdHCNdFMJJzBrPPYVvd18B3MZp": 1153026.346554,
+        "JD38n7ynKYcgPpF7k1BhXEeREu1KqptU93fVGy3S624k": 150.903826,
+        "EZopeJNmE6WQSnfRyQaxJ29psZP1KBv2WWqQzNbPZnTr": 0.000001,
+        "5Fc7o7MexBkAxw5QgiAe1fsjo8NM2UaYJzcuA3QpwRJz": 0.070546,
+        "5yQZjysdrGinrtYAXTEQDkGYHoRDQyh1pW3gNUt9pneg": 0,
+        "HzuK5PCN6gi8gaKHZwRMhXS4sJiHyUFM3dtBHXLykVQU": 0,
+        "8pY1AukbuPgUE3EetyLa59rFLMimJGT94ZzbMEZcQF4w": 0.000233,
+        "8JhckE5RX7pZno85WzGAPVdLfQ7po4MHmenwXzSockhx": 0.000008,
+        "JD25qVdtd65FoiXNmR89JjmoJdYk9sjYQeSTZAALFiMy": 151.606869,
+        "HbjRwJqFQJxEEhczcPznd8BJci3wj9fRzAPsP8bSuvCN": 0,
+        "j1oeQoPeuEDmjvyMwBmCWexzCQup77kbKKxV59CnYbd": 0
+      }
     }
   }
 }

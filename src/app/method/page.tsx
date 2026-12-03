@@ -32,17 +32,15 @@ export default function MethodPage() {
             How Parallax Checks Solana Tokens &amp; Copy-Trade Wallets
           </h1>
           <p className="text-sm text-slate-600 leading-relaxed">
-            Every metric on Parallax is computed deterministically from CoinGecko
-            Onchain API endpoints and verified against Solana RPC{" "}
-            <code className="font-mono text-xs">getAccountInfo</code> /{" "}
-            <code className="font-mono text-xs">getTransaction</code>. Clean
-            Watchlist and 30-Pool Scan Log values reflect Snapshot v
+            Market, leaderboard, wallet PnL, transfer, balance, and 1m OHLCV data come deterministically from CoinGecko Onchain API endpoints. Solana RPC is queried specifically for{" "}
+            <code className="font-mono text-xs">getAccountInfo</code> (mint/freeze authorities &amp; executable program rejection),{" "}
+            <code className="font-mono text-xs">getMultipleAccounts</code> on derived SPL/Token-2022 ATAs (real-time token holdings), and{" "}
+            <code className="font-mono text-xs">getTransaction (v1)</code> (relayer co-signer inspection). Watchlist &amp; Scan Log reflect Snapshot v
             {summary.meta.methodologyVersion} captured{" "}
             <span className="font-mono text-xs font-semibold">
               {summary.meta.snapshotAt}
             </span>{" "}
-            ({summary.meta.tokensAnalyzed} pools, {all30.totalSlots} Top-20
-            slots, {summary.overallAggregates.uniqueWallets} unique wallets).
+            ({summary.meta.tokensAnalyzed} pools, {all30.totalSlots} Top-20 slots, {summary.overallAggregates.uniqueWallets} unique wallets).
           </p>
         </section>
 
@@ -53,29 +51,39 @@ export default function MethodPage() {
           </h2>
           <ul className="space-y-2 text-xs text-slate-700 leading-relaxed">
             <li>
-              <strong>Recent Buys (Organic vs Maker-Bot):</strong> Fetches the
-              last 300 swaps via{" "}
-              <code className="font-mono">/pools/&#123;pool&#125;/trades</code>.
-              Flags maker-bot micro-spam when &gt;=60% of recent buys are under
-              $15 or median buy size sits below $15.
+              <strong>Recent Buys (Concentration vs Micro-Spam):</strong> Fetches the
+              last 300 pool swaps via{" "}
+              <code className="font-mono">/pools/&#123;pool&#125;/trades</code>{" "}
+              (minimum 10 buys required). Evaluates both micro-buy share (&lt;$15)
+              and <code className="font-mono">uniqueBuyers</code> concentration
+              (buys/wallet) so genuine retail activity across many wallets is not
+              confused with concentrated maker-bot churn.
             </li>
             <li>
-              <strong>Main Pool vs Copycat Clones &amp; Authorities:</strong>{" "}
+              <strong>Main Pool vs Clones, Liquidity &amp; Authorities:</strong>{" "}
               Queries <code className="font-mono">/onchain/search/pools</code>{" "}
-              for matching tickers on Solana and compares active LP depth, FDV /
-              Liquidity ratio, and Solana RPC mint/freeze authorities.
+              for matching tickers on Solana, compares Market Cap / Total LP
+              depth (rather than flagging deep-liquidity large caps from 1 pool),
+              factors pool age &amp; CoinGecko listing when competing LPs exist,
+              folds <code className="font-mono">GT Score</code> into warnings/fails,
+              and verifies mint/freeze authorities via Solana RPC.
             </li>
             <li>
               <strong>Top 20 Traders Breakdown (3 Groups):</strong> Separates{" "}
-              <em>Bots &amp; App Relayers</em> (&gt;=1,000 swaps on one token),{" "}
-              <em>Non-DEX / Unbought PnL</em> (0 DEX buys, sold &gt;1.15x bought,
-              or router spread artifacts), and <em>Real Humans (Upper Bound)</em>.
+              <em>Bots &amp; App Relayers</em> (&gt;=1,000 swaps or &gt;=350 buys
+              on one token),{" "}
+              <em>Non-DEX / Unbought PnL</em> (Zero-DEX-Buy Sellers, sold &gt;1.15x
+              bought, or router spread artifacts), and{" "}
+              <em>Real Humans (Upper Bound)</em>. Watchlist candidates undergo an
+              additional wallet-level CoinGecko <code className="font-mono">/pnl</code>{" "}
+              screen removing multi-pool automated bots.
             </li>
             <li>
-              <strong>Are Top Humans Still Holding?:</strong> Uses{" "}
-              <code className="font-mono">token_balance</code> and unrealized PnL
-              to separate exited winners (&lt;$100 left) from human traders still
-              carrying size.
+              <strong>Are Top Humans Still Holding (RPC ATA)?:</strong> Derives each
+              human candidate&apos;s SPL / Token-2022 Associated Token Account and
+              queries Solana RPC <code className="font-mono">getMultipleAccounts</code>.
+              Historical CoinGecko unrealized PnL is never substituted for live
+              token holdings. If RPC is unavailable, Check 4 stays <em>Unverified</em>.
             </li>
           </ul>
         </section>
@@ -83,7 +91,7 @@ export default function MethodPage() {
         {/* 2. Wallet Pre-Copy Checks */}
         <section className="ceramic-card rounded-[22px] p-6 space-y-3">
           <h2 className="text-lg font-extrabold text-[#181C2E]">
-            2. Four Pre-Copy Wallet Checks &amp; Relayer Unmasking
+            2. Four Pre-Copy Wallet Checks &amp; Co-Signer Inspection
           </h2>
           <ul className="space-y-2 text-xs text-slate-700 leading-relaxed">
             <li>
@@ -91,32 +99,39 @@ export default function MethodPage() {
               co-signers (such as FOMO App co-signer{" "}
               <code className="font-mono">AgmL...zN51</code> across 10/30 pools)
               aggregate orders from many end-users and are hard-capped at
-              &lt;=12–20/100 with a red <em>Do Not Copy</em> verdict. When
-              flagged as a relayer, <strong>Unmask via Solana RPC</strong>{" "}
-              inspects <code className="font-mono">getTransaction</code> to
-              surface underlying co-signing <code className="font-mono">SIGNERS[1]</code>{" "}
-              addresses.
+              &lt;=12–20/100 with a red <em>Do Not Copy</em> verdict (aggregated
+              relayer PnL fails repeatable skill checks). When flagged as a
+              relayer, <strong>Inspect Co-Signers (RPC)</strong> queries Solana{" "}
+              <code className="font-mono">getTransaction (v1)</code>, verifies the
+              relayer participated in the tx, and surfaces candidate co-signers
+              and fee payers.
             </li>
             <li>
               <strong>Repeatable Skill vs 1-Hit Wonder (ex-Top1):</strong>{" "}
-              Computes realized PnL excluding the single biggest winning token. If
-              &gt;=70% of positive profits come from one token or ex-Top1 PnL turns
-              negative, the wallet receives a One-Hit Wonder penalty.
+              Computes realized PnL excluding the single biggest winning token
+              inside CoinGecko&apos;s top-30 sampled tokens (sorted by buy volume).
+              If &gt;=70% of positive sampled profits come from one token or
+              ex-Top1 turns negative, the wallet receives a One-Hit Wonder penalty.
             </li>
             <li>
-              <strong>Measured Delay Cost (OHLCV Only):</strong> Delay averages
-              (+10s, +30s, +60s, +3m) are computed strictly from aligned
-              CoinGecko 1-minute pool candles. Unmatched swaps display{" "}
-              <em>No 1m candle</em> instead of guessed constants.
+              <strong>Measured Delay Est. (Unique Tx OHLCV Only):</strong> Delay
+              estimates (+10s, +30s, +60s, +3m) deduplicate multi-hop router legs
+              by <code className="font-mono">txHash</code> and use aligned
+              CoinGecko 1-minute pool candles only. Because 1m candles do not
+              capture exact sub-minute execution ticks, these are coarse candle
+              estimates; unmatched swaps display <em>No 1m candle</em> instead of
+              guessed constants.
             </li>
           </ul>
           <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-[#F2FCF6] p-3.5 text-xs text-emerald-900">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5" />
             <span>
-              <strong>Fail-Closed Mixed Coverage Guarantee:</strong> If primary
-              PnL/Trades fail, or any pool among multi-pool recent swaps lacks
-              aligned OHLCV coverage, green status is withheld (&lt;=69) with{" "}
-              <code className="font-mono">Cache-Control: no-store</code>.
+              <strong>Fail-Closed Coverage Guarantee:</strong> Empty/non-wallet
+              addresses show N/A with zero PASS cards. Swing traders lacking
+              recent 24h swaps are scored at a capped historical tier (&lt;=64
+              amber), and any multi-pool/low-fill wallet with &lt;40% unique
+              transactions matched to 1m OHLCV candles has green status withheld
+              (&lt;=69) with <code className="font-mono">Cache-Control: no-store</code>.
             </span>
           </div>
         </section>

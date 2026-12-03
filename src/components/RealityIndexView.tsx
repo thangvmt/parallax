@@ -15,6 +15,7 @@ import {
 import {
   buildSolscanAccountUrl,
   formatCompactUsd,
+  formatTicker,
 } from "@/lib/forensics";
 import { exportRealityIndexPng } from "@/lib/export-receipt";
 import type {
@@ -130,7 +131,7 @@ export function RealityIndexView({
       dotColor: "bg-amber-500",
     },
     {
-      name: "Real Humans (Upper Bound)",
+      name: "Human-Paced (Cap)",
       sub: "Human-paced DEX buyers",
       slots: tier.realHumansSlots,
       slotPct: tier.realHumansSlotPct,
@@ -194,7 +195,7 @@ export function RealityIndexView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF0FF] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#4F5BFF]">
                 <Layers className="h-3 w-3" />
-                30-Pool Scan Log · {activeCohort.tokenCount} Pools
+                {activeCohort.tokenCount}-Pool View · 30-Pool Snapshot
               </span>
               <span className="font-mono text-[11px] text-slate-400">
                 Snapshot {summary.meta.snapshotAt.slice(0, 10)} · Heuristic filter log
@@ -292,7 +293,7 @@ export function RealityIndexView({
         <div className="navy-card rounded-[22px] p-6 text-white flex flex-col justify-between gap-4 tabular-nums">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
-              REPEAT OPERATORS (2+ POOLS)
+              REPEAT OPERATORS (ALL 30 POOLS)
             </span>
             <span className="rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-bold text-rose-300">
               {summary.overallAggregates.repeatOffenderWallets} /{" "}
@@ -373,7 +374,7 @@ export function RealityIndexView({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse tabular-nums">
+          <table className="w-full min-w-[700px] text-left border-collapse tabular-nums">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 <th className="py-3 pl-6 pr-3">Token / DEX</th>
@@ -427,7 +428,7 @@ export function RealityIndexView({
                   <td className="py-3 pl-6 pr-3">
                     <div className="flex items-center gap-2">
                       <span className="font-extrabold text-[#181C2E]">
-                        ${row.symbol}
+                        {formatTicker(row.symbol)}
                       </span>
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
                         {row.dex}
@@ -525,7 +526,7 @@ export function RealityIndexView({
                       ) : null}
                     </div>
                     <div className="text-[11px] text-slate-500">
-                      {off.tokens.slice(0, 5).map((t) => `$${t}`).join(" · ")}
+                      {off.tokens.slice(0, 5).map((t) => formatTicker(t)).join(" · ")}
                       {off.tokens.length > 5 ? ` +${off.tokens.length - 5}` : ""}
                     </div>
                   </div>
@@ -591,7 +592,7 @@ export function RealityIndexView({
                         </a>
                       ) : null}
                       <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                        ${td.tokenSymbol}
+                        {formatTicker(td.tokenSymbol)}
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-500">

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   BookOpen,
+  Flame,
   Layers,
   Loader2,
   Radar,
@@ -12,13 +13,17 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
+  Wallet,
 } from "lucide-react";
 import type { ApiXrayTrace } from "@/lib/coingecko-types";
 import {
   type TokenAuditResult,
   type WalletAuditResult,
+  formatCompactUsd,
+  formatTicker,
 } from "@/lib/forensics";
 import type { RealityIndexSummary } from "@/lib/reality-index";
+import type { TrendingPoolToken } from "@/app/api/trending/route";
 import { ApiXrayDrawer } from "./ApiXrayDrawer";
 import { CleanWalletsView } from "./CleanWalletsView";
 import { RealityIndexView } from "./RealityIndexView";
@@ -26,7 +31,6 @@ import { TokenAuditView } from "./TokenAuditView";
 import { WalletAuditView } from "./WalletAuditView";
 
 const FEATURED_STONK_TOKEN = "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx";
-const FEATURED_FARTCOIN_TOKEN = "9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump";
 const FEATURED_HUMAN_WALLET = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
 const FEATURED_RELAYER_WALLET = "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51";
 
@@ -35,7 +39,7 @@ interface ParallaxAppProps {
   initialServerMode: "live" | "demo";
 }
 
-type ActiveTab = "clean" | "check" | "log";
+type ActiveTab = "token" | "wallet" | "watchlist" | "log";
 
 export function ParallaxApp({
   initialIndex,
@@ -45,25 +49,25 @@ export function ParallaxApp({
 
   const initialWallet = searchParams.get("wallet")?.trim() || "";
   const initialToken = searchParams.get("token")?.trim() || "";
-  const initialAuditKind: "token" | "wallet" | null = initialWallet
+  const initialAuditKind: "token" | "wallet" = initialWallet
     ? "wallet"
-    : initialToken
-      ? "token"
-      : null;
+    : "token";
+  const initialTargetAddress =
+    initialWallet || initialToken || FEATURED_STONK_TOKEN;
 
-  const [tab, setTab] = useState<ActiveTab>(initialAuditKind ? "check" : "clean");
-  const [checkKind, setCheckKind] = useState<"token" | "wallet" | null>(
-    initialAuditKind
+  const [tab, setTab] = useState<ActiveTab>(
+    initialWallet ? "wallet" : "token"
   );
   const [inputAddress, setInputAddress] = useState<string>(
     initialWallet || initialToken || ""
   );
   const [tokenAudit, setTokenAudit] = useState<TokenAuditResult | null>(null);
   const [walletAudit, setWalletAudit] = useState<WalletAuditResult | null>(null);
+  const [trending, setTrending] = useState<TrendingPoolToken[]>([]);
   const [xrayTraces, setXrayTraces] = useState<ApiXrayTrace[]>([]);
   const [xrayOpen, setXrayOpen] = useState(false);
   const [demoMode, setDemoMode] = useState(initialServerMode === "demo");
-  const [loading, setLoading] = useState(initialAuditKind !== null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const activeAbortRef = useRef<AbortController | null>(null);
@@ -104,19 +108,6 @@ export function ParallaxApp({
     []
   );
 
-  const switchTab = useCallback(
-    (nextTab: ActiveTab) => {
-      if (nextTab !== "check") {
-        activeAbortRef.current?.abort();
-        setLoading(false);
-        setError(null);
-        syncUrlQuery(null);
-      }
-      setTab(nextTab);
-    },
-    [syncUrlQuery]
-  );
-
   const executeAudit = useCallback(
     async (
       targetMode: "token" | "wallet",
@@ -129,9 +120,14 @@ export function ParallaxApp({
 
       setLoading(true);
       setError(null);
-      setTab("check");
-      setCheckKind(targetMode);
+      setXrayTraces([]);
+      setTab(targetMode);
       setInputAddress(address);
+      if (targetMode === "token") {
+        setTokenAudit(null);
+      } else {
+        setWalletAudit(null);
+      }
       if (pushUrl) {
         syncUrlQuery(targetMode, address);
       }
@@ -165,6 +161,7 @@ export function ParallaxApp({
         setXrayTraces(json.xray ?? []);
       } catch (err) {
         if (controller.signal.aborted) return;
+        setXrayTraces([]);
         setError(err instanceof Error ? err.message : "Failed to run check.");
       } finally {
         if (!controller.signal.aborted) {
@@ -175,16 +172,60 @@ export function ParallaxApp({
     [applyModeFromResponse, syncUrlQuery]
   );
 
-  // Check health on mount so static pages always sync live vs demo banner accurately
+  const switchTab = useCallback(
+    (nextTab: ActiveTab) => {
+      if (nextTab === "watchlist" || nextTab === "log") {
+        activeAbortRef.current?.abort();
+        setLoading(false);
+        setError(null);
+        syncUrlQuery(null);
+        setTab(nextTab);
+        return;
+      }
+      if (nextTab === "token") {
+        setError(null);
+        setTab("token");
+        if (!tokenAudit && !loading) {
+          void executeAudit("token", FEATURED_STONK_TOKEN);
+        } else if (tokenAudit) {
+          syncUrlQuery("token", tokenAudit.tokenAddress);
+        }
+        return;
+      }
+      setError(null);
+      setTab("wallet");
+      if (!walletAudit && !loading) {
+        void executeAudit("wallet", FEATURED_HUMAN_WALLET);
+      } else if (walletAudit) {
+        syncUrlQuery("wallet", walletAudit.walletAddress);
+      }
+    },
+    [executeAudit, loading, syncUrlQuery, tokenAudit, walletAudit]
+  );
+
+  // Sync live vs demo mode and load live Trending Solana strip on mount
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const res = await fetch("/api/health");
-        if (!res.ok || !active) return;
-        const json = (await res.json()) as { mode?: "live" | "demo" };
-        if (active && (json.mode === "live" || json.mode === "demo")) {
-          setDemoMode(json.mode === "demo");
+        const [healthRes, trendRes] = await Promise.allSettled([
+          fetch("/api/health"),
+          fetch("/api/trending"),
+        ]);
+        if (!active) return;
+        if (healthRes.status === "fulfilled" && healthRes.value.ok) {
+          const json = (await healthRes.value.json()) as { mode?: "live" | "demo" };
+          if (active && (json.mode === "live" || json.mode === "demo")) {
+            setDemoMode(json.mode === "demo");
+          }
+        }
+        if (trendRes.status === "fulfilled" && trendRes.value.ok) {
+          const tJson = (await trendRes.value.json()) as {
+            items?: TrendingPoolToken[];
+          };
+          if (active && Array.isArray(tJson.items)) {
+            setTrending(tJson.items.slice(0, 8));
+          }
         }
       } catch {
         // Ignore network error
@@ -198,10 +239,6 @@ export function ParallaxApp({
   useEffect(() => {
     if (mountedRef.current) return;
     mountedRef.current = true;
-    if (!initialAuditKind) return;
-
-    const targetAddr = initialWallet || initialToken;
-    if (!targetAddr) return;
 
     let cancelled = false;
     const controller = new AbortController();
@@ -211,8 +248,8 @@ export function ParallaxApp({
       try {
         const endpoint =
           initialAuditKind === "wallet"
-            ? `/api/audit/wallet?address=${encodeURIComponent(targetAddr)}`
-            : `/api/audit/token?address=${encodeURIComponent(targetAddr)}`;
+            ? `/api/audit/wallet?address=${encodeURIComponent(initialTargetAddress)}`
+            : `/api/audit/token?address=${encodeURIComponent(initialTargetAddress)}`;
         const res = await fetch(endpoint, { signal: controller.signal });
         const json = (await res.json()) as {
           audit?: TokenAuditResult | WalletAuditResult;
@@ -234,6 +271,7 @@ export function ParallaxApp({
         setXrayTraces(json.xray ?? []);
       } catch (err) {
         if (!cancelled && !controller.signal.aborted) {
+          setXrayTraces([]);
           setError(err instanceof Error ? err.message : "Failed to run check.");
         }
       } finally {
@@ -247,7 +285,7 @@ export function ParallaxApp({
       cancelled = true;
       controller.abort();
     };
-  }, [applyModeFromResponse, initialAuditKind, initialWallet, initialToken]);
+  }, [applyModeFromResponse, initialAuditKind, initialTargetAddress]);
 
   async function handleSearchSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -262,7 +300,7 @@ export function ParallaxApp({
 
     setLoading(true);
     setError(null);
-    setTab("check");
+    setXrayTraces([]);
     try {
       const res = await fetch(
         `/api/resolve?address=${encodeURIComponent(trimmed)}`,
@@ -282,6 +320,7 @@ export function ParallaxApp({
       await executeAudit(json.kind, trimmed, true);
     } catch (err) {
       if (!controller.signal.aborted) {
+        setXrayTraces([]);
         setError(
           err instanceof Error ? err.message : "Failed to resolve address."
         );
@@ -299,9 +338,9 @@ export function ParallaxApp({
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => switchTab("clean")}
+                onClick={() => switchTab("token")}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#181C2E] font-mono text-sm font-bold text-white shadow-xs hover:bg-[#4F5BFF] transition"
-                title="Parallax Clean Wallets"
+                title="Parallax Token Audit"
               >
                 P/
               </button>
@@ -309,7 +348,7 @@ export function ParallaxApp({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => switchTab("clean")}
+                    onClick={() => switchTab("token")}
                     className="text-base font-extrabold tracking-tight text-[#181C2E] hover:text-[#4F5BFF] transition"
                   >
                     Parallax
@@ -341,10 +380,15 @@ export function ParallaxApp({
               <button
                 type="button"
                 onClick={() => setXrayOpen(true)}
+                title="Inspect live CoinGecko and Solana RPC endpoints behind this check"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#181C2E] px-3 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#252B46] transition"
               >
                 <Radar className="h-3.5 w-3.5 text-[#818CF8]" />
-                <span>API X-Ray ({xrayTraces.length})</span>
+                <span>
+                  {xrayTraces.length > 0
+                    ? `API X-Ray (${xrayTraces.length})`
+                    : "API X-Ray"}
+                </span>
               </button>
             </div>
           </div>
@@ -387,66 +431,95 @@ export function ParallaxApp({
               </button>
             </form>
 
-            {/* Quick Try Presets + Navigation Tabs */}
+            {/* Live Trending Solana Strip */}
+            {trending.length > 0 ? (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                <span className="inline-flex items-center gap-1 shrink-0 text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">
+                  <Flame className="h-3.5 w-3.5 text-orange-500" /> Trending:
+                </span>
+                {trending.map((item) => {
+                  const active =
+                    tab === "token" &&
+                    tokenAudit?.tokenAddress === item.tokenAddress;
+                  return (
+                    <button
+                      key={item.tokenAddress}
+                      type="button"
+                      onClick={() => void executeAudit("token", item.tokenAddress)}
+                      className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold transition tabular-nums ${
+                        active
+                          ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
+                          : "border-slate-200 bg-white text-[#181C2E] hover:border-[#4F5BFF]"
+                      }`}
+                    >
+                      <span>{formatTicker(item.symbol)}</span>
+                      <span className="text-[10px] font-medium text-slate-400">
+                        {formatCompactUsd(item.h24VolumeUsd)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            {/* Wallet Quick Try + Navigation Tabs */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">
-                  <Sparkles className="h-3.5 w-3.5 text-[#4F5BFF]" /> Quick try:
+                  <Sparkles className="h-3.5 w-3.5 text-[#4F5BFF]" /> Try wallet:
                 </span>
-                <button
-                  type="button"
-                  onClick={() => void executeAudit("token", FEATURED_STONK_TOKEN)}
-                  className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-[#181C2E] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
-                >
-                  Coin: $STONK
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void executeAudit("token", FEATURED_FARTCOIN_TOKEN)}
-                  className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-[#181C2E] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
-                >
-                  Coin: $Fartcoin
-                </button>
                 <button
                   type="button"
                   onClick={() => void executeAudit("wallet", FEATURED_HUMAN_WALLET)}
                   className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-600 hover:text-white transition"
                 >
-                  Wallet: Human Whale
+                  Human Whale ($STONK)
                 </button>
                 <button
                   type="button"
                   onClick={() => void executeAudit("wallet", FEATURED_RELAYER_WALLET)}
                   className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-bold text-rose-800 hover:bg-rose-600 hover:text-white transition"
                 >
-                  Wallet: FOMO Relayer
+                  FOMO Relayer (Unmask)
                 </button>
               </div>
 
-              <div className="flex items-center rounded-xl bg-white border border-slate-200 p-1 text-xs font-bold shadow-xs self-start">
+              <div className="flex flex-wrap items-center rounded-xl bg-white border border-slate-200 p-1 text-xs font-bold shadow-xs self-start">
                 <button
                   type="button"
-                  onClick={() => switchTab("clean")}
+                  onClick={() => switchTab("token")}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                    tab === "clean"
-                      ? "bg-[#181C2E] text-white"
-                      : "text-slate-600 hover:text-[#181C2E]"
-                  }`}
-                >
-                  <Users className="h-3.5 w-3.5" />
-                  Clean Wallets ({initialIndex.cleanHumanWallets.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchTab("check")}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                    tab === "check"
+                    tab === "token"
                       ? "bg-[#181C2E] text-white"
                       : "text-slate-600 hover:text-[#181C2E]"
                   }`}
                 >
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  Check Result
+                  Token Audit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchTab("wallet")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                    tab === "wallet"
+                      ? "bg-[#181C2E] text-white"
+                      : "text-slate-600 hover:text-[#181C2E]"
+                  }`}
+                >
+                  <Wallet className="h-3.5 w-3.5" />
+                  Wallet Audit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchTab("watchlist")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                    tab === "watchlist"
+                      ? "bg-[#181C2E] text-white"
+                      : "text-slate-600 hover:text-[#181C2E]"
+                  }`}
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  Watchlist ({initialIndex.cleanHumanWallets.length})
                 </button>
                 <button
                   type="button"
@@ -458,20 +531,13 @@ export function ParallaxApp({
                   }`}
                 >
                   <Layers className="h-3.5 w-3.5" />
-                  30-Pool Scan Log
+                  Scan Log (30)
                 </button>
               </div>
             </div>
           </section>
 
-          {/* Error Banner */}
-          {error ? (
-            <div className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm font-medium text-rose-800">
-              {error}
-            </div>
-          ) : null}
-
-          {/* Active Workspace */}
+          {/* Active Workspace (strictly hides stale results whenever error != null) */}
           {loading ? (
             <div className="ceramic-card rounded-[22px] p-12 flex flex-col items-center justify-center gap-3 text-slate-500">
               <Loader2 className="h-7 w-7 animate-spin text-[#4F5BFF]" />
@@ -481,7 +547,35 @@ export function ParallaxApp({
                   : "Running live CoinGecko + Solana RPC pre-trade checks..."}
               </p>
             </div>
-          ) : tab === "clean" ? (
+          ) : error ? (
+            <div className="ceramic-card rounded-[22px] border border-rose-200 bg-rose-50/70 p-6 space-y-4">
+              <p className="text-sm font-bold text-rose-800">{error}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void executeAudit("token", FEATURED_STONK_TOKEN)}
+                  className="rounded-xl bg-[#4F5BFF] px-4 py-2 text-xs font-bold text-white hover:bg-[#3E4AE8] transition"
+                >
+                  Check Coin: $STONK
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void executeAudit("wallet", FEATURED_HUMAN_WALLET)}
+                  className="rounded-xl border border-emerald-200 bg-white px-4 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 transition"
+                >
+                  Check Wallet: Human Whale
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchTab("watchlist")}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  Browse Watchlist ({initialIndex.cleanHumanWallets.length})
+                </button>
+              </div>
+            </div>
+          ) : tab === "watchlist" ? (
             <CleanWalletsView
               summary={initialIndex}
               demoMode={demoMode}
@@ -497,24 +591,30 @@ export function ParallaxApp({
               onSelectToken={(addr) => void executeAudit("token", addr)}
               onSelectWallet={(addr) => void executeAudit("wallet", addr)}
             />
-          ) : checkKind === "token" && tokenAudit ? (
+          ) : tab === "token" && tokenAudit ? (
             <TokenAuditView
+              key={tokenAudit.tokenAddress}
               audit={tokenAudit}
               demoMode={demoMode}
               demoWalletAddresses={demoWalletAddresses}
+              onSelectToken={(mint) => void executeAudit("token", mint)}
               onSelectWallet={(addr) => void executeAudit("wallet", addr)}
             />
-          ) : checkKind === "wallet" && walletAudit ? (
+          ) : tab === "wallet" && walletAudit ? (
             <WalletAuditView
+              key={walletAudit.walletAddress}
               audit={walletAudit}
               demoMode={demoMode}
               onSelectToken={(mint) => void executeAudit("token", mint)}
               onSelectWallet={(addr) => void executeAudit("wallet", addr)}
+              onAppendXray={(trace) =>
+                setXrayTraces((prev) => [trace, ...prev])
+              }
             />
           ) : (
             <div className="ceramic-card rounded-[22px] p-10 text-center space-y-3">
               <p className="text-sm font-bold text-[#181C2E]">
-                Paste any Solana token or wallet above, or pick a Quick try example to inspect it.
+                Paste any Solana token or wallet above, or pick an example to inspect it.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <button
@@ -533,11 +633,11 @@ export function ParallaxApp({
                 </button>
                 <button
                   type="button"
-                  onClick={() => switchTab("clean")}
+                  onClick={() => switchTab("watchlist")}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
                 >
                   <Users className="h-3.5 w-3.5" />
-                  Back to Clean Wallets ({initialIndex.cleanHumanWallets.length})
+                  Browse Watchlist ({initialIndex.cleanHumanWallets.length})
                 </button>
               </div>
             </div>

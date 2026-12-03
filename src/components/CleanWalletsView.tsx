@@ -14,6 +14,7 @@ import {
   buildGmgnWalletUrl,
   buildSolscanAccountUrl,
   formatCompactUsd,
+  formatTicker,
 } from "@/lib/forensics";
 import type { CleanHumanWalletRow, RealityIndexSummary } from "@/lib/reality-index";
 
@@ -33,13 +34,13 @@ export function CleanWalletsView({
   onOpenScanLog,
 }: CleanWalletsViewProps) {
   const [onlyHolding, setOnlyHolding] = useState(false);
-  const [hideTrump, setHideTrump] = useState(true);
+  const [hideTrump, setHideTrump] = useState(false);
   const [onlyMultiCoin, setOnlyMultiCoin] = useState(false);
   const [onlyMidSize, setOnlyMidSize] = useState(false);
   const [copiedType, setCopiedType] = useState<"addresses" | "gmgn" | string | null>(null);
 
-  const memes = summary.cohorts.memes_24;
-  const filteredOutSlots = memes.uncopyableSlots;
+  const stats = summary.watchlistStats;
+  const hasMultiCoin = summary.cleanHumanWallets.some((w) => w.tokenCount >= 2);
 
   const filteredWallets = useMemo(() => {
     return summary.cleanHumanWallets.filter((w) => {
@@ -77,7 +78,7 @@ export function CleanWalletsView({
   function handleCopyGmgnJson() {
     const payload = filteredWallets.slice(0, 50).map((w) => ({
       address: w.address,
-      name: `$${w.bestSymbol} (${w.stillHolding ? "Holding" : "Realized"} ${formatCompactUsd(w.totalRealizedPnlUsd)})`,
+      name: `${formatTicker(w.bestSymbol)} (${w.stillHolding ? "Holding" : "Realized"} ${formatCompactUsd(w.totalRealizedPnlUsd)})`,
     }));
     void copyText(JSON.stringify(payload, null, 2), "gmgn");
   }
@@ -90,25 +91,28 @@ export function CleanWalletsView({
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-700">
               <Users className="h-3 w-3" />
-              Clean Human Watchlist
+              Snapshot Watchlist Candidates
             </span>
             <span className="text-[11px] font-medium text-slate-400">
-              Snapshot {summary.meta.snapshotAt.slice(0, 10)} · Upper-bound human-paced DEX traders
+              Snapshot {summary.meta.snapshotAt.slice(0, 10)}
+              {stats.rpcVerifiedAt
+                ? ` · RPC holdings verified ${stats.rpcVerifiedAt.slice(0, 10)}`
+                : ""}
             </span>
           </div>
           <h2 className="text-lg sm:text-xl font-extrabold text-[#181C2E] leading-snug">
             Filtered out{" "}
             <span className="text-rose-600">
-              {filteredOutSlots} bot, relayer &amp; no-buy wallets
+              {stats.memesFlaggedSlots} flagged slots ({stats.memesUniqueFlaggedAddresses} unique addresses)
             </span>{" "}
-            across 24 Solana pools &rarr;{" "}
+            across 24 pools &rarr;{" "}
             <span className="text-emerald-700">
-              {summary.cleanHumanWallets.length} real human wallets left
+              {summary.cleanHumanWallets.length} watchlist candidates
             </span>
             .
           </h2>
           <p className="text-xs text-slate-500">
-            Note: Only 1 wallet (GgbCFR...ymsT) placed Top 20 in 2+ pools; remaining wallets are single-token hits. Filter and export straight to your tracker.{" "}
+            Removed {stats.excludedBotCount} hidden high-frequency bot(s) after CoinGecko wallet-level PnL screening (incl. GgbCFR...ymsT &amp; 2NVzrX...jJ85). Run Pre-Copy Check on any wallet before copying.{" "}
             <button
               type="button"
               onClick={onOpenScanLog}
@@ -183,17 +187,19 @@ export function CleanWalletsView({
             >
               Ex-$TRUMP Outliers
             </button>
-            <button
-              type="button"
-              onClick={() => setOnlyMultiCoin((v) => !v)}
-              className={`rounded-lg border px-3 py-1.5 transition ${
-                onlyMultiCoin
-                  ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
-              }`}
-            >
-              Multi-Coin (2+)
-            </button>
+            {hasMultiCoin ? (
+              <button
+                type="button"
+                onClick={() => setOnlyMultiCoin((v) => !v)}
+                className={`rounded-lg border px-3 py-1.5 transition ${
+                  onlyMultiCoin
+                    ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
+                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                }`}
+              >
+                Multi-Coin (2+)
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => setOnlyMidSize((v) => !v)}
@@ -203,12 +209,12 @@ export function CleanWalletsView({
                   : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
               }`}
             >
-              Mid Size (&lt;$50K)
+              Realized PnL &lt; $50K
             </button>
           </div>
 
           <span className="text-xs font-semibold text-slate-500 tabular-nums">
-            Showing {filteredWallets.length} / {summary.cleanHumanWallets.length} wallets
+            Showing {filteredWallets.length} / {summary.cleanHumanWallets.length} candidates
           </span>
         </div>
 
@@ -218,13 +224,13 @@ export function CleanWalletsView({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse tabular-nums">
+            <table className="w-full min-w-[660px] text-left border-collapse tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <th className="py-3 pl-5 pr-3">Wallet</th>
                   <th className="py-3 px-3">Best Coin</th>
                   <th className="py-3 px-3 text-right">Realized PnL</th>
-                  <th className="py-3 px-3">Position Status</th>
+                  <th className="py-3 px-3">On-Chain Holding (RPC)</th>
                   <th className="py-3 px-3 text-right">Buys / Sells</th>
                   <th className="py-3 pl-3 pr-5 text-right">Pre-Copy Check</th>
                 </tr>
@@ -284,7 +290,7 @@ export function CleanWalletsView({
                             onClick={() => onSelectToken(w.bestTokenAddress)}
                             className="font-bold text-[#4F5BFF] hover:underline text-xs"
                           >
-                            ${w.bestSymbol}
+                            {formatTicker(w.bestSymbol)}
                           </button>
                           {w.tokenCount > 1 ? (
                             <span className="rounded-full bg-[#EEF0FF] px-1.5 py-0.5 text-[10px] font-bold text-[#4F5BFF]">
@@ -297,13 +303,21 @@ export function CleanWalletsView({
                         {formatCompactUsd(w.totalRealizedPnlUsd, true)}
                       </td>
                       <td className="py-3 px-3">
-                        {w.stillHolding ? (
+                        {w.holdingStatus === "holding" ? (
                           <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
                             Holding ~{formatCompactUsd(w.remainingHoldingUsd)}
                           </span>
-                        ) : (
+                        ) : w.holdingStatus === "dust" ? (
+                          <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                            &lt; $100
+                          </span>
+                        ) : w.holdingStatus === "zero" ? (
                           <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-500">
-                            Sold Out
+                            0 on-chain
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-400">
+                            Unverified
                           </span>
                         )}
                       </td>

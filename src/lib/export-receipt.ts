@@ -3,6 +3,7 @@ import {
   type TokenAuditResult,
   type WalletAuditResult,
   formatCompactUsd,
+  formatTicker,
   sanitizeDisplayText,
 } from "./forensics";
 import type { CohortId, RealityIndexSummary } from "./reality-index";
@@ -132,7 +133,7 @@ export async function exportTokenReceiptPng(
 
   ctx.fillStyle = "#181C2E";
   ctx.font = `800 32px ${fontFamily}`;
-  ctx.fillText(`$${safeSymbol} Pre-Buy Check.`, 48, 66, w - 410);
+  ctx.fillText(`${formatTicker(safeSymbol)} Pre-Buy Check.`, 48, 66, w - 410);
 
   ctx.fillStyle =
     checks.verdict.tone === "red"
@@ -238,7 +239,7 @@ export async function exportTokenReceiptPng(
   ctx.fillText("WALLET", 118, 275);
   ctx.fillText("REALIZED PNL", 330, 275);
   ctx.fillText("BUYS / SELLS", 500, 275);
-  ctx.fillText("STILL HOLDING", 690, 275);
+  ctx.fillText("HOLDING (RPC)", 690, 275);
   ctx.fillText("HEURISTIC LABEL", 910, 275);
 
   const rows = audit.traders.slice(0, 7);
@@ -281,14 +282,20 @@ export async function exportTokenReceiptPng(
       y + 28
     );
 
-    const estHold =
-      audit.priceUsd > 0 && row.tokenBalance > 0
-        ? row.tokenBalance * audit.priceUsd
-        : Math.max(0, row.unrealizedPnlUsd);
-    ctx.fillStyle = estHold >= 100 ? "#047857" : "#64748B";
+    const holdingVerified = row.holdingSource === "rpc_ata";
+    const onchainVal = row.onchainHoldingUsd ?? 0;
+    const onchainAmt = row.onchainBalance ?? 0;
+    ctx.fillStyle =
+      holdingVerified && onchainVal >= 100 ? "#047857" : "#64748B";
     ctx.font = `600 12.5px ${fontFamily}`;
     ctx.fillText(
-      estHold >= 100 ? formatCompactUsd(estHold) : "Sold Out",
+      !holdingVerified
+        ? "Unverified"
+        : onchainVal >= 100
+          ? formatCompactUsd(onchainVal)
+          : onchainAmt > 0
+            ? "< $100"
+            : "0 on-chain",
       690,
       y + 28
     );
@@ -365,7 +372,7 @@ export async function exportWalletReceiptPng(
   ctx.fillStyle = "#64748B";
   ctx.font = `500 13.5px ${fontFamily}`;
   ctx.fillText(
-    `Realized PnL: ${formatCompactUsd(audit.lifetime.realizedPnlUsd, true)} · Ex-Top1 PnL: ${exTop1Text} · Measured 1m OHLCV Swaps: ${audit.ohlcvMatchedTrades}/${audit.recentTradesCount}`,
+    `Realized PnL: ${formatCompactUsd(audit.lifetime.realizedPnlUsd, true)} · Ex-Top1 (Top 30): ${exTop1Text} · 1m OHLCV Unique Txs: ${audit.uniqueMeasuredTxCount}/${audit.uniqueRecentTxCount}`,
     48,
     140,
     w - 96
@@ -395,7 +402,7 @@ export async function exportWalletReceiptPng(
         (audit.exTop1.realizedPnlExTop1Usd ?? 0) > 0 ? "#34D399" : "#FBBF24",
     },
     {
-      label: `OHLCV ${preset.label} LAG (n=${audit.ohlcvMatchedTrades})`,
+      label: `OHLCV ${preset.label} EST (n=${audit.uniqueMeasuredTxCount})`,
       val: dragPctText,
       color: preset.dragPct !== null ? "#F87171" : "#94A3B8",
     },

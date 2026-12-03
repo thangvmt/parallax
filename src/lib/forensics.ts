@@ -36,6 +36,9 @@ export interface ClassifiedTrader {
   realizedPnlUsd: number;
   unrealizedPnlUsd: number;
   tokenBalance: number;
+  onchainBalance: number | null;
+  onchainHoldingUsd: number | null;
+  holdingSource: "rpc_ata" | "unavailable";
   avgBuyPriceUsd: number;
   avgSellPriceUsd: number;
   buyCount: number;
@@ -59,6 +62,7 @@ export interface TokenSafetySummary {
   devHoldingPct: number | null;
   nonLpTop10Pct: number | null;
   poolReserveUsd: number;
+  totalLiquidityUsd: number | null;
   poolAddress: string | null;
   poolName: string | null;
   dexId: string | null;
@@ -111,8 +115,10 @@ export interface TokenPreBuyChecks {
     headline: string;
     detail: string;
     stillHoldingCount: number;
+    dustCount: number;
     soldOutCount: number;
     totalHoldingUsd: number;
+    holdingSource: "rpc_ata" | "unavailable";
   };
 }
 
@@ -125,6 +131,7 @@ export interface TokenAuditResult {
   marketCapUsd: number | null;
   fdvUsd: number | null;
   volume24hUsd: number;
+  fetchedAt?: string;
   safety: TokenSafetySummary;
   headlinePnlUsd: number;
   humanCopyablePnlUsd: number;
@@ -156,6 +163,15 @@ export const KNOWN_SOLANA_RELAYERS: Record<string, KnownOperatorInfo> = {
     canUnmaskRelayer: true,
     poolCount: 10,
     totalSwaps: 2_114_655,
+  },
+};
+
+export const KNOWN_AUTOMATED_BOTS: Record<string, KnownOperatorInfo> = {
+  GgbCFRHHAPv5i1fqt1D1buf8FPNA31oKrkZvXDyZymsT: {
+    label: "Multi-Token Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 19_143,
   },
 };
 
@@ -252,6 +268,7 @@ export interface WalletExTop1Summary {
 export interface WalletCadenceSummary {
   uniqueTxCount: number;
   spanHours: number | null;
+  spanSeconds: number | null;
   estimatedTradesPerDay: number | null;
   totalLifetimeSwaps: number;
   hasBurst: boolean;
@@ -259,6 +276,7 @@ export interface WalletCadenceSummary {
 
 export interface WalletAuditResult {
   walletAddress: string;
+  fetchedAt?: string;
   copyabilityScore: number | null;
   verdictLabel: string;
   verdictTone: "green" | "amber" | "red" | "neutral";
@@ -305,6 +323,8 @@ export interface WalletAuditResult {
   };
   latencyPresets: LatencyPresetSummary[];
   recentTradesCount: number;
+  uniqueRecentTxCount: number;
+  uniqueMeasuredTxCount: number;
   ohlcvMatchedTrades: number;
   unmeasuredTrades: number;
   modeledTrades: number;
@@ -376,6 +396,11 @@ export function sanitizeDisplayText(
     .slice(0, maxLen)
     .trim();
   return cleaned || fallback;
+}
+
+export function formatTicker(symbol: unknown, fallback = "TOKEN"): string {
+  const cleaned = sanitizeDisplayText(symbol, fallback, 20).replace(/^\$+/, "");
+  return `$${cleaned || fallback}`;
 }
 
 export function isBase58String(
@@ -542,6 +567,9 @@ export function classifyTopTrader(
     realizedPnlUsd,
     unrealizedPnlUsd,
     tokenBalance,
+    onchainBalance: null as number | null,
+    onchainHoldingUsd: null as number | null,
+    holdingSource: "unavailable" as const,
     avgBuyPriceUsd,
     avgSellPriceUsd,
     buyCount,
@@ -554,6 +582,35 @@ export function classifyTopTrader(
     totalSellUsd,
     realizedMultiple,
   };
+
+  const knownRelayer = KNOWN_SOLANA_RELAYERS[safeAddr];
+  if (knownRelayer) {
+    return {
+      ...base,
+      category: "HFT_BOT",
+      label: "App Relayer",
+      severity: "red",
+      copyable: false,
+      reasons: [
+        `${knownRelayer.label} co-signs orders for many app users across pools`,
+        "Aggregates end-user order flow rather than a single human wallet",
+      ],
+    };
+  }
+
+  const knownBot = KNOWN_AUTOMATED_BOTS[safeAddr];
+  if (knownBot) {
+    return {
+      ...base,
+      category: "HFT_BOT",
+      label: "Automated Bot",
+      severity: "red",
+      copyable: false,
+      reasons: [
+        `${knownBot.label} (${(knownBot.totalSwaps ?? totalTrades).toLocaleString("en-US")} swaps across Solana pools)`,
+      ],
+    };
+  }
 
   if (buyCount === 0 && sellCount === 0) {
     return {
@@ -570,12 +627,12 @@ export function classifyTopTrader(
     return {
       ...base,
       category: "ZERO_BUY_DUMPER",
-      label: "Zero-Buy Transfer Dumper",
-      severity: "danger",
+      label: "Zero-DEX-Buy Seller",
+      severity: "amber",
       copyable: false,
       reasons: [
-        "0 DEX buys recorded while selling tokens directly into liquidity",
-        "Typically seeded by inbound wallet transfers or insider allocation",
+        "0 DEX buys recorded while selling tokens directly into pool liquidity",
+        "Supply may stem from wallet transfers, bonding-curve mints, or pre-DEX allocations",
       ],
     };
   }
@@ -804,12 +861,22 @@ export function analyzePoolTradesForMakerBot(
   }
 
   const medianLabel = formatCompactUsd(medianBuyUsd);
+  const buysPerWallet = uniqueBuyers > 0 ? buyCount / uniqueBuyers : buyCount;
+  const uniqueBuyerRatio = buyCount > 0 ? uniqueBuyers / buyCount : 0;
 
-  if (buyCount >= 10 && (microBuyPct >= 60 || medianBuyUsd < 15)) {
+  if (
+    buyCount >= 10 &&
+    ((microBuyPct >= 60 && buysPerWallet >= 2.5) ||
+      (microBuyPct >= 80 && medianBuyUsd < 10) ||
+      (buyCount >= 25 && uniqueBuyerRatio <= 0.18))
+  ) {
     return {
       status: "fail",
-      headline: `Maker-bot warning: ${microBuyPct.toFixed(0)}% tiny buys (<$15)`,
-      detail: `Across ${buyCount} recent buys, median buy size is ${medianLabel} (${microBuyPct.toFixed(0)}% under $15). Small repeated buys can inflate trending buy counts.`,
+      headline:
+        buyCount >= 25 && uniqueBuyerRatio <= 0.18 && microBuyPct < 60
+          ? `Concentrated maker buyers: ${buyCount} buys from ${uniqueBuyers} wallets`
+          : `Maker-bot warning: ${microBuyPct.toFixed(0)}% tiny buys (<$15)`,
+      detail: `Across ${buyCount} recent buys (${uniqueBuyers} unique wallets, ${buysPerWallet.toFixed(1)} buys/wallet), median buy size is ${medianLabel} (${microBuyPct.toFixed(0)}% under $15).`,
       sampleTrades,
       buyCount,
       sellCount,
@@ -820,11 +887,18 @@ export function analyzePoolTradesForMakerBot(
     };
   }
 
-  if (microBuyPct >= 40 || medianBuyUsd < 35) {
+  if (
+    microBuyPct >= 50 ||
+    medianBuyUsd < 15 ||
+    (buyCount >= 20 && buysPerWallet >= 3.0)
+  ) {
     return {
       status: "warn",
-      headline: `Mixed buy size: median ${medianLabel}`,
-      detail: `${microBuyPct.toFixed(0)}% of ${buyCount} recent buys are under $15 (${uniqueBuyers} unique buyer wallets). Check holder depth before sizing up.`,
+      headline:
+        buyCount >= 20 && buysPerWallet >= 3.0 && microBuyPct < 50
+          ? `Repeated buyer wallets: ${buyCount} buys / ${uniqueBuyers} wallets`
+          : `Small buy sizes: ${microBuyPct.toFixed(0)}% under $15 (${uniqueBuyers} wallets)`,
+      detail: `${microBuyPct.toFixed(0)}% of ${buyCount} recent buys are under $15 across ${uniqueBuyers} unique buyer wallets (median ${medianLabel}, ${buysPerWallet.toFixed(1)} buys/wallet).`,
       sampleTrades,
       buyCount,
       sellCount,
@@ -837,8 +911,8 @@ export function analyzePoolTradesForMakerBot(
 
   return {
     status: "pass",
-    headline: `Organic buy sizes: median ${medianLabel}`,
-    detail: `Across ${buyCount} recent buys (${uniqueBuyers} wallets), only ${microBuyPct.toFixed(0)}% are micro-buys (<$15).`,
+    headline: `No micro-buy concentration (median ${medianLabel})`,
+    detail: `Across ${buyCount} recent buys (${uniqueBuyers} unique wallets), ${microBuyPct.toFixed(0)}% are under $15.`,
     sampleTrades,
     buyCount,
     sellCount,
@@ -853,7 +927,12 @@ export function analyzeCopycatClones(params: {
   tokenAddress: string;
   symbol: string;
   poolReserveUsd: number;
+  totalLiquidityUsd?: number | null;
+  marketCapUsd?: number | null;
   fdvUsd: number | null;
+  gtScore?: number | null;
+  primaryPoolCreatedAt?: string | null;
+  coingeckoCoinId?: string | null;
   mintAuthority: string;
   freezeAuthority: string;
   searchPools:
@@ -863,11 +942,26 @@ export function analyzeCopycatClones(params: {
     | null
     | undefined;
 }): TokenPreBuyChecks["cloneAndLiquidity"] {
+  const ticker = formatTicker(params.symbol);
+  const effectiveLiquidityUsd = Math.max(
+    params.poolReserveUsd,
+    params.totalLiquidityUsd ?? 0
+  );
+  const valuationUsd =
+    params.marketCapUsd !== null &&
+    params.marketCapUsd !== undefined &&
+    params.marketCapUsd > 0
+      ? params.marketCapUsd
+      : params.fdvUsd;
+  const valuationLabel =
+    params.marketCapUsd !== null &&
+    params.marketCapUsd !== undefined &&
+    params.marketCapUsd > 0
+      ? "MCap"
+      : "FDV";
   const fdvToLiquidityRatio =
-    params.fdvUsd !== null &&
-    params.fdvUsd > 0 &&
-    params.poolReserveUsd > 0
-      ? Math.round((params.fdvUsd / params.poolReserveUsd) * 10) / 10
+    valuationUsd !== null && valuationUsd > 0 && effectiveLiquidityUsd > 0
+      ? Math.round((valuationUsd / effectiveLiquidityUsd) * 10) / 10
       : null;
 
   const normSymbol = params.symbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -875,6 +969,7 @@ export function analyzeCopycatClones(params: {
   let matchingPoolsCount = 0;
   let largestOtherReserveUsd: number | null = null;
   let largestOtherTokenAddress: string | null = null;
+  let largestOtherPoolCreatedAtMs: number | null = null;
 
   if (params.searchPools && Array.isArray(params.searchPools.data) && normSymbol) {
     for (const pool of params.searchPools.data) {
@@ -905,6 +1000,10 @@ export function analyzeCopycatClones(params: {
         ) {
           largestOtherReserveUsd = reserve;
           largestOtherTokenAddress = baseAddr;
+          const createdMs = Date.parse(pool?.attributes?.pool_created_at ?? "");
+          largestOtherPoolCreatedAtMs = Number.isFinite(createdMs)
+            ? createdMs
+            : null;
         }
       }
     }
@@ -916,7 +1015,7 @@ export function analyzeCopycatClones(params: {
   );
   const isLargestLiquidityPool = searchAvailable
     ? largestOtherReserveUsd === null ||
-      params.poolReserveUsd >= largestOtherReserveUsd
+      effectiveLiquidityUsd >= largestOtherReserveUsd
     : null;
 
   const hasMutableAuth =
@@ -926,37 +1025,84 @@ export function analyzeCopycatClones(params: {
     params.mintAuthority.toLowerCase() === "unknown" ||
     params.freezeAuthority.toLowerCase() === "unknown";
 
-  if (
-    hasMutableAuth ||
-    (largestOtherReserveUsd !== null &&
-      params.poolReserveUsd > 0 &&
-      largestOtherReserveUsd > params.poolReserveUsd * 1.5) ||
-    (fdvToLiquidityRatio !== null && fdvToLiquidityRatio > 50)
-  ) {
+  const nowMs = Date.now();
+  const currentCreatedMs = params.primaryPoolCreatedAt
+    ? Date.parse(params.primaryPoolCreatedAt)
+    : NaN;
+  const currentPoolAgeDays = Number.isFinite(currentCreatedMs)
+    ? Math.max(0, (nowMs - currentCreatedMs) / 86_400_000)
+    : null;
+  const competingPoolAgeHours =
+    largestOtherPoolCreatedAtMs !== null
+      ? Math.max(0, (nowMs - largestOtherPoolCreatedAtMs) / 3_600_000)
+      : null;
+
+  const hasLargerCompetingPool =
+    largestOtherReserveUsd !== null &&
+    effectiveLiquidityUsd > 0 &&
+    largestOtherReserveUsd > effectiveLiquidityUsd;
+  const hasMuchLargerCompetingPool =
+    largestOtherReserveUsd !== null &&
+    effectiveLiquidityUsd > 0 &&
+    largestOtherReserveUsd > effectiveLiquidityUsd * 1.5;
+
+  const isEstablishedMint = Boolean(
+    (params.coingeckoCoinId && params.coingeckoCoinId.trim()) ||
+      (currentPoolAgeDays !== null &&
+        currentPoolAgeDays >= 7 &&
+        competingPoolAgeHours !== null &&
+        competingPoolAgeHours < 48)
+  );
+
+  const cloneFail = hasMuchLargerCompetingPool && !isEstablishedMint;
+  const cloneWarnNewerLp = hasMuchLargerCompetingPool && isEstablishedMint;
+
+  const gtScore = params.gtScore ?? null;
+  const isLowGtFail = gtScore !== null && gtScore < 15;
+  const isLowGtWarn = gtScore !== null && gtScore < 35 && !isLowGtFail;
+
+  const isThinAbsoluteLp =
+    effectiveLiquidityUsd > 0 && effectiveLiquidityUsd < 25_000;
+  const isStretchedLiquidityFail =
+    isThinAbsoluteLp ||
+    (effectiveLiquidityUsd < 500_000 &&
+      fdvToLiquidityRatio !== null &&
+      fdvToLiquidityRatio > 100);
+  const isStretchedLiquidityWarn =
+    !isStretchedLiquidityFail &&
+    effectiveLiquidityUsd < 1_000_000 &&
+      fdvToLiquidityRatio !== null &&
+      fdvToLiquidityRatio > 40;
+
+  if (hasMutableAuth || cloneFail || isStretchedLiquidityFail || isLowGtFail) {
     const reasons: string[] = [];
     if (hasMutableAuth) {
       reasons.push("mint or freeze authority is still active");
     }
-    if (
-      largestOtherReserveUsd !== null &&
-      params.poolReserveUsd > 0 &&
-      largestOtherReserveUsd > params.poolReserveUsd * 1.5
-    ) {
+    if (cloneFail && largestOtherReserveUsd !== null) {
       reasons.push(
-        `another $${params.symbol} mint has ${formatCompactUsd(largestOtherReserveUsd)} LP vs ${formatCompactUsd(params.poolReserveUsd)} here`
+        `another ${ticker} mint has ${formatCompactUsd(largestOtherReserveUsd)} LP vs ${formatCompactUsd(effectiveLiquidityUsd)} here`
       );
     }
-    if (fdvToLiquidityRatio !== null && fdvToLiquidityRatio > 50) {
-      reasons.push(`FDV / Liquidity ratio is stretched (${fdvToLiquidityRatio}x)`);
+    if (isStretchedLiquidityFail) {
+      reasons.push(
+        isThinAbsoluteLp
+          ? `thin total liquidity (${formatCompactUsd(effectiveLiquidityUsd)})`
+          : `${valuationLabel} / Total LP is stretched (${fdvToLiquidityRatio}x)`
+      );
+    }
+    if (isLowGtFail) {
+      reasons.push(`low GeckoTerminal trust score (GT ${gtScore})`);
     }
     return {
       status: "fail",
-      headline:
-        largestOtherReserveUsd !== null &&
-        params.poolReserveUsd > 0 &&
-        largestOtherReserveUsd > params.poolReserveUsd * 1.5
-          ? `Possible clone: larger $${params.symbol} pool exists`
-          : "Contract or liquidity risk flagged",
+      headline: hasMutableAuth
+        ? "Contract authority risk (mint/freeze active)"
+        : cloneFail
+          ? `Possible clone: larger ${ticker} pool exists`
+          : isLowGtFail
+            ? `Very low trust score (GT ${gtScore})`
+            : "Thin liquidity relative to valuation",
       detail: `${reasons.join("; ")}.`,
       matchingPoolsCount,
       otherCloneMintsCount,
@@ -969,32 +1115,48 @@ export function analyzeCopycatClones(params: {
 
   if (
     !searchAvailable ||
+    hasLargerCompetingPool ||
     otherCloneMintsCount >= 2 ||
     hasUnknownAuth ||
-    (fdvToLiquidityRatio !== null && fdvToLiquidityRatio > 20)
+    isStretchedLiquidityWarn ||
+    isLowGtWarn
   ) {
     const notes: string[] = [];
     if (!searchAvailable) {
       notes.push("live ticker clone search unavailable in this view");
+    } else if (hasLargerCompetingPool && largestOtherReserveUsd !== null) {
+      notes.push(
+        cloneWarnNewerLp
+          ? `newer competing ${ticker} pool has ${formatCompactUsd(largestOtherReserveUsd)} LP while this mint is established`
+          : `another ${ticker} pool has larger LP (${formatCompactUsd(largestOtherReserveUsd)} vs ${formatCompactUsd(effectiveLiquidityUsd)})`
+      );
     } else if (otherCloneMintsCount > 0) {
       notes.push(
-        `${otherCloneMintsCount} other mint(s) share $${params.symbol}, but this pool holds top liquidity (${formatCompactUsd(params.poolReserveUsd)})`
+        `${otherCloneMintsCount} other mint(s) share ${ticker}, but this pool holds larger liquidity (${formatCompactUsd(effectiveLiquidityUsd)})`
       );
     }
-    if (fdvToLiquidityRatio !== null && fdvToLiquidityRatio > 20) {
-      notes.push(`FDV / LP = ${fdvToLiquidityRatio}x`);
+    if (isStretchedLiquidityWarn && fdvToLiquidityRatio !== null) {
+      notes.push(`${valuationLabel} / Total LP = ${fdvToLiquidityRatio}x`);
+    }
+    if (isLowGtWarn && gtScore !== null) {
+      notes.push(`GT Score ${gtScore}/100 (<35)`);
     }
     if (hasUnknownAuth) {
       notes.push("mint/freeze authority status unverified");
     }
     return {
       status: "warn",
-      headline:
-        otherCloneMintsCount >= 2
-          ? `${otherCloneMintsCount} other $${params.symbol} clones found (this LP leads)`
-          : !searchAvailable
-            ? "Liquidity & authority check partial"
-            : "Moderate FDV / LP or unverified authority",
+      headline: cloneWarnNewerLp
+        ? `Newer ${ticker} pool has larger LP — verify original mint`
+        : hasLargerCompetingPool && largestOtherReserveUsd !== null
+          ? `Competing ${ticker} pool has larger LP (${formatCompactUsd(largestOtherReserveUsd)} vs ${formatCompactUsd(effectiveLiquidityUsd)})`
+          : otherCloneMintsCount >= 2 && isLargestLiquidityPool
+            ? `${otherCloneMintsCount} other ${ticker} pools found (this LP leads)`
+            : !searchAvailable
+              ? "Liquidity & authority check partial"
+              : isLowGtWarn
+                ? `Caution: low GT Score (${gtScore}/100)`
+                : "Verify liquidity depth & contract details",
       detail: notes.join(" · ") || "Verify contract address before buying.",
       matchingPoolsCount,
       otherCloneMintsCount,
@@ -1009,9 +1171,9 @@ export function analyzeCopycatClones(params: {
     status: "pass",
     headline:
       otherCloneMintsCount > 0
-        ? `Main $${params.symbol} pool (${otherCloneMintsCount} smaller clone)`
-        : `Clean mint · ${formatCompactUsd(params.poolReserveUsd)} pool LP`,
-    detail: `Mint & freeze authorities disabled${fdvToLiquidityRatio !== null ? ` · FDV/Liquidity ${fdvToLiquidityRatio}x` : ""}.`,
+        ? `Main ${ticker} pool (${otherCloneMintsCount} smaller clone)`
+        : `Clean authorities · ${formatCompactUsd(effectiveLiquidityUsd)} LP`,
+    detail: `Mint & freeze authorities disabled${fdvToLiquidityRatio !== null ? ` · ${valuationLabel}/Total LP ${fdvToLiquidityRatio}x` : ""}${gtScore !== null ? ` · GT ${gtScore}` : ""}.`,
     matchingPoolsCount,
     otherCloneMintsCount,
     isLargestLiquidityPool,
@@ -1034,6 +1196,11 @@ export function summarizeTokenAudit(params: {
     mintAuthorityPresent?: boolean;
     freezeAuthorityPresent?: boolean;
   };
+  rpcBalancesByOwner?: Record<string, number> | null;
+  totalLiquidityUsd?: number | null;
+  primaryPoolCreatedAt?: string | null;
+  coingeckoCoinId?: string | null;
+  fetchedAt?: string;
   poolTrades?: PoolTradesResponse | null;
   searchPools?: { data?: MegafilterPoolItem[] } | null;
 }): TokenAuditResult {
@@ -1044,11 +1211,13 @@ export function summarizeTokenAudit(params: {
     : [];
   const primaryPool: MegafilterPoolItem | null = includedPools[0] ?? null;
 
-  const symbol = sanitizeDisplayText(
+  const rawSymbol = sanitizeDisplayText(
     overviewAttrs?.symbol || infoAttrs?.symbol,
     "UNKNOWN",
-    16
+    20
   );
+  const symbol = rawSymbol.replace(/^\$+/, "") || "UNKNOWN";
+  const ticker = formatTicker(symbol);
   const name = sanitizeDisplayText(
     overviewAttrs?.name || infoAttrs?.name || symbol,
     symbol,
@@ -1085,9 +1254,27 @@ export function summarizeTokenAudit(params: {
           Boolean(row && typeof row === "object" && typeof row.address === "string")
       )
     : [];
-  const traders = rawTraders.map((row, idx) =>
-    classifyTopTrader(row, priceUsd, idx + 1)
+  const hasRpcBalances = Boolean(
+    params.rpcBalancesByOwner && typeof params.rpcBalancesByOwner === "object"
   );
+  const traders = rawTraders.map((row, idx) => {
+    const baseTrader = classifyTopTrader(row, priceUsd, idx + 1);
+    if (!hasRpcBalances || !params.rpcBalancesByOwner) {
+      return baseTrader;
+    }
+    const rawBal = params.rpcBalancesByOwner[baseTrader.address];
+    const onchainBal =
+      typeof rawBal === "number" && Number.isFinite(rawBal) && rawBal > 0
+        ? rawBal
+        : 0;
+    const onchainUsd = priceUsd > 0 ? onchainBal * priceUsd : 0;
+    return {
+      ...baseTrader,
+      onchainBalance: onchainBal,
+      onchainHoldingUsd: onchainUsd,
+      holdingSource: "rpc_ata" as const,
+    };
+  });
 
   const headlinePnlUsd = traders.reduce((acc, t) => acc + t.realizedPnlUsd, 0);
   const humanCopyablePnlUsd = traders
@@ -1133,6 +1320,7 @@ export function summarizeTokenAudit(params: {
   }
 
   const rawGtScore = parseOptionalNum(infoAttrs?.gt_score);
+  const gtScore = rawGtScore !== null ? Math.round(rawGtScore * 10) / 10 : null;
   const rawHolderCount = parseOptionalNum(infoAttrs?.holders?.count);
   const rawDevPct = parseOptionalNum(infoAttrs?.developer_holding_percentage);
   const poolNameRaw = primaryPool?.attributes?.name;
@@ -1144,13 +1332,37 @@ export function summarizeTokenAudit(params: {
         overviewAttrs?.total_reserve_in_usd
     )
   );
+  const includedReserveSum = includedPools.reduce(
+    (acc, p) => acc + Math.max(0, parseNum(p?.attributes?.reserve_in_usd)),
+    0
+  );
+  const overviewTotalReserve = Math.max(
+    0,
+    parseNum(overviewAttrs?.total_reserve_in_usd)
+  );
+  const computedTotalLiq = Math.max(
+    poolReserveUsd,
+    overviewTotalReserve,
+    includedReserveSum,
+    params.totalLiquidityUsd ?? 0
+  );
+  const totalLiquidityUsd = computedTotalLiq > 0 ? computedTotalLiq : null;
+  const primaryPoolCreatedAt =
+    params.primaryPoolCreatedAt ?? primaryPool?.attributes?.pool_created_at ?? null;
+  const coingeckoCoinId =
+    params.coingeckoCoinId ?? infoAttrs?.coingecko_coin_id ?? null;
 
   const makerBot = analyzePoolTradesForMakerBot(params.poolTrades);
   const cloneAndLiquidity = analyzeCopycatClones({
     tokenAddress: params.tokenAddress,
     symbol,
     poolReserveUsd,
+    totalLiquidityUsd,
+    marketCapUsd,
     fdvUsd,
+    gtScore,
+    primaryPoolCreatedAt,
+    coingeckoCoinId,
     mintAuthority,
     freezeAuthority,
     searchPools: params.searchPools,
@@ -1205,7 +1417,7 @@ export function summarizeTokenAudit(params: {
                 : "pass",
           headline:
             realHumanCount === 0
-              ? `0 of ${traders.length} top traders are humans`
+              ? `0 of ${traders.length} top traders look human`
               : `${realHumanCount} of ${traders.length} top traders look human`,
           detail: `${botsAndAppsCount} bots/app relayers (${formatCompactUsd(botsAndAppsPnlUsd)}), ${noDexBuyCount} non-DEX sellers (${formatCompactUsd(noDexBuyPnlUsd)}), ${realHumanCount} human-paced (${formatCompactUsd(realHumanPnlUsd)}).`,
           botsAndAppsCount,
@@ -1218,18 +1430,21 @@ export function summarizeTokenAudit(params: {
 
   const humanTraders = traders.filter((t) => t.copyable);
   let stillHoldingCount = 0;
+  let dustCount = 0;
   let soldOutCount = 0;
   let totalHoldingUsd = 0;
-  for (const h of humanTraders) {
-    const estHoldingUsd =
-      priceUsd > 0 && h.tokenBalance > 0
-        ? h.tokenBalance * priceUsd
-        : Math.max(0, h.unrealizedPnlUsd);
-    if (estHoldingUsd >= 100) {
-      stillHoldingCount += 1;
-      totalHoldingUsd += estHoldingUsd;
-    } else {
-      soldOutCount += 1;
+  if (hasRpcBalances) {
+    for (const h of humanTraders) {
+      const val = h.onchainHoldingUsd ?? 0;
+      if (val >= 100) {
+        stillHoldingCount += 1;
+        totalHoldingUsd += val;
+      } else if ((h.onchainBalance ?? 0) > 0) {
+        dustCount += 1;
+        totalHoldingUsd += val;
+      } else {
+        soldOutCount += 1;
+      }
     }
   }
 
@@ -1240,37 +1455,59 @@ export function summarizeTokenAudit(params: {
           headline: "Top trader holdings unavailable",
           detail: "Need top traders list to check whether human winners exited.",
           stillHoldingCount: 0,
+          dustCount: 0,
           soldOutCount: 0,
           totalHoldingUsd: 0,
+          holdingSource: "unavailable",
         }
       : humanTraders.length === 0
         ? {
             status: "fail",
-            headline: "No verified human winners in Top 20",
+            headline: "No human-paced winners in Top 20",
             detail:
               "All profitable Top 20 wallets are flagged as bots, app relayers, or non-DEX sellers.",
             stillHoldingCount: 0,
+            dustCount: 0,
             soldOutCount: 0,
             totalHoldingUsd: 0,
+            holdingSource: hasRpcBalances ? "rpc_ata" : "unavailable",
           }
-        : stillHoldingCount === 0
+        : !hasRpcBalances
           ? {
-              status: "warn",
-              headline: `All ${humanTraders.length} top human winners sold out`,
+              status: "unavailable",
+              headline: "On-chain holdings unverified",
               detail:
-                "Every human-paced wallet in the Top 20 holds under $100 remaining value.",
+                "Solana RPC ATA balance check was unavailable; CoinGecko historical balance is omitted to prevent stale exit counts.",
               stillHoldingCount: 0,
-              soldOutCount: humanTraders.length,
+              dustCount: 0,
+              soldOutCount: 0,
               totalHoldingUsd: 0,
+              holdingSource: "unavailable",
             }
-          : {
-              status: "pass",
-              headline: `${stillHoldingCount} of ${humanTraders.length} humans still hold (~${formatCompactUsd(totalHoldingUsd)})`,
-              detail: `${soldOutCount} top human wallet(s) have already exited, while ${stillHoldingCount} still carry remaining inventory.`,
-              stillHoldingCount,
-              soldOutCount,
-              totalHoldingUsd,
-            };
+          : stillHoldingCount === 0
+            ? {
+                status: "warn",
+                headline: `0 of ${humanTraders.length} humans still hold size (RPC)`,
+                detail:
+                  dustCount > 0
+                    ? `${dustCount} human(s) hold dust (<$100) and ${soldOutCount} hold 0 tokens on-chain.`
+                    : `All ${humanTraders.length} human-paced Top 20 wallets hold 0 ${ticker} on-chain.`,
+                stillHoldingCount: 0,
+                dustCount,
+                soldOutCount,
+                totalHoldingUsd,
+                holdingSource: "rpc_ata",
+              }
+            : {
+                status: "pass",
+                headline: `${stillHoldingCount} of ${humanTraders.length} humans still hold (~${formatCompactUsd(totalHoldingUsd)})`,
+                detail: `Verified via Solana RPC ATA balances: ${stillHoldingCount} holding >=$100, ${dustCount} dust (<$100), ${soldOutCount} at 0 on-chain.`,
+                stillHoldingCount,
+                dustCount,
+                soldOutCount,
+                totalHoldingUsd,
+                holdingSource: "rpc_ata",
+              };
 
   const hasFail =
     makerBot.status === "fail" ||
@@ -1282,6 +1519,8 @@ export function summarizeTokenAudit(params: {
     leaderboardQuality.status === "warn" ||
     humanHolding.status === "warn" ||
     makerBot.status === "unavailable" ||
+    leaderboardQuality.status === "unavailable" ||
+    humanHolding.status === "unavailable" ||
     Boolean(params.degraded);
 
   const verdictTone: "green" | "amber" | "red" = hasFail
@@ -1324,8 +1563,9 @@ export function summarizeTokenAudit(params: {
     marketCapUsd,
     fdvUsd,
     volume24hUsd,
+    fetchedAt: params.fetchedAt ?? new Date().toISOString(),
     safety: {
-      gtScore: rawGtScore !== null ? Math.round(rawGtScore * 10) / 10 : null,
+      gtScore,
       gtVerified: Boolean(infoAttrs?.gt_verified) && rawGtScore !== null,
       mintAuthority,
       freezeAuthority,
@@ -1334,6 +1574,7 @@ export function summarizeTokenAudit(params: {
       devHoldingPct: rawDevPct,
       nonLpTop10Pct: computeNonLpTop10Pct(params.topHolders),
       poolReserveUsd,
+      totalLiquidityUsd,
       poolAddress: isBase58String(primaryPool?.attributes?.address, 32, 44)
         ? primaryPool.attributes.address
         : null,
@@ -1579,6 +1820,7 @@ export function simulateWalletCopyLatency(params: {
   ohlcvByPool: Record<string, OhlcvPoolData>;
   sourceStatus?: WalletSourceStatusInput;
   knownOperator?: KnownOperatorInfo | null;
+  fetchedAt?: string;
 }): WalletAuditResult {
   const symbolByMint = new Map<string, string>([
     ["So11111111111111111111111111111111111111112", "SOL"],
@@ -1643,9 +1885,16 @@ export function simulateWalletCopyLatency(params: {
       (Number.isFinite(sells) ? Math.max(0, sells) : 0);
     return Math.max(mx, tot);
   }, 0);
+  const maxSingleTokenBuys = nonBenchmarkStats.reduce((mx, s) => {
+    const buys = Number(s.total_buy_count ?? 0);
+    return Math.max(mx, Number.isFinite(buys) ? Math.max(0, buys) : 0);
+  }, 0);
 
   const registryOperator =
-    params.knownOperator ?? KNOWN_SOLANA_RELAYERS[params.walletAddress] ?? null;
+    params.knownOperator ??
+    KNOWN_SOLANA_RELAYERS[params.walletAddress] ??
+    KNOWN_AUTOMATED_BOTS[params.walletAddress] ??
+    null;
 
   const balAttrs = params.walletBalances?.data?.attributes;
   const rawBalances = Array.isArray(balAttrs?.balances)
@@ -1931,17 +2180,38 @@ export function simulateWalletCopyLatency(params: {
   const ohlcvReplays = replays.filter(
     (r) => r.matchMode === "ohlcv_1m" && r.dragBpsBySec[10] !== null
   );
+  // Deduplicate multi-leg router splits sharing one txHash before averaging slippage presets
+  const uniqueOhlcvByTx = new Map<string, TradeLatencyReplay>();
+  for (let idx = 0; idx < ohlcvReplays.length; idx += 1) {
+    const r = ohlcvReplays[idx];
+    const key = r.txHash || `row-${idx}`;
+    const prev = uniqueOhlcvByTx.get(key);
+    if (!prev) {
+      uniqueOhlcvByTx.set(key, r);
+      continue;
+    }
+    const prevIsBench = BENCHMARK_MINTS.has(prev.tokenAddress);
+    const currIsBench = BENCHMARK_MINTS.has(r.tokenAddress);
+    if (
+      (prevIsBench && !currIsBench) ||
+      (prevIsBench === currIsBench && r.volumeUsd > prev.volumeUsd)
+    ) {
+      uniqueOhlcvByTx.set(key, r);
+    }
+  }
+  const uniqueOhlcvReplays = Array.from(uniqueOhlcvByTx.values());
   const ohlcvMatchedTrades = ohlcvReplays.length;
+  const uniqueMeasuredTxCount = uniqueOhlcvReplays.length;
   const unmeasuredTrades = replays.filter(
     (r) => r.matchMode === "unmeasured"
   ).length;
   const modeledTrades = 0;
   const pricedReplays = replays.filter((r) => r.matchMode !== "unpriced");
 
-  // Average entry drag ONLY from real 1m OHLCV matches (never mix guessed constants)
+  // Average entry drag strictly across deduplicated unique transactions matched to real 1m OHLCV
   const latencyPresets: LatencyPresetSummary[] = LATENCY_PRESETS.map(
     ({ delaySec, label }) => {
-      if (ohlcvReplays.length === 0) {
+      if (uniqueOhlcvReplays.length === 0) {
         return {
           delaySec,
           label,
@@ -1953,10 +2223,10 @@ export function simulateWalletCopyLatency(params: {
         };
       }
       const avgDragBps = Math.round(
-        ohlcvReplays.reduce(
+        uniqueOhlcvReplays.reduce(
           (acc, r) => acc + (r.dragBpsBySec[delaySec] ?? 0),
           0
-        ) / ohlcvReplays.length
+        ) / uniqueOhlcvReplays.length
       );
       return {
         delaySec,
@@ -1969,6 +2239,37 @@ export function simulateWalletCopyLatency(params: {
       };
     }
   );
+
+  // Group multi-hop swap events by txHash before checking burst frequency, fill coverage, and cadence
+  const txTimestampsMs = Array.from(
+    replays
+      .reduce((map, r, idx) => {
+        const ms = Date.parse(r.timestamp);
+        const key = r.txHash || `row-${idx}`;
+        if (Number.isFinite(ms) && !map.has(key)) {
+          map.set(key, ms);
+        }
+        return map;
+      }, new Map<string, number>())
+      .values()
+  ).sort((a, b) => b - a);
+  const uniqueRecentTxCount = txTimestampsMs.length;
+
+  const isSprayBot =
+    (totalTokens !== null && totalTokens >= 2_500 && totalLifetimeSwaps >= 10_000) ||
+    maxSingleTokenSwaps >= 1_000 ||
+    maxSingleTokenBuys >= 350;
+  const isAutomatedOperator = Boolean(registryOperator || isSprayBot);
+  const effectiveOperator: KnownOperatorInfo | null = registryOperator
+    ? registryOperator
+    : isSprayBot
+      ? {
+          label: "Automated High-Frequency Bot",
+          kind: "repeat_bot",
+          canUnmaskRelayer: false,
+          totalSwaps: Math.max(maxSingleTokenSwaps, totalLifetimeSwaps),
+        }
+      : null;
 
   const effectivePnlStatus: SourceStatus =
     pnlStatus === "ok" && realizedPnlUsd === null ? "invalid_schema" : pnlStatus;
@@ -1985,6 +2286,21 @@ export function simulateWalletCopyLatency(params: {
   const ohlcvErroredPools = params.sourceStatus?.ohlcvErroredPools ?? 0;
   const ohlcvUsablePools = usablePoolsSet.size;
   const ohlcvSkippedBudget = Boolean(params.sourceStatus?.ohlcvSkippedBudget);
+
+  const fillCoverageRatio =
+    uniqueRecentTxCount > 0 ? uniqueMeasuredTxCount / uniqueRecentTxCount : 0;
+  const hasLowFillCoverage =
+    uniqueRecentTxCount > 0 &&
+    uniqueMeasuredTxCount > 0 &&
+    fillCoverageRatio < 0.4;
+
+  const isHistoricalSwingOnly =
+    effectivePnlStatus === "ok" &&
+    realizedPnlUsd !== null &&
+    tradesStatus === "ok" &&
+    pricedReplays.length === 0 &&
+    totalLifetimeSwaps > 0 &&
+    !isAutomatedOperator;
 
   const missingSources: string[] = [];
   if (effectivePnlStatus !== "ok")
@@ -2015,6 +2331,14 @@ export function simulateWalletCopyLatency(params: {
         : `Pool 1m OHLCV (${ohlcvUsablePools}/${ohlcvRequested} pools matched)`
     );
   }
+  if (hasLowFillCoverage) {
+    missingSources.push(
+      `1m OHLCV Fill Coverage (${uniqueMeasuredTxCount}/${uniqueRecentTxCount} unique txs)`
+    );
+  }
+  if (isHistoricalSwingOnly) {
+    missingSources.push("Recent DEX Swaps (0 swaps in recent live window)");
+  }
 
   const coverage: WalletCoverage = {
     pnl: effectivePnlStatus,
@@ -2031,20 +2355,6 @@ export function simulateWalletCopyLatency(params: {
     missingSources,
   };
 
-  // Group multi-hop swap events by txHash before checking burst frequency and cadence
-  const txTimestampsMs = Array.from(
-    replays
-      .reduce((map, r, idx) => {
-        const ms = Date.parse(r.timestamp);
-        const key = r.txHash || `row-${idx}`;
-        if (Number.isFinite(ms) && !map.has(key)) {
-          map.set(key, ms);
-        }
-        return map;
-      }, new Map<string, number>())
-      .values()
-  ).sort((a, b) => b - a);
-
   let hasBurst = false;
   for (let i = 0; i <= txTimestampsMs.length - 6; i += 1) {
     if (txTimestampsMs[i] - txTimestampsMs[i + 5] < 120_000) {
@@ -2053,41 +2363,29 @@ export function simulateWalletCopyLatency(params: {
     }
   }
 
-  const spanHours =
+  const spanSeconds =
     txTimestampsMs.length >= 2
-      ? Math.max(
-          0.1,
-          Math.round(
-            ((txTimestampsMs[0] - txTimestampsMs[txTimestampsMs.length - 1]) /
-              3_600_000) *
-              10
-          ) / 10
-        )
+      ? Math.max(0, Math.round((txTimestampsMs[0] - txTimestampsMs[txTimestampsMs.length - 1]) / 1_000))
       : null;
+  const spanHours =
+    spanSeconds !== null ? Math.round((spanSeconds / 3_600) * 100) / 100 : null;
   const estimatedTradesPerDay =
-    spanHours !== null && spanHours >= 0.1 && txTimestampsMs.length >= 2
-      ? Math.round((txTimestampsMs.length / Math.max(1 / 24, spanHours / 24)) * 10) /
-        10
+    spanSeconds !== null && spanSeconds >= 300 && txTimestampsMs.length >= 2
+      ? Math.round((txTimestampsMs.length / (spanSeconds / 86_400)) * 10) / 10
       : null;
-
-  const isSprayBot =
-    (totalTokens !== null && totalTokens >= 2_500 && totalLifetimeSwaps >= 10_000) ||
-    maxSingleTokenSwaps >= 1_500;
-  const isAutomatedOperator = Boolean(registryOperator || isSprayBot);
-  const effectiveOperator: KnownOperatorInfo | null = registryOperator
-    ? registryOperator
-    : isSprayBot
-      ? {
-          label: "Automated High-Frequency Bot",
-          kind: "repeat_bot",
-          canUnmaskRelayer: false,
-          totalSwaps: Math.max(maxSingleTokenSwaps, totalLifetimeSwaps),
-        }
-      : null;
+  const formattedSpanLabel =
+    spanSeconds === null
+      ? ""
+      : spanSeconds < 120
+        ? `${spanSeconds}s`
+        : spanSeconds < 7_200
+          ? `${Math.max(1, Math.round(spanSeconds / 60))}m`
+          : `${(spanSeconds / 3_600).toFixed(1)}h`;
 
   const cadence: WalletCadenceSummary = {
     uniqueTxCount: txTimestampsMs.length,
     spanHours,
+    spanSeconds,
     estimatedTradesPerDay,
     totalLifetimeSwaps: Math.max(
       totalLifetimeSwaps,
@@ -2105,8 +2403,8 @@ export function simulateWalletCopyLatency(params: {
           headline: effectiveOperator.label,
           detail:
             effectiveOperator.kind === "app_relayer"
-              ? `Shared app co-signer across ${effectiveOperator.poolCount ?? "multiple"} pools (${cadence.totalLifetimeSwaps.toLocaleString("en-US")} indexed swaps). Its PnL mixes many end-users, not one human trader.`
-              : `Executed ${cadence.totalLifetimeSwaps.toLocaleString("en-US")} swaps across Solana pools (automated bot cadence).`,
+              ? `Shared app co-signer across ${effectiveOperator.poolCount ?? "multiple"} pools (${cadence.totalLifetimeSwaps.toLocaleString("en-US")} sampled swaps). Its PnL mixes many end-users, not one human trader.`
+              : `Executed ${cadence.totalLifetimeSwaps.toLocaleString("en-US")} swaps in sampled stats (automated bot cadence).`,
         }
       : hasBurst
         ? {
@@ -2115,74 +2413,118 @@ export function simulateWalletCopyLatency(params: {
             detail:
               "6+ distinct tx swaps fired under 2 minutes — fast execution required.",
           }
-        : {
-            status: "pass",
-            headline: "Human-paced swap cadence",
-            detail: `${cadence.totalLifetimeSwaps > 0 ? `${cadence.totalLifetimeSwaps.toLocaleString("en-US")} total swaps across recent history` : "Normal swap spacing"} with no automated burst.`,
-          };
-
-    const skillVsOneHit: PreCopyCheckItem =
-      realizedPnlUsd === null
-        ? {
-            status: "unavailable",
-            headline: "Lifetime PnL unavailable",
-            detail: "Upstream wallet PnL was not returned.",
-          }
-        : realizedPnlUsd < 0
+        : replays.length === 0 && cadence.totalLifetimeSwaps === 0
           ? {
-              status: "fail",
-              headline: `Negative realized PnL (${formatCompactUsd(realizedPnlUsd, true)})`,
-              detail: "Lifetime DEX realized PnL is below $0.",
+              status: "unavailable",
+              headline: "No DEX swap history found",
+              detail:
+                "Neither lifetime PnL tokens nor recent live DEX swaps recorded any trades for this address.",
             }
-          : exTop1.isOneHitWonder
+          : replays.length === 0
             ? {
                 status: "warn",
-                headline: `One-hit wonder: ${exTop1.topTokenSharePct?.toFixed(0) ?? ">70"}% from $${exTop1.topTokenSymbol ?? "1 coin"}`,
-                detail: `Total realized ${formatCompactUsd(realizedPnlUsd, true)} drops to ${formatCompactUsd(exTop1.realizedPnlExTop1Usd, true)} when excluding top token $${exTop1.topTokenSymbol}.`,
+                headline: "Inactive in recent live window",
+                detail: `${cadence.totalLifetimeSwaps.toLocaleString("en-US")} swaps recorded in Top-30 lifetime token stats, but 0 recent swaps returned to verify live cadence.`,
               }
             : {
                 status: "pass",
-                headline: `Diversified PnL across ${exTop1.profitableTokenCount} winners`,
-                detail: `Total realized ${formatCompactUsd(realizedPnlUsd, true)} · Ex-Top1 ${formatCompactUsd(exTop1.realizedPnlExTop1Usd, true)}.`,
+                headline: "Human-paced swap cadence",
+                detail: `${cadence.totalLifetimeSwaps > 0 ? `${cadence.totalLifetimeSwaps.toLocaleString("en-US")} sampled swaps` : `${uniqueRecentTxCount} recent txs`} with no automated burst.`,
               };
 
-    const cadenceAndFunding: PreCopyCheckItem =
-      inboundFundedSymbols.length > 0
+    const skillVsOneHit: PreCopyCheckItem =
+      effectiveOperator?.kind === "app_relayer"
+        ? {
+            status: "fail",
+            headline: "Aggregated operator PnL (not 1 trader)",
+            detail: `Headline ${formatCompactUsd(realizedPnlUsd, true)} combines fills from thousands of app users; repeatable skill check does not apply.`,
+          }
+        : realizedPnlUsd === null
+          ? {
+              status: "unavailable",
+              headline: "Lifetime PnL unavailable",
+              detail: "Upstream wallet PnL was not returned.",
+            }
+          : exTop1.profitableTokenCount === 0 && realizedPnlUsd === 0
+            ? {
+                status: "unavailable",
+                headline: "No profitable closed tokens in sample",
+                detail: "0 realized profit across sampled Solana token stats.",
+              }
+            : realizedPnlUsd < 0
+              ? {
+                  status: "fail",
+                  headline: `Negative realized PnL (${formatCompactUsd(realizedPnlUsd, true)})`,
+                  detail: "Lifetime DEX realized PnL is below $0.",
+                }
+              : exTop1.isOneHitWonder
+                ? {
+                    status: "warn",
+                    headline: `One-hit wonder: ${exTop1.topTokenSharePct?.toFixed(0) ?? ">70"}% from ${formatTicker(exTop1.topTokenSymbol, "1 coin")}`,
+                    detail: `Total realized ${formatCompactUsd(realizedPnlUsd, true)} drops to ${formatCompactUsd(exTop1.realizedPnlExTop1Usd, true)} excluding ${formatTicker(exTop1.topTokenSymbol)} (top-30 sampled tokens).`,
+                  }
+                : {
+                    status: "pass",
+                    headline: `Diversified across ${exTop1.profitableTokenCount} winners (top-30 sample)`,
+                    detail: `Total realized ${formatCompactUsd(realizedPnlUsd, true)} · Ex-Top1 ${formatCompactUsd(exTop1.realizedPnlExTop1Usd, true)} across top-30 sampled tokens.`,
+                  };
+
+    const cadenceAndFunding: PreCopyCheckItem = hasBurst
+      ? {
+          status: "fail",
+          headline: `Burst pace: ${txTimestampsMs.length} txs in ${formattedSpanLabel}`,
+          detail:
+            "6+ distinct transactions landed inside 2 minutes — manual copy-trading cannot match this execution burst.",
+        }
+      : inboundFundedSymbols.length > 0
         ? {
             status: "warn",
             headline: `Inbound transfers matched sold tokens (${inboundFundedSymbols.slice(0, 2).join(", ")})`,
             detail:
               "Some sold tokens arrived via wallet transfers prior to recent sells instead of clean DEX buys.",
           }
-        : spanHours !== null
+        : spanSeconds !== null
           ? {
               status: "pass",
-              headline: `${txTimestampsMs.length} swaps across ${spanHours}h`,
+              headline: `${txTimestampsMs.length} unique txs across ${formattedSpanLabel}`,
               detail:
                 estimatedTradesPerDay !== null
-                  ? `Approx. ${estimatedTradesPerDay.toFixed(1)} swaps/day pace · No inbound dump matches.`
-                  : "Clean recent DEX funding trail.",
+                  ? `Approx. ${estimatedTradesPerDay.toFixed(1)} txs/day pace · No inbound dump matches.`
+                  : "Short recent window (<5m); no inbound dump matches.",
             }
           : {
               status: "unavailable",
               headline: "Recent swap cadence sparse",
-              detail: "Too few recent swaps to compute time span.",
+              detail: "Too few recent unique swaps to compute time span.",
             };
 
     const drag30Val = latencyPresets.find((p) => p.delaySec === 30)?.avgDragBps ?? null;
     const measuredDelay: PreCopyCheckItem = overrideMeasuredDelay
       ? overrideMeasuredDelay
-      : ohlcvMatchedTrades === 0 || drag30Val === null
+      : uniqueRecentTxCount === 0
         ? {
             status: "unavailable",
-            headline: "No 1m candles matched recent swaps",
-            detail: `${unmeasuredTrades} recent swaps fell outside CoinGecko's 1m OHLCV window. We show "No 1m candle" instead of guessing.`,
+            headline: "No recent swaps to measure delay",
+            detail:
+              "0 recent DEX swaps returned in CoinGecko's live window; latency drag cannot be measured.",
           }
-        : {
-            status: drag30Val >= 400 ? "fail" : drag30Val >= 275 ? "warn" : "pass",
-            headline: `+30s real lag: -${(drag30Val / 100).toFixed(2)}% (n=${ohlcvMatchedTrades}/${replays.length})`,
-            detail: `Measured strictly from aligned CoinGecko 1m pool candles (${unmeasuredTrades} unmeasured rows excluded from avg).`,
-          };
+        : uniqueMeasuredTxCount === 0 || drag30Val === null
+          ? {
+              status: "unavailable",
+              headline: "No 1m candles matched recent swaps",
+              detail: `${unmeasuredTrades} recent swap legs fell outside CoinGecko's 1m OHLCV window. We show "No 1m candle" instead of guessing.`,
+            }
+          : hasLowFillCoverage
+            ? {
+                status: drag30Val >= 400 ? "fail" : "warn",
+                headline: `+30s 1m-candle est: -${(drag30Val / 100).toFixed(2)}% (low sample n=${uniqueMeasuredTxCount}/${uniqueRecentTxCount} txs)`,
+                detail: `Only ${uniqueMeasuredTxCount} of ${uniqueRecentTxCount} unique txs matched 1m OHLCV candles (${Math.round(fillCoverageRatio * 100)}%). Green status withheld until >=40% of recent txs match.`,
+              }
+            : {
+                status: drag30Val >= 400 ? "fail" : drag30Val >= 275 ? "warn" : "pass",
+                headline: `+30s 1m-candle est: -${(drag30Val / 100).toFixed(2)}% (n=${uniqueMeasuredTxCount}/${uniqueRecentTxCount} txs)`,
+                detail: `Estimated strictly from aligned CoinGecko 1m pool candles (${unmeasuredTrades} unmeasured legs excluded).`,
+              };
 
     return {
       humanVsBot,
@@ -2193,12 +2535,12 @@ export function simulateWalletCopyLatency(params: {
   };
 
   // Fail-closed Copyability Score: require valid PnL, valid Trades, finite realized PnL,
-  // and either >=1 priced swap OR an unmistakable bot/relayer flag
+  // and either >=1 priced swap, historical lifetime swap history, OR an automated bot/relayer flag
   const hasCoreCoverage =
     effectivePnlStatus === "ok" &&
     realizedPnlUsd !== null &&
     tradesStatus === "ok" &&
-    (pricedReplays.length > 0 || isAutomatedOperator);
+    (pricedReplays.length > 0 || isAutomatedOperator || totalLifetimeSwaps > 0);
 
   if (!hasCoreCoverage) {
     const insufficientFlags: string[] = [];
@@ -2208,7 +2550,7 @@ export function simulateWalletCopyLatency(params: {
       );
     } else if (replays.length === 0) {
       insufficientFlags.push(
-        "No recent non-anomalous DEX swaps available to verify execution cadence"
+        "No DEX swap history available to score copyability safely"
       );
     } else {
       insufficientFlags.push(
@@ -2223,6 +2565,7 @@ export function simulateWalletCopyLatency(params: {
 
     return {
       walletAddress: params.walletAddress,
+      fetchedAt: params.fetchedAt ?? new Date().toISOString(),
       copyabilityScore: null,
       verdictLabel: "Insufficient Data",
       verdictTone: "neutral",
@@ -2256,6 +2599,8 @@ export function simulateWalletCopyLatency(params: {
       },
       latencyPresets,
       recentTradesCount: replays.length,
+      uniqueRecentTxCount,
+      uniqueMeasuredTxCount,
       ohlcvMatchedTrades,
       unmeasuredTrades,
       modeledTrades,
@@ -2294,13 +2639,13 @@ export function simulateWalletCopyLatency(params: {
         delta: -22,
       });
       flags.push(
-        `Severe +30s measured slippage drag (${(drag30 / 100).toFixed(2)}% across ${ohlcvMatchedTrades} swaps)`
+        `Severe +30s measured slippage drag (${(drag30 / 100).toFixed(2)}% across ${uniqueMeasuredTxCount} unique txs)`
       );
     } else if (drag30 >= 275) {
       score -= 10;
       scoreBreakdown.push({ label: "Elevated +30s OHLCV drag", delta: -10 });
       flags.push(
-        `Elevated +30s measured slippage drag (${(drag30 / 100).toFixed(2)}% across ${ohlcvMatchedTrades} swaps)`
+        `Elevated +30s measured slippage drag (${(drag30 / 100).toFixed(2)}% across ${uniqueMeasuredTxCount} unique txs)`
       );
     }
   }
@@ -2314,11 +2659,11 @@ export function simulateWalletCopyLatency(params: {
   ) {
     score -= 10;
     scoreBreakdown.push({
-      label: "Portfolio concentrated in thin pools (<$10K)",
+      label: "Portfolio concentrated in low-LP pools (<$10K)",
       delta: -10,
     });
     flags.push(
-      `${thinLiquidityCount} holdings (>=25% of portfolio) sit in thin pools (<$10K reserve)`
+      `${thinLiquidityCount} holdings (>=25% of portfolio) sit in low-liquidity pools (<$10K reserve)`
     );
   }
 
@@ -2339,11 +2684,11 @@ export function simulateWalletCopyLatency(params: {
   if (exTop1.isOneHitWonder && !isAutomatedOperator) {
     score -= 15;
     scoreBreakdown.push({
-      label: `One-hit wonder (${exTop1.topTokenSharePct?.toFixed(0) ?? ">70"}% from $${exTop1.topTokenSymbol ?? "top token"})`,
+      label: `One-hit wonder (${exTop1.topTokenSharePct?.toFixed(0) ?? ">70"}% from ${formatTicker(exTop1.topTokenSymbol, "top token")})`,
       delta: -15,
     });
     flags.push(
-      `One-hit wonder: ${exTop1.topTokenSharePct?.toFixed(0) ?? ">70"}% of winning PnL came from $${exTop1.topTokenSymbol} (ex-Top1: ${formatCompactUsd(exTop1.realizedPnlExTop1Usd, true)})`
+      `One-hit wonder: ${exTop1.topTokenSharePct?.toFixed(0) ?? ">70"}% of positive top-30 PnL came from ${formatTicker(exTop1.topTokenSymbol)} (ex-Top1: ${formatCompactUsd(exTop1.realizedPnlExTop1Usd, true)})`
     );
   }
 
@@ -2383,24 +2728,29 @@ export function simulateWalletCopyLatency(params: {
     flags.unshift(
       effectiveOperator.kind === "app_relayer"
         ? `Not a trader: ${effectiveOperator.label} co-signs orders for many app users across ${effectiveOperator.poolCount ?? "multiple"} pools.`
-        : `Automated operator: ${cadence.totalLifetimeSwaps.toLocaleString("en-US")} swaps across Solana pools cannot be copied manually.`
+        : `Automated operator: ${cadence.totalLifetimeSwaps.toLocaleString("en-US")} sampled swaps cannot be copied manually.`
     );
   } else if (coverage.degraded) {
-    // Partial coverage never receives a green Copyable Cadence badge
-    copyabilityScore = Math.min(69, clampedScore);
-    if (clampedScore > 69) {
+    const maxCap = isHistoricalSwingOnly ? 64 : 69;
+    copyabilityScore = Math.min(maxCap, clampedScore);
+    if (clampedScore > maxCap) {
       scoreBreakdown.push({
-        label: "Partial coverage cap (missing secondary sources)",
+        label: isHistoricalSwingOnly
+          ? "Historical-only cap (0 recent swaps)"
+          : "Partial coverage cap (incomplete 1m candle / upstream checks)",
         delta: copyabilityScore - clampedScore,
       });
     }
     verdictTone = copyabilityScore >= 45 ? "amber" : "red";
-    verdictLabel =
-      copyabilityScore >= 45
+    verdictLabel = isHistoricalSwingOnly
+      ? "Inactive Recently · Historical Only"
+      : copyabilityScore >= 45
         ? "Partial Coverage · Verify Manually"
         : "Uncopyable / High Risk";
     flags.unshift(
-      `Partial upstream coverage (${coverage.missingSources.join(", ")}); green Copyable status withheld`
+      isHistoricalSwingOnly
+        ? `No recent swaps returned in CoinGecko's live window (${cadence.totalLifetimeSwaps.toLocaleString("en-US")} lifetime swaps scored at capped confidence).`
+        : `Partial upstream coverage (${coverage.missingSources.join(", ")}); green Copyable status withheld`
     );
   } else if (
     exTop1.isOneHitWonder &&
@@ -2433,6 +2783,7 @@ export function simulateWalletCopyLatency(params: {
 
   return {
     walletAddress: params.walletAddress,
+    fetchedAt: params.fetchedAt ?? new Date().toISOString(),
     copyabilityScore,
     verdictLabel,
     verdictTone,
@@ -2466,6 +2817,8 @@ export function simulateWalletCopyLatency(params: {
     },
     latencyPresets,
     recentTradesCount: replays.length,
+    uniqueRecentTxCount,
+    uniqueMeasuredTxCount,
     ohlcvMatchedTrades,
     unmeasuredTrades,
     modeledTrades,
