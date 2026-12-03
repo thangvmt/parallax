@@ -98,21 +98,41 @@ function extractFirstPoolAndToken(megafilterJson) {
 }
 
 function extractFirstTraderWallet(topTradersJson) {
-  const rows = Array.isArray(topTradersJson?.data)
-    ? topTradersJson.data
-    : Array.isArray(topTradersJson)
-      ? topTradersJson
-      : [];
+  const rows = Array.isArray(topTradersJson?.data?.attributes?.traders)
+    ? topTradersJson.data.attributes.traders
+    : Array.isArray(topTradersJson?.data)
+      ? topTradersJson.data
+      : Array.isArray(topTradersJson)
+        ? topTradersJson
+        : [];
 
-  for (const row of rows) {
+  const getCandidate = (row) => {
     const attrs = row?.attributes ?? row;
-    const candidate =
+    const raw =
       attrs?.address ??
       attrs?.wallet_address ??
       attrs?.trader_address ??
       row?.id;
-    if (typeof candidate === "string" && candidate.length >= 32) {
-      return candidate.replace(/^solana_/, "");
+    return typeof raw === "string" && raw.length >= 32
+      ? raw.replace(/^solana_/, "")
+      : null;
+  };
+
+  for (const row of rows) {
+    const attrs = row?.attributes ?? row;
+    const buys = Number(attrs?.total_buy_count ?? 0);
+    if (buys > 0 && buys < 5000) {
+      const addr = getCandidate(row);
+      if (addr) {
+        return addr;
+      }
+    }
+  }
+
+  for (const row of rows) {
+    const addr = getCandidate(row);
+    if (addr) {
+      return addr;
     }
   }
   return null;

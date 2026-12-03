@@ -1,9 +1,21 @@
 import "server-only";
+import type {
+  MegafilterResponse,
+  PoolOhlcvResponse,
+  SolanaTokenPriceResponse,
+  TokenInfoResponse,
+  TopHoldersResponse,
+  TopTradersResponse,
+  WalletBalancesResponse,
+  WalletPnlResponse,
+  WalletTradesResponse,
+  WalletTransfersResponse,
+} from "./coingecko-types";
 
 export const COINGECKO_PLACEHOLDER_KEY = "your_coingecko_pro_api_key_here";
 const DEFAULT_BASE_URL = "https://pro-api.coingecko.com/api/v3";
 const SOLANA_NETWORK = "solana";
-const REQUEST_TIMEOUT_MS = 15_000;
+const REQUEST_TIMEOUT_MS = 25_000;
 const MAX_RETRY_AFTER_MS = 3_000;
 
 export class CoinGeckoConfigError extends Error {
@@ -154,7 +166,7 @@ export async function cgFetch<T = unknown>(
 }
 
 export async function getSolanaTokenPrice(tokenAddress: string) {
-  return cgFetch(
+  return cgFetch<SolanaTokenPriceResponse>(
     `/onchain/simple/networks/${SOLANA_NETWORK}/token_price/${encodeURIComponent(tokenAddress)}`,
     { include_24hr_price_change: true },
     { revalidateSeconds: 30 }
@@ -162,7 +174,7 @@ export async function getSolanaTokenPrice(tokenAddress: string) {
 }
 
 export async function getSolanaMegafilterPools(params?: QueryParams) {
-  return cgFetch(
+  return cgFetch<MegafilterResponse>(
     "/onchain/pools/megafilter",
     {
       networks: SOLANA_NETWORK,
@@ -180,7 +192,7 @@ export async function getSolanaMegafilterPools(params?: QueryParams) {
 }
 
 export async function getSolanaTokenInfo(tokenAddress: string) {
-  return cgFetch(
+  return cgFetch<TokenInfoResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/tokens/${encodeURIComponent(tokenAddress)}/info`,
     undefined,
     { revalidateSeconds: 120 }
@@ -188,7 +200,7 @@ export async function getSolanaTokenInfo(tokenAddress: string) {
 }
 
 export async function getSolanaTopHolders(tokenAddress: string, holders = 20) {
-  return cgFetch(
+  return cgFetch<TopHoldersResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/tokens/${encodeURIComponent(tokenAddress)}/top_holders`,
     { holders },
     { revalidateSeconds: 120 }
@@ -196,7 +208,7 @@ export async function getSolanaTopHolders(tokenAddress: string, holders = 20) {
 }
 
 export async function getSolanaTopTraders(tokenAddress: string, traders = 20) {
-  return cgFetch(
+  return cgFetch<TopTradersResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/tokens/${encodeURIComponent(tokenAddress)}/top_traders`,
     { traders, sort: "realized_pnl_usd_desc" },
     { revalidateSeconds: 120 }
@@ -204,7 +216,7 @@ export async function getSolanaTopTraders(tokenAddress: string, traders = 20) {
 }
 
 export async function getSolanaWalletPnl(walletAddress: string, perPage = 50) {
-  return cgFetch(
+  return cgFetch<WalletPnlResponse>(
     `/onchain/wallets/${encodeURIComponent(walletAddress)}/pnl`,
     { networks: SOLANA_NETWORK, sort: "total_buy_usd_desc", per_page: perPage },
     { revalidateSeconds: 120 }
@@ -212,7 +224,7 @@ export async function getSolanaWalletPnl(walletAddress: string, perPage = 50) {
 }
 
 export async function getSolanaWalletTrades(walletAddress: string) {
-  return cgFetch(
+  return cgFetch<WalletTradesResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/wallets/${encodeURIComponent(walletAddress)}/trades`,
     undefined,
     { revalidateSeconds: 60 }
@@ -220,7 +232,7 @@ export async function getSolanaWalletTrades(walletAddress: string) {
 }
 
 export async function getSolanaWalletTransfers(walletAddress: string) {
-  return cgFetch(
+  return cgFetch<WalletTransfersResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/wallets/${encodeURIComponent(walletAddress)}/transfers`,
     undefined,
     { revalidateSeconds: 120 }
@@ -228,7 +240,7 @@ export async function getSolanaWalletTransfers(walletAddress: string) {
 }
 
 export async function getSolanaWalletBalances(walletAddress: string) {
-  return cgFetch(
+  return cgFetch<WalletBalancesResponse>(
     `/onchain/wallets/${encodeURIComponent(walletAddress)}/balances`,
     { networks: SOLANA_NETWORK, per_page: 50 },
     { revalidateSeconds: 60 }
@@ -241,7 +253,7 @@ export async function getSolanaPoolOhlcv(
   aggregate = 1,
   limit = 100
 ) {
-  return cgFetch(
+  return cgFetch<PoolOhlcvResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/pools/${encodeURIComponent(poolAddress)}/ohlcv/${timeframe}`,
     { aggregate, limit },
     { revalidateSeconds: 60 }
