@@ -4,6 +4,7 @@ import {
   CoinGeckoApiError,
   CoinGeckoConfigError,
   RequestBudgetExceededError,
+  UpstreamBudgetExceededError,
   getSolanaMegafilterPools,
   toXrayTrace,
 } from "@/lib/coingecko";
@@ -16,11 +17,11 @@ import {
   CoalescedCache,
   applyCacheHeaders,
   checkRateLimit,
-  consumeUpstreamBudget,
   getClientIp,
   noStoreJson,
   rateLimitResponse,
 } from "@/lib/rate-limit";
+import { validateMegafilterPayload } from "@/lib/schemas";
 
 export const maxDuration = 30;
 
@@ -55,42 +56,34 @@ export async function GET(request: NextRequest) {
 
   try {
     const result = await trendingCache.getOrRun("trending", async () => {
-      const budget = consumeUpstreamBudget(1);
-      if (!budget.allowed) {
+      const res = await getSolanaMegafilterPools(undefined, {
+        deadlineMs: Date.now() + 20_000,
+      });
+
+      const validated = validateMegafilterPayload(res.data);
+      if (!validated) {
         return {
           cacheable: false,
           ttlMs: 0,
           value: {
-            status: 429,
-            retryAfter: budget.resetSec,
+            status: 502,
             cacheable: false,
             body: {
-              error: `Shared API budget reached. Please wait ${budget.resetSec}s and retry.`,
+              error: "Upstream Solana market data returned an invalid schema.",
             },
           },
         };
       }
 
-      const res = await getSolanaMegafilterPools(undefined, {
-        deadlineMs: Date.now() + 20_000,
-      });
-
       const includedMap = new Map<string, Record<string, unknown>>();
-      const rawIncluded = Array.isArray(res.data?.included)
-        ? res.data.included
-        : [];
-      for (const item of rawIncluded) {
-        if (item && typeof item.id === "string") {
-          includedMap.set(item.id, item.attributes ?? {});
-        }
+      for (const item of validated.included ?? []) {
+        includedMap.set(item.id, item.attributes ?? {});
       }
 
       const seenTokens = new Set<string>();
       const items: TrendingPoolToken[] = [];
-      const rawPools = Array.isArray(res.data?.data) ? res.data.data : [];
 
-      for (const pool of rawPools) {
-        if (!pool || typeof pool !== "object" || !pool.attributes) continue;
+      for (const pool of validated.data) {
         const baseId = pool.relationships?.base_token?.data?.id ?? "";
         const tokenAddress = baseId.replace(/^solana_/, "");
         if (!tokenAddress || seenTokens.has(tokenAddress)) {
@@ -143,12 +136,13 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      const cacheable = items.length > 0;
       return {
-        cacheable: true,
-        ttlMs: 45_000,
+        cacheable,
+        ttlMs: cacheable ? 45_000 : 0,
         value: {
           status: 200,
-          cacheable: true,
+          cacheable,
           body: {
             items,
             xray: [
@@ -171,10 +165,19 @@ export async function GET(request: NextRequest) {
       return resp;
     }
 
+    if (!result.cacheable) {
+      return noStoreJson(result.body, 200);
+    }
+
     return applyCacheHeaders(NextResponse.json(result.body), 60, 300);
   } catch (err) {
     if (err instanceof CoinGeckoConfigError) {
       return noStoreJson({ error: err.message }, 503);
+    }
+    if (err instanceof UpstreamBudgetExceededError) {
+      const resp = noStoreJson({ error: err.message }, 429);
+      resp.headers.set("Retry-After", String(err.resetSec));
+      return resp;
     }
     if (err instanceof RequestBudgetExceededError) {
       return noStoreJson(

@@ -12,7 +12,12 @@ import type {
   WalletTradesResponse,
   WalletTransfersResponse,
 } from "./coingecko-types";
+import {
+  UpstreamBudgetExceededError,
+  consumeSharedUpstreamBudget,
+} from "./rate-limit";
 
+export { UpstreamBudgetExceededError };
 export type { ApiXrayTrace };
 
 export const COINGECKO_PLACEHOLDER_KEY = "your_coingecko_pro_api_key_here";
@@ -61,7 +66,6 @@ export interface CoinGeckoResponse<T = unknown> {
 export type QueryParams = Record<string, string | number | boolean | undefined>;
 
 export interface CoinGeckoFetchOptions {
-  revalidateSeconds?: number;
   deadlineMs?: number;
   allowRetry?: boolean;
 }
@@ -173,34 +177,48 @@ export async function cgFetch<T = unknown>(
   const startedAt = Date.now();
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    let attemptTimeoutMs = REQUEST_TIMEOUT_MS;
     if (options?.deadlineMs !== undefined) {
-      const remainingMs = options.deadlineMs - Date.now();
-      if (remainingMs < 1_000) {
+      const remainingBeforeBudget = options.deadlineMs - Date.now();
+      if (remainingBeforeBudget < 1_000) {
         throw new RequestBudgetExceededError(
           "Request latency budget exhausted before upstream call."
         );
       }
-      attemptTimeoutMs = Math.min(REQUEST_TIMEOUT_MS, remainingMs);
     }
 
-    const fetchInit: RequestInit & { next?: { revalidate: number } } = {
+    // Meter every physical HTTP attempt (including retry) before hitting CoinGecko
+    const budget = await consumeSharedUpstreamBudget(
+      1,
+      undefined,
+      options?.deadlineMs
+    );
+    if (!budget.allowed) {
+      throw new UpstreamBudgetExceededError(budget.resetSec);
+    }
+
+    let attemptTimeoutMs = REQUEST_TIMEOUT_MS;
+    if (options?.deadlineMs !== undefined) {
+      const remainingAfterBudget = options.deadlineMs - Date.now();
+      if (remainingAfterBudget < 1_000) {
+        throw new RequestBudgetExceededError(
+          "Request latency budget exhausted before upstream call."
+        );
+      }
+      attemptTimeoutMs = Math.min(REQUEST_TIMEOUT_MS, remainingAfterBudget);
+    }
+
+    // Always use cache: "no-store" so Next.js 16.5 never triggers stale background revalidation without AbortSignal
+    const res = await fetch(url, {
       method: "GET",
       redirect: "error",
+      cache: "no-store",
       headers: {
         accept: "application/json",
         "x-cg-pro-api-key": apiKey,
       },
       signal: AbortSignal.timeout(attemptTimeoutMs),
-    };
+    });
 
-    if (typeof options?.revalidateSeconds === "number") {
-      fetchInit.next = { revalidate: options.revalidateSeconds };
-    } else {
-      fetchInit.cache = "no-store";
-    }
-
-    const res = await fetch(url, fetchInit);
     if (res.ok) {
       let parsed: unknown;
       try {
@@ -212,7 +230,11 @@ export async function cgFetch<T = unknown>(
           endpoint
         );
       }
-      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      if (
+        typeof parsed !== "object" ||
+        parsed === null ||
+        Array.isArray(parsed)
+      ) {
         throw new CoinGeckoApiError(
           `Unexpected JSON shape returned from CoinGecko API for ${endpoint}`,
           502,
@@ -276,7 +298,7 @@ export async function getSolanaMegafilterPools(
       include: "base_token",
       ...params,
     },
-    { revalidateSeconds: 60, ...fetchOpts }
+    { ...fetchOpts }
   );
 }
 
@@ -287,7 +309,7 @@ export async function getSolanaTokenInfo(
   return cgFetch<TokenInfoResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/tokens/${encodeURIComponent(tokenAddress)}/info`,
     undefined,
-    { revalidateSeconds: 120, ...fetchOpts }
+    { ...fetchOpts }
   );
 }
 
@@ -299,7 +321,7 @@ export async function getSolanaTopHolders(
   return cgFetch<TopHoldersResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/tokens/${encodeURIComponent(tokenAddress)}/top_holders`,
     { holders },
-    { revalidateSeconds: 120, ...fetchOpts }
+    { ...fetchOpts }
   );
 }
 
@@ -311,7 +333,7 @@ export async function getSolanaTopTraders(
   return cgFetch<TopTradersResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/tokens/${encodeURIComponent(tokenAddress)}/top_traders`,
     { traders, sort: "realized_pnl_usd_desc" },
-    { revalidateSeconds: 120, ...fetchOpts }
+    { ...fetchOpts }
   );
 }
 
@@ -323,7 +345,7 @@ export async function getSolanaWalletPnl(
   return cgFetch<WalletPnlResponse>(
     `/onchain/wallets/${encodeURIComponent(walletAddress)}/pnl`,
     { networks: SOLANA_NETWORK, sort: "total_buy_usd_desc", per_page: perPage },
-    { revalidateSeconds: 120, ...fetchOpts }
+    { ...fetchOpts }
   );
 }
 
@@ -334,7 +356,7 @@ export async function getSolanaWalletTrades(
   return cgFetch<WalletTradesResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/wallets/${encodeURIComponent(walletAddress)}/trades`,
     undefined,
-    { revalidateSeconds: 60, ...fetchOpts }
+    { ...fetchOpts }
   );
 }
 
@@ -345,7 +367,7 @@ export async function getSolanaWalletTransfers(
   return cgFetch<WalletTransfersResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/wallets/${encodeURIComponent(walletAddress)}/transfers`,
     undefined,
-    { revalidateSeconds: 120, ...fetchOpts }
+    { ...fetchOpts }
   );
 }
 
@@ -356,7 +378,7 @@ export async function getSolanaWalletBalances(
   return cgFetch<WalletBalancesResponse>(
     `/onchain/wallets/${encodeURIComponent(walletAddress)}/balances`,
     { networks: SOLANA_NETWORK, per_page: 50 },
-    { revalidateSeconds: 60, ...fetchOpts }
+    { ...fetchOpts }
   );
 }
 
@@ -367,7 +389,7 @@ export async function getSolanaTokenOverview(
   return cgFetch<TokenOverviewResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/tokens/${encodeURIComponent(tokenAddress)}`,
     { include: "top_pools" },
-    { revalidateSeconds: 60, ...fetchOpts }
+    { ...fetchOpts }
   );
 }
 
@@ -392,7 +414,6 @@ export async function getSolanaPoolOhlcv(
       include_empty_intervals: opts?.includeEmptyIntervals ? "true" : undefined,
     },
     {
-      revalidateSeconds: 120,
       deadlineMs: opts?.deadlineMs,
       allowRetry: opts?.allowRetry,
     }

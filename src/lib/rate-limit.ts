@@ -15,11 +15,90 @@ interface BudgetRecord {
 const upstreamBudgetWindow: BudgetRecord[] = [];
 let activeAuditSlots = 0;
 
+export class UpstreamBudgetExceededError extends Error {
+  readonly resetSec: number;
+
+  constructor(
+    resetSec = 10,
+    message = `Shared API budget reached. Please wait ${resetSec}s and retry.`
+  ) {
+    super(message);
+    this.name = "UpstreamBudgetExceededError";
+    this.resetSec = resetSec;
+  }
+}
+
+export interface SharedBudgetResult {
+  allowed: boolean;
+  remaining: number;
+  resetSec: number;
+  backend: "redis" | "local" | "redis_error" | "unconfigured_fail_closed";
+}
+
 function readPositiveIntEnv(name: string, fallback: number): number {
   const raw = process.env[name]?.trim();
   if (!raw) return fallback;
   const parsed = Number(raw);
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+}
+
+function isDisallowedPrivateHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    !host ||
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "0.0.0.0" ||
+    host === "::1" ||
+    host === "::" ||
+    host.startsWith("fe80:") ||
+    host.startsWith("fc") ||
+    host.startsWith("fd")
+  ) {
+    return true;
+  }
+
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4Match) {
+    const [a, b] = [Number(ipv4Match[1]), Number(ipv4Match[2])];
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function validateUpstashRestUrl(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new Error("Invalid UPSTASH_REDIS_REST_URL.");
+  }
+
+  if (parsed.protocol !== "https:") {
+    throw new Error("UPSTASH_REDIS_REST_URL must use https://.");
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error(
+      "UPSTASH_REDIS_REST_URL must not contain credentials, query params, or fragments."
+    );
+  }
+  if (isDisallowedPrivateHost(parsed.hostname)) {
+    throw new Error("UPSTASH_REDIS_REST_URL host is not permitted.");
+  }
+
+  const cleanPath = parsed.pathname.replace(/\/+$/, "");
+  return `${parsed.origin}${cleanPath}`;
 }
 
 export function getClientIp(request: NextRequest): string {
@@ -53,7 +132,6 @@ export function checkRateLimit(
   entry.timestamps = entry.timestamps.filter((t) => now - t < windowMs);
 
   if (!existing && buckets.size >= MAX_BUCKETS) {
-    // Sweep expired buckets first
     for (const [k, item] of buckets.entries()) {
       const fresh = item.timestamps.filter((t) => now - t < windowMs);
       if (fresh.length === 0) {
@@ -62,7 +140,6 @@ export function checkRateLimit(
         item.timestamps = fresh;
       }
     }
-    // Enforce hard cap via LRU eviction if still full
     while (buckets.size >= MAX_BUCKETS) {
       const oldestKey = buckets.keys().next().value;
       if (oldestKey === undefined) break;
@@ -70,7 +147,6 @@ export function checkRateLimit(
     }
   }
 
-  // Refresh LRU order on access
   if (existing) {
     buckets.delete(key);
   }
@@ -134,6 +210,104 @@ export function consumeUpstreamBudget(
     allowed: true,
     remaining: Math.max(0, maxPerMin - used - safeCost),
     resetSec: Math.ceil(windowMs / 1_000),
+  };
+}
+
+export async function consumeSharedUpstreamBudget(
+  cost = 1,
+  maxPerMin = readPositiveIntEnv("COINGECKO_BUDGET_PER_MIN", 180),
+  deadlineMs?: number
+): Promise<SharedBudgetResult> {
+  const safeCost = Math.max(1, Math.round(cost));
+  const upstashUrlRaw = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  const requireShared = process.env.PARALLAX_REQUIRE_SHARED_BUDGET === "true";
+
+  if (upstashUrlRaw && upstashToken) {
+    try {
+      const cleanUrl = validateUpstashRestUrl(upstashUrlRaw);
+      const remainingMs =
+        deadlineMs !== undefined ? deadlineMs - Date.now() : 1_500;
+      if (remainingMs < 500) {
+        if (requireShared) {
+          return {
+            allowed: false,
+            remaining: 0,
+            resetSec: 5,
+            backend: "redis_error",
+          };
+        }
+        return {
+          ...consumeUpstreamBudget(safeCost, maxPerMin),
+          backend: "local",
+        };
+      }
+
+      const timeoutMs = Math.min(1_500, remainingMs);
+      const minuteBucket = Math.floor(Date.now() / 60_000);
+      const key = `parallax:cg:min:${minuteBucket}`;
+      const resetSec = Math.max(1, 60 - (Math.floor(Date.now() / 1_000) % 60));
+
+      const res = await fetch(`${cleanUrl}/pipeline`, {
+        method: "POST",
+        redirect: "error",
+        cache: "no-store",
+        headers: {
+          authorization: `Bearer ${upstashToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify([
+          ["INCRBY", key, safeCost],
+          ["EXPIRE", key, 65, "NX"],
+        ]),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+      if (res.ok) {
+        const json = (await res.json()) as unknown;
+        if (Array.isArray(json) && json.length >= 1) {
+          const first = json[0] as { result?: unknown } | null;
+          const count = Number(first?.result);
+          if (Number.isFinite(count) && count >= safeCost) {
+            return {
+              allowed: count <= maxPerMin,
+              remaining: Math.max(0, maxPerMin - count),
+              resetSec,
+              backend: "redis",
+            };
+          }
+        }
+      }
+    } catch {
+      // Handled below via fail-closed flag or local fallback
+    }
+
+    if (requireShared) {
+      return {
+        allowed: false,
+        remaining: 0,
+        resetSec: 5,
+        backend: "redis_error",
+      };
+    }
+    return {
+      ...consumeUpstreamBudget(safeCost, maxPerMin),
+      backend: "local",
+    };
+  }
+
+  if (requireShared) {
+    return {
+      allowed: false,
+      remaining: 0,
+      resetSec: 5,
+      backend: "unconfigured_fail_closed",
+    };
+  }
+
+  return {
+    ...consumeUpstreamBudget(safeCost, maxPerMin),
+    backend: "local",
   };
 }
 

@@ -4,6 +4,7 @@ import {
   CoinGeckoApiError,
   CoinGeckoConfigError,
   RequestBudgetExceededError,
+  UpstreamBudgetExceededError,
   getSolanaTokenInfo,
   getSolanaTokenOverview,
   getSolanaTopHolders,
@@ -17,11 +18,16 @@ import {
   acquireAuditSlot,
   applyCacheHeaders,
   checkRateLimit,
-  consumeUpstreamBudget,
   getClientIp,
   noStoreJson,
   rateLimitResponse,
 } from "@/lib/rate-limit";
+import {
+  validateTokenInfoPayload,
+  validateTokenOverviewPayload,
+  validateTopHoldersPayload,
+  validateTopTradersPayload,
+} from "@/lib/schemas";
 import { inspectSolanaAccount, isValidSolanaAddress } from "@/lib/solana";
 
 export const maxDuration = 30;
@@ -78,22 +84,6 @@ export async function GET(request: NextRequest) {
       }
 
       try {
-        const budget = consumeUpstreamBudget(4);
-        if (!budget.allowed) {
-          return {
-            cacheable: false,
-            ttlMs: 0,
-            value: {
-              status: 429,
-              retryAfter: budget.resetSec,
-              cacheable: false,
-              body: {
-                error: `Shared API budget reached. Please wait ${budget.resetSec}s and retry.`,
-              },
-            },
-          };
-        }
-
         const deadlineMs = Date.now() + 23_000;
         const rpcDeadline = Math.min(deadlineMs, Date.now() + 4_000);
         const encodedAddr = encodeURIComponent(address);
@@ -111,42 +101,73 @@ export async function GET(request: NextRequest) {
         const missingSources: string[] = [];
         let degraded = false;
 
-        const tokenOverview =
-          overviewRes.status === "fulfilled" ? overviewRes.value.data : null;
+        let tokenOverview = null;
         if (overviewRes.status === "fulfilled") {
-          xray.push(
-            toXrayTrace(
-              "Token Market & Top Pools",
-              "https://docs.coingecko.com/reference/token-data-contract-address",
-              overviewRes.value
-            )
-          );
+          tokenOverview = validateTokenOverviewPayload(overviewRes.value.data);
+          if (tokenOverview) {
+            xray.push(
+              toXrayTrace(
+                "Token Market & Top Pools",
+                "https://docs.coingecko.com/reference/token-data-contract-address",
+                overviewRes.value
+              )
+            );
+          } else {
+            degraded = true;
+            missingSources.push("Token Market Overview (invalid schema)");
+            xray.push({
+              label: "Token Market & Top Pools",
+              endpoint: overviewRes.value.endpoint,
+              latencyMs: overviewRes.value.latencyMs,
+              fetchedAt: overviewRes.value.fetchedAt,
+              docsUrl:
+                "https://docs.coingecko.com/reference/token-data-contract-address",
+              ok: false,
+              note: "Upstream returned incomplete schema.",
+            });
+          }
         } else {
           degraded = true;
           missingSources.push("Token Market Overview");
         }
 
-        const tokenInfo =
-          infoRes.status === "fulfilled" ? infoRes.value.data : null;
+        let tokenInfo = null;
         if (infoRes.status === "fulfilled") {
-          xray.push(
-            toXrayTrace(
-              "Token Security & GT Score",
-              "https://docs.coingecko.com/reference/token-info-contract-address",
-              infoRes.value
-            )
-          );
+          tokenInfo = validateTokenInfoPayload(infoRes.value.data);
+          if (tokenInfo) {
+            xray.push(
+              toXrayTrace(
+                "Token Security & GT Score",
+                "https://docs.coingecko.com/reference/token-info-contract-address",
+                infoRes.value
+              )
+            );
+          } else {
+            degraded = true;
+            missingSources.push("Token Info (invalid schema)");
+            xray.push({
+              label: "Token Security & GT Score",
+              endpoint: infoRes.value.endpoint,
+              latencyMs: infoRes.value.latencyMs,
+              fetchedAt: infoRes.value.fetchedAt,
+              docsUrl:
+                "https://docs.coingecko.com/reference/token-info-contract-address",
+              ok: false,
+              note: "Upstream returned incomplete schema.",
+            });
+          }
         } else {
           degraded = true;
           missingSources.push("Token Info");
         }
 
         if (!tokenOverview && !tokenInfo) {
-          const anyConfigErr =
-            (overviewRes.status === "rejected" &&
-              overviewRes.reason instanceof CoinGeckoConfigError) ||
-            (infoRes.status === "rejected" &&
-              infoRes.reason instanceof CoinGeckoConfigError);
+          const coreResults = [overviewRes, infoRes];
+          const anyConfigErr = coreResults.some(
+            (r) =>
+              r.status === "rejected" &&
+              r.reason instanceof CoinGeckoConfigError
+          );
           if (anyConfigErr) {
             return {
               cacheable: false,
@@ -158,6 +179,26 @@ export async function GET(request: NextRequest) {
               },
             };
           }
+
+          const budgetErr = coreResults.find(
+            (r) =>
+              r.status === "rejected" &&
+              r.reason instanceof UpstreamBudgetExceededError
+          );
+          if (budgetErr && budgetErr.status === "rejected") {
+            const err = budgetErr.reason as UpstreamBudgetExceededError;
+            return {
+              cacheable: false,
+              ttlMs: 0,
+              value: {
+                status: 429,
+                retryAfter: err.resetSec,
+                cacheable: false,
+                body: { error: err.message },
+              },
+            };
+          }
+
           const bothNotFound =
             overviewRes.status === "rejected" &&
             infoRes.status === "rejected" &&
@@ -165,7 +206,7 @@ export async function GET(request: NextRequest) {
             isNotFoundLikeError(infoRes.reason);
 
           if (!bothNotFound) {
-            const anyBudgetOrThrottle = [overviewRes, infoRes].some(
+            const anyBudgetOrThrottle = coreResults.some(
               (r) =>
                 r.status === "rejected" &&
                 (r.reason instanceof RequestBudgetExceededError ||
@@ -200,16 +241,31 @@ export async function GET(request: NextRequest) {
           };
         }
 
-        const topHolders =
-          holdersRes.status === "fulfilled" ? holdersRes.value.data : null;
+        let topHolders = null;
         if (holdersRes.status === "fulfilled") {
-          xray.push(
-            toXrayTrace(
-              "Top Holders Concentration",
-              "https://docs.coingecko.com/reference/top-token-holders-token-address",
-              holdersRes.value
-            )
-          );
+          topHolders = validateTopHoldersPayload(holdersRes.value.data);
+          if (topHolders) {
+            xray.push(
+              toXrayTrace(
+                "Top Holders Concentration",
+                "https://docs.coingecko.com/reference/top-token-holders-token-address",
+                holdersRes.value
+              )
+            );
+          } else {
+            degraded = true;
+            missingSources.push("Top Holders (invalid schema)");
+            xray.push({
+              label: "Top Holders Concentration",
+              endpoint: holdersRes.value.endpoint,
+              latencyMs: holdersRes.value.latencyMs,
+              fetchedAt: holdersRes.value.fetchedAt,
+              docsUrl:
+                "https://docs.coingecko.com/reference/top-token-holders-token-address",
+              ok: false,
+              note: "Upstream returned incomplete schema.",
+            });
+          }
         } else {
           degraded = true;
           missingSources.push("Top Holders");
@@ -218,14 +274,31 @@ export async function GET(request: NextRequest) {
         let topTraders = null;
         let topTradersUnavailableReason: string | null = null;
         if (tradersRes.status === "fulfilled") {
-          topTraders = tradersRes.value.data;
-          xray.push(
-            toXrayTrace(
-              "Top Traders Leaderboard",
-              "https://docs.coingecko.com/reference/top-token-traders-token-address",
-              tradersRes.value
-            )
-          );
+          topTraders = validateTopTradersPayload(tradersRes.value.data);
+          if (topTraders) {
+            xray.push(
+              toXrayTrace(
+                "Top Traders Leaderboard",
+                "https://docs.coingecko.com/reference/top-token-traders-token-address",
+                tradersRes.value
+              )
+            );
+          } else {
+            degraded = true;
+            missingSources.push("Top Traders (invalid schema)");
+            topTradersUnavailableReason =
+              "Top Traders upstream payload returned an incomplete structure.";
+            xray.push({
+              label: "Top Traders Leaderboard",
+              endpoint: tradersRes.value.endpoint,
+              latencyMs: tradersRes.value.latencyMs,
+              fetchedAt: tradersRes.value.fetchedAt,
+              docsUrl:
+                "https://docs.coingecko.com/reference/top-token-traders-token-address",
+              ok: false,
+              note: topTradersUnavailableReason,
+            });
+          }
         } else {
           const reason = tradersRes.reason;
           const status = reason instanceof CoinGeckoApiError ? reason.status : 0;
@@ -250,6 +323,8 @@ export async function GET(request: NextRequest) {
           });
         }
 
+        const rpcErrored =
+          rpcRes.status === "rejected" || Boolean(rpcRes.value.rpcErrored);
         const rpcMintCheck =
           rpcRes.status === "fulfilled" && rpcRes.value.kind === "mint"
             ? {
@@ -269,6 +344,18 @@ export async function GET(request: NextRequest) {
           missingSources,
           rpcMintCheck,
         });
+
+        // Do not CDN-cache unverified mint/freeze authority when RPC fallback errored
+        if (
+          rpcErrored &&
+          (audit.safety.mintAuthority === "unknown" ||
+            audit.safety.freezeAuthority === "unknown")
+        ) {
+          degraded = true;
+          missingSources.push("Solana RPC Mint Authority");
+          audit.degraded = true;
+          audit.missingSources = missingSources;
+        }
 
         const cacheable = !degraded;
         return {

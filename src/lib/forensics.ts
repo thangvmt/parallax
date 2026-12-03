@@ -128,7 +128,12 @@ export interface ScoreBreakdownItem {
   delta: number;
 }
 
-export type SourceStatus = "ok" | "missing" | "error" | "skipped_budget";
+export type SourceStatus =
+  | "ok"
+  | "missing"
+  | "error"
+  | "invalid_schema"
+  | "skipped_budget";
 
 export interface WalletSourceStatusInput {
   pnl?: SourceStatus;
@@ -136,7 +141,7 @@ export interface WalletSourceStatusInput {
   transfers?: SourceStatus;
   balances?: SourceStatus;
   ohlcvRequested?: number;
-  ohlcvSucceeded?: number;
+  ohlcvErroredPools?: number;
   ohlcvSkippedBudget?: boolean;
 }
 
@@ -146,9 +151,11 @@ export interface WalletCoverage {
   transfers: SourceStatus;
   balances: SourceStatus;
   ohlcvRequested: number;
-  ohlcvSucceeded: number;
+  ohlcvUsablePools: number;
+  ohlcvErroredPools: number;
   ohlcvSkippedBudget: boolean;
   pricedTradeCount: number;
+  ohlcvMatchedTradeCount: number;
   degraded: boolean;
   missingSources: string[];
 }
@@ -782,7 +789,7 @@ function getTradeTargetLeg(
   };
 }
 
-function isValidCandleTuple(c: unknown): c is OhlcvCandleTuple {
+export function isValidCandleTuple(c: unknown): c is OhlcvCandleTuple {
   if (!Array.isArray(c) || c.length < 5) {
     return false;
   }
@@ -1325,39 +1332,66 @@ export function simulateWalletCopyLatency(params: {
     }
   );
 
+  const effectivePnlStatus: SourceStatus =
+    pnlStatus === "ok" && realizedPnlUsd === null ? "invalid_schema" : pnlStatus;
+
+  const usablePoolsSet = new Set(
+    replays
+      .filter((r) => r.matchMode === "ohlcv_1m" && r.poolAddress)
+      .map((r) => r.poolAddress)
+  );
+  const ohlcvRequested =
+    params.sourceStatus?.ohlcvRequested ?? Object.keys(params.ohlcvByPool ?? {}).length;
+  const ohlcvErroredPools = params.sourceStatus?.ohlcvErroredPools ?? 0;
+  const ohlcvUsablePools = usablePoolsSet.size;
+  const ohlcvSkippedBudget = Boolean(params.sourceStatus?.ohlcvSkippedBudget);
+
   const missingSources: string[] = [];
-  if (pnlStatus !== "ok") missingSources.push(`Wallet PnL (${pnlStatus})`);
+  if (effectivePnlStatus !== "ok")
+    missingSources.push(`Wallet PnL (${effectivePnlStatus})`);
   if (tradesStatus !== "ok")
     missingSources.push(`Wallet Trades (${tradesStatus})`);
   if (transfersStatus !== "ok")
     missingSources.push(`Token Transfers (${transfersStatus})`);
   if (balancesStatus !== "ok")
     missingSources.push(`Token Balances (${balancesStatus})`);
-  const ohlcvSkippedBudget = Boolean(params.sourceStatus?.ohlcvSkippedBudget);
   if (ohlcvSkippedBudget) {
     missingSources.push("1m OHLCV (latency budget)");
   }
+  if (ohlcvErroredPools > 0) {
+    missingSources.push(
+      `Pool 1m OHLCV (${ohlcvErroredPools}/${Math.max(ohlcvRequested, ohlcvErroredPools)} failed)`
+    );
+  }
+  if (ohlcvRequested > 0 && ohlcvMatchedTrades === 0 && !ohlcvSkippedBudget && ohlcvErroredPools === 0) {
+    missingSources.push("Pool 1m OHLCV (no aligned candles)");
+  }
 
   const coverage: WalletCoverage = {
-    pnl: pnlStatus,
+    pnl: effectivePnlStatus,
     trades: tradesStatus,
     transfers: transfersStatus,
     balances: balancesStatus,
-    ohlcvRequested: params.sourceStatus?.ohlcvRequested ?? Object.keys(params.ohlcvByPool ?? {}).length,
-    ohlcvSucceeded: params.sourceStatus?.ohlcvSucceeded ?? candleMapsByPool.size,
+    ohlcvRequested,
+    ohlcvUsablePools,
+    ohlcvErroredPools,
     ohlcvSkippedBudget,
     pricedTradeCount: pricedReplays.length,
+    ohlcvMatchedTradeCount: ohlcvMatchedTrades,
     degraded: missingSources.length > 0,
     missingSources,
   };
 
-  // Fail-closed Copyability Score: require primary PnL, Trades, and >=1 priced swap
+  // Fail-closed Copyability Score: require valid PnL, valid Trades, finite realized PnL, and >=1 priced swap
   const hasCoreCoverage =
-    pnlStatus === "ok" && tradesStatus === "ok" && pricedReplays.length > 0;
+    effectivePnlStatus === "ok" &&
+    realizedPnlUsd !== null &&
+    tradesStatus === "ok" &&
+    pricedReplays.length > 0;
 
   if (!hasCoreCoverage) {
     const insufficientFlags: string[] = [];
-    if (pnlStatus !== "ok" || tradesStatus !== "ok") {
+    if (effectivePnlStatus !== "ok" || tradesStatus !== "ok") {
       insufficientFlags.push(
         `Insufficient upstream data (${missingSources.join(", ")}) to score copyability safely`
       );

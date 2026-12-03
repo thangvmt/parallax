@@ -4,11 +4,11 @@ import {
   CoalescedCache,
   applyCacheHeaders,
   checkRateLimit,
-  consumeUpstreamBudget,
   getClientIp,
   noStoreJson,
   rateLimitResponse,
 } from "@/lib/rate-limit";
+import { validateTokenOverviewPayload } from "@/lib/schemas";
 import { inspectSolanaAccount, isValidSolanaAddress } from "@/lib/solana";
 
 export const maxDuration = 15;
@@ -64,15 +64,14 @@ export async function GET(request: NextRequest) {
       };
     }
 
-    const canFallbackToCg =
-      deadlineMs - Date.now() >= 2_500 && consumeUpstreamBudget(1).allowed;
-    if (canFallbackToCg) {
+    if (deadlineMs - Date.now() >= 2_500) {
       try {
         const tokenRes = await getSolanaTokenOverview(address, {
           deadlineMs,
           allowRetry: false,
         });
-        if (tokenRes.data?.data?.attributes?.address) {
+        const validated = validateTokenOverviewPayload(tokenRes.data);
+        if (validated) {
           return {
             cacheable: true,
             ttlMs: 120_000,
@@ -80,11 +79,10 @@ export async function GET(request: NextRequest) {
           };
         }
       } catch (err) {
-        const transient = !(
+        const notFound =
           err instanceof CoinGeckoApiError &&
-          (err.status === 400 || err.status === 404 || err.status === 422)
-        );
-        if (transient) {
+          (err.status === 400 || err.status === 404 || err.status === 422);
+        if (!notFound) {
           return {
             cacheable: false,
             ttlMs: 0,

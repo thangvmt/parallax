@@ -4,6 +4,7 @@ import {
   CoinGeckoApiError,
   CoinGeckoConfigError,
   RequestBudgetExceededError,
+  UpstreamBudgetExceededError,
   getSolanaPoolOhlcv,
   getSolanaWalletBalances,
   getSolanaWalletPnl,
@@ -23,11 +24,17 @@ import {
   acquireAuditSlot,
   applyCacheHeaders,
   checkRateLimit,
-  consumeUpstreamBudget,
   getClientIp,
   noStoreJson,
   rateLimitResponse,
 } from "@/lib/rate-limit";
+import {
+  validatePoolOhlcvPayload,
+  validateWalletBalancesPayload,
+  validateWalletPnlPayload,
+  validateWalletTradesPayload,
+  validateWalletTransfersPayload,
+} from "@/lib/schemas";
 import { isValidSolanaAddress } from "@/lib/solana";
 
 export const maxDuration = 30;
@@ -43,20 +50,25 @@ const walletCache = new CoalescedCache<CachedWalletPayload>(150);
 
 function classifyRejection(reason: unknown): {
   status: SourceStatus;
-  transientStatus: number;
+  retryAfter?: number;
   note: string;
 } {
+  if (reason instanceof UpstreamBudgetExceededError) {
+    return {
+      status: "skipped_budget",
+      retryAfter: reason.resetSec,
+      note: "Skipped due to shared API minute budget.",
+    };
+  }
   if (reason instanceof RequestBudgetExceededError) {
     return {
       status: "skipped_budget",
-      transientStatus: 504,
       note: "Skipped to preserve route latency budget.",
     };
   }
   if (reason instanceof CoinGeckoApiError) {
     return {
       status: "error",
-      transientStatus: reason.status,
       note:
         reason.status === 429
           ? "Upstream rate limit encountered."
@@ -65,7 +77,6 @@ function classifyRejection(reason: unknown): {
   }
   return {
     status: "error",
-    transientStatus: 502,
     note: "Upstream request failed.",
   };
 }
@@ -99,30 +110,13 @@ export async function GET(request: NextRequest) {
             retryAfter: 3,
             cacheable: false,
             body: {
-              error:
-                "Audit capacity reached. Please retry in a few seconds.",
+              error: "Audit capacity reached. Please retry in a few seconds.",
             },
           },
         };
       }
 
       try {
-        const coreBudget = consumeUpstreamBudget(4);
-        if (!coreBudget.allowed) {
-          return {
-            cacheable: false,
-            ttlMs: 0,
-            value: {
-              status: 429,
-              retryAfter: coreBudget.resetSec,
-              cacheable: false,
-              body: {
-                error: `Shared API budget reached. Please wait ${coreBudget.resetSec}s and retry.`,
-              },
-            },
-          };
-        }
-
         const deadlineMs = Date.now() + 23_000;
         const phase1Deadline = Math.min(deadlineMs, Date.now() + 14_000);
         const encodedAddr = encodeURIComponent(address);
@@ -137,17 +131,31 @@ export async function GET(request: NextRequest) {
 
         const xray: ApiXrayTrace[] = [];
 
-        let pnlStatus: SourceStatus = "ok";
-        const walletPnl =
-          pnlRes.status === "fulfilled" ? pnlRes.value.data : null;
+        let pnlStatus: SourceStatus = "error";
+        let walletPnl = null;
         if (pnlRes.status === "fulfilled") {
-          xray.push(
-            toXrayTrace(
-              "Wallet Lifetime PnL",
-              "https://docs.coingecko.com/reference/wallet-pnl",
-              pnlRes.value
-            )
-          );
+          walletPnl = validateWalletPnlPayload(pnlRes.value.data);
+          if (walletPnl) {
+            pnlStatus = "ok";
+            xray.push(
+              toXrayTrace(
+                "Wallet Lifetime PnL",
+                "https://docs.coingecko.com/reference/wallet-pnl",
+                pnlRes.value
+              )
+            );
+          } else {
+            pnlStatus = "invalid_schema";
+            xray.push({
+              label: "Wallet Lifetime PnL",
+              endpoint: pnlRes.value.endpoint,
+              latencyMs: pnlRes.value.latencyMs,
+              fetchedAt: pnlRes.value.fetchedAt,
+              docsUrl: "https://docs.coingecko.com/reference/wallet-pnl",
+              ok: false,
+              note: "Upstream returned incomplete schema.",
+            });
+          }
         } else {
           const info = classifyRejection(pnlRes.reason);
           pnlStatus = info.status;
@@ -162,17 +170,31 @@ export async function GET(request: NextRequest) {
           });
         }
 
-        let tradesStatus: SourceStatus = "ok";
-        const walletTrades =
-          tradesRes.status === "fulfilled" ? tradesRes.value.data : null;
+        let tradesStatus: SourceStatus = "error";
+        let walletTrades = null;
         if (tradesRes.status === "fulfilled") {
-          xray.push(
-            toXrayTrace(
-              "Wallet DEX Trades",
-              "https://docs.coingecko.com/reference/wallet-trades",
-              tradesRes.value
-            )
-          );
+          walletTrades = validateWalletTradesPayload(tradesRes.value.data);
+          if (walletTrades) {
+            tradesStatus = "ok";
+            xray.push(
+              toXrayTrace(
+                "Wallet DEX Trades",
+                "https://docs.coingecko.com/reference/wallet-trades",
+                tradesRes.value
+              )
+            );
+          } else {
+            tradesStatus = "invalid_schema";
+            xray.push({
+              label: "Wallet DEX Trades",
+              endpoint: tradesRes.value.endpoint,
+              latencyMs: tradesRes.value.latencyMs,
+              fetchedAt: tradesRes.value.fetchedAt,
+              docsUrl: "https://docs.coingecko.com/reference/wallet-trades",
+              ok: false,
+              note: "Upstream returned incomplete schema.",
+            });
+          }
         } else {
           const info = classifyRejection(tradesRes.reason);
           tradesStatus = info.status;
@@ -187,17 +209,34 @@ export async function GET(request: NextRequest) {
           });
         }
 
-        let transfersStatus: SourceStatus = "ok";
-        const walletTransfers =
-          transfersRes.status === "fulfilled" ? transfersRes.value.data : null;
+        let transfersStatus: SourceStatus = "error";
+        let walletTransfers = null;
         if (transfersRes.status === "fulfilled") {
-          xray.push(
-            toXrayTrace(
-              "Wallet Token Transfers",
-              "https://docs.coingecko.com/reference/wallet-token-transfers",
-              transfersRes.value
-            )
+          walletTransfers = validateWalletTransfersPayload(
+            transfersRes.value.data
           );
+          if (walletTransfers) {
+            transfersStatus = "ok";
+            xray.push(
+              toXrayTrace(
+                "Wallet Token Transfers",
+                "https://docs.coingecko.com/reference/wallet-token-transfers",
+                transfersRes.value
+              )
+            );
+          } else {
+            transfersStatus = "invalid_schema";
+            xray.push({
+              label: "Wallet Token Transfers",
+              endpoint: transfersRes.value.endpoint,
+              latencyMs: transfersRes.value.latencyMs,
+              fetchedAt: transfersRes.value.fetchedAt,
+              docsUrl:
+                "https://docs.coingecko.com/reference/wallet-token-transfers",
+              ok: false,
+              note: "Upstream returned incomplete schema.",
+            });
+          }
         } else {
           const info = classifyRejection(transfersRes.reason);
           transfersStatus = info.status;
@@ -213,17 +252,34 @@ export async function GET(request: NextRequest) {
           });
         }
 
-        let balancesStatus: SourceStatus = "ok";
-        const walletBalances =
-          balancesRes.status === "fulfilled" ? balancesRes.value.data : null;
+        let balancesStatus: SourceStatus = "error";
+        let walletBalances = null;
         if (balancesRes.status === "fulfilled") {
-          xray.push(
-            toXrayTrace(
-              "Wallet Token Balances",
-              "https://docs.coingecko.com/reference/wallet-token-balances",
-              balancesRes.value
-            )
+          walletBalances = validateWalletBalancesPayload(
+            balancesRes.value.data
           );
+          if (walletBalances) {
+            balancesStatus = "ok";
+            xray.push(
+              toXrayTrace(
+                "Wallet Token Balances",
+                "https://docs.coingecko.com/reference/wallet-token-balances",
+                balancesRes.value
+              )
+            );
+          } else {
+            balancesStatus = "invalid_schema";
+            xray.push({
+              label: "Wallet Token Balances",
+              endpoint: balancesRes.value.endpoint,
+              latencyMs: balancesRes.value.latencyMs,
+              fetchedAt: balancesRes.value.fetchedAt,
+              docsUrl:
+                "https://docs.coingecko.com/reference/wallet-token-balances",
+              ok: false,
+              note: "Upstream returned incomplete schema.",
+            });
+          }
         } else {
           const info = classifyRejection(balancesRes.reason);
           balancesStatus = info.status;
@@ -246,7 +302,8 @@ export async function GET(request: NextRequest) {
           balancesStatus,
         ];
         if (statuses.every((s) => s !== "ok")) {
-          const anyConfigErr = [pnlRes, tradesRes, transfersRes, balancesRes].some(
+          const coreResults = [pnlRes, tradesRes, transfersRes, balancesRes];
+          const anyConfigErr = coreResults.some(
             (r) =>
               r.status === "rejected" &&
               r.reason instanceof CoinGeckoConfigError
@@ -262,12 +319,27 @@ export async function GET(request: NextRequest) {
               },
             };
           }
-          const anyThrottledOrBudget = [
-            pnlRes,
-            tradesRes,
-            transfersRes,
-            balancesRes,
-          ].some(
+
+          const budgetErr = coreResults.find(
+            (r) =>
+              r.status === "rejected" &&
+              r.reason instanceof UpstreamBudgetExceededError
+          );
+          if (budgetErr && budgetErr.status === "rejected") {
+            const err = budgetErr.reason as UpstreamBudgetExceededError;
+            return {
+              cacheable: false,
+              ttlMs: 0,
+              value: {
+                status: 429,
+                retryAfter: err.resetSec,
+                cacheable: false,
+                body: { error: err.message },
+              },
+            };
+          }
+
+          const anyThrottledOrTimeout = coreResults.some(
             (r) =>
               r.status === "rejected" &&
               (r.reason instanceof RequestBudgetExceededError ||
@@ -278,7 +350,7 @@ export async function GET(request: NextRequest) {
             cacheable: false,
             ttlMs: 0,
             value: {
-              status: anyThrottledOrBudget ? 503 : 502,
+              status: anyThrottledOrTimeout ? 503 : 502,
               cacheable: false,
               body: {
                 error:
@@ -290,12 +362,10 @@ export async function GET(request: NextRequest) {
 
         // Fetch historical 1m OHLCV anchored around each pool's latest trade timestamp (up to 4 pools)
         const poolWindowTargets = new Map<string, number>();
-        const rawTrades = Array.isArray(walletTrades?.data)
-          ? walletTrades.data
-          : [];
+        const rawTrades = walletTrades?.data ?? [];
         for (const t of rawTrades) {
-          const a = t?.attributes;
-          if (!a || a.is_anomalous || !a.pool_address) continue;
+          const a = t.attributes;
+          if (a.is_anomalous || !a.pool_address) continue;
           const epochSec = Math.floor(Date.parse(a.block_timestamp) / 1_000);
           if (!Number.isFinite(epochSec)) continue;
           const existing = poolWindowTargets.get(a.pool_address);
@@ -309,17 +379,11 @@ export async function GET(request: NextRequest) {
 
         const ohlcvByPool: Record<string, OhlcvPoolData> = {};
         const targetEntries = Array.from(poolWindowTargets.entries());
-        let ohlcvSucceeded = 0;
+        let ohlcvErroredPools = 0;
         let ohlcvSkippedBudget = false;
 
         if (targetEntries.length > 0) {
-          const remainingBudgetMs = deadlineMs - Date.now();
-          const hasTime = remainingBudgetMs >= 4_500;
-          const ohlcvBudget = hasTime
-            ? consumeUpstreamBudget(targetEntries.length)
-            : { allowed: false, remaining: 0, resetSec: 5 };
-
-          if (hasTime && ohlcvBudget.allowed) {
+          if (deadlineMs - Date.now() >= 4_500) {
             const ohlcvResults = await Promise.allSettled(
               targetEntries.map(([pool, latestEpoch]) =>
                 getSolanaPoolOhlcv(pool, "minute", 1, 100, {
@@ -334,21 +398,26 @@ export async function GET(request: NextRequest) {
             ohlcvResults.forEach((res, idx) => {
               const [pool] = targetEntries[idx];
               if (res.status === "fulfilled") {
-                ohlcvSucceeded += 1;
-                ohlcvByPool[pool] = {
-                  candles: res.value.data?.data?.attributes?.ohlcv_list ?? [],
-                  baseAddress: res.value.data?.meta?.base?.address,
-                  baseSymbol: res.value.data?.meta?.base?.symbol,
-                  quoteAddress: res.value.data?.meta?.quote?.address,
-                  quoteSymbol: res.value.data?.meta?.quote?.symbol,
-                };
-                xray.push(
-                  toXrayTrace(
-                    `Pool 1m OHLCV (${pool.slice(0, 4)}...${pool.slice(-4)})`,
-                    "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
-                    res.value
-                  )
-                );
+                const validated = validatePoolOhlcvPayload(res.value.data);
+                if (validated) {
+                  ohlcvByPool[pool] = validated;
+                  xray.push(
+                    toXrayTrace(
+                      `Pool 1m OHLCV (${pool.slice(0, 4)}...${pool.slice(-4)})`,
+                      "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
+                      res.value
+                    )
+                  );
+                } else {
+                  ohlcvErroredPools += 1;
+                }
+              } else if (
+                res.reason instanceof UpstreamBudgetExceededError ||
+                res.reason instanceof RequestBudgetExceededError
+              ) {
+                ohlcvSkippedBudget = true;
+              } else {
+                ohlcvErroredPools += 1;
               }
             });
           } else {
@@ -369,7 +438,7 @@ export async function GET(request: NextRequest) {
             transfers: transfersStatus,
             balances: balancesStatus,
             ohlcvRequested: targetEntries.length,
-            ohlcvSucceeded,
+            ohlcvErroredPools,
             ohlcvSkippedBudget,
           },
         });
