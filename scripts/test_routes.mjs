@@ -91,6 +91,7 @@ const realityIndexHref = transpileFile("src/lib/reality-index.ts", "reality-inde
 const walletRouteHref = transpileFile("src/app/api/audit/wallet/route.ts", "wallet-route.mjs");
 const tokenRouteHref = transpileFile("src/app/api/audit/token/route.ts", "token-route.mjs");
 const trendingRouteHref = transpileFile("src/app/api/trending/route.ts", "trending-route.mjs");
+const searchRouteHref = transpileFile("src/app/api/search/route.ts", "search-route.mjs");
 const resolveRouteHref = transpileFile("src/app/api/resolve/route.ts", "resolve-route.mjs");
 const unmaskRouteHref = transpileFile("src/app/api/unmask/route.ts", "unmask-route.mjs");
 
@@ -98,6 +99,7 @@ const realityIndex = await import(realityIndexHref);
 const walletRoute = await import(walletRouteHref);
 const tokenRoute = await import(tokenRouteHref);
 const trendingRoute = await import(trendingRouteHref);
+const searchRoute = await import(searchRouteHref);
 const resolveRoute = await import(resolveRouteHref);
 const unmaskRoute = await import(unmaskRouteHref);
 
@@ -131,17 +133,38 @@ const TOKEN_MINT = "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx";
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const POOL_ADDR = "Cek7ZofJtYcgTMhXWxQcFhFEW6TMfMdUUjEja1nmbEyF";
 
-test("reality-index cohorts match exact snapshot partitions (24 memes, 30 all, 2 xStocks)", () => {
+test("reality-index cohorts match clean 4-way partition (17 memes, 5 protocol, 8 majors/equities, 30 all)", () => {
   const summary = realityIndex.getRealityIndexSummary();
   assert.equal(summary.tokens.length, 30);
   assert.equal(summary.cohorts.all_30.tokenCount, 30);
   assert.equal(summary.cohorts.all_30.totalSlots, 600);
-  assert.equal(summary.cohorts.memes_24.tokenCount, 24);
-  assert.equal(summary.cohorts.memes_24.totalSlots, 480);
-  assert.equal(summary.cohorts.memes_24.humanSlots, 92);
-  assert.equal(summary.cohorts.xstocks_2.tokenCount, 2);
-  assert.equal(summary.cohorts.xstocks_2.totalSlots, 40);
-  assert.equal(summary.cohorts.xstocks_2.humanSlots, 0);
+  assert.equal(summary.cohorts.all_30.humanSlots, 92);
+
+  assert.equal(summary.cohorts.memes_17.tokenCount, 17);
+  assert.equal(summary.cohorts.memes_17.totalSlots, 340);
+  assert.equal(summary.cohorts.memes_17.humanSlots, 91);
+
+  assert.equal(summary.cohorts.protocol_5.tokenCount, 5);
+  assert.equal(summary.cohorts.protocol_5.totalSlots, 100);
+  assert.equal(summary.cohorts.protocol_5.humanSlots, 1);
+
+  assert.equal(summary.cohorts.majors_equities_8.tokenCount, 8);
+  assert.equal(summary.cohorts.majors_equities_8.totalSlots, 160);
+  assert.equal(summary.cohorts.majors_equities_8.humanSlots, 0);
+
+  const hypeRow = summary.tokens.find((t) => t.symbol === "HYPE");
+  const antRow = summary.tokens.find((t) => t.symbol === "ANT");
+  const metRow = summary.tokens.find((t) => t.symbol === "MET");
+  assert.equal(hypeRow?.cohort, "major_stable");
+  assert.equal(antRow?.cohort, "tokenized_equity");
+  assert.equal(metRow?.cohort, "protocol_alt");
+
+  const hypeDemo = realityIndex.getDemoTokenAudit("98sMhvDwXj1RQi5c5Mndm3vPe9cBqPrbLaufMXFNMh5g");
+  assert.equal(hypeDemo?.audit.preBuyChecks.verdict.tone, "neutral");
+  const metDemo = realityIndex.getDemoTokenAudit("METvsvVRapdj9cFLzq4Tr43xK4tAjQfwX76z3n6mWQL");
+  assert.notEqual(metDemo?.audit.preBuyChecks.verdict.tone, "red");
+
+  assert.equal(summary.cleanHumanWallets.length, 77);
   assert.equal(
     summary.cleanHumanWallets.some((w) => w.address === EXCLUDED_BOT_WALLET),
     false
@@ -701,6 +724,103 @@ test("mixed OHLCV pool coverage (1 matched, 1 empty) fails closed with <=69 and 
       )
     );
     assert.equal(programResolve.status, 400);
+
+    // /api/search in Demo Mode (offline, 0 upstream calls)
+    delete process.env.COINGECKO_API_KEY;
+    let demoFetchCalls = 0;
+    globalThis.fetch = async () => {
+      demoFetchCalls += 1;
+      return jsonRes({ error: "unexpected" }, 502);
+    };
+    const demoSearch = await searchRoute.GET(
+      makeMockRequest("http://localhost/api/search?q=$STONK", "203.0.113.45")
+    );
+    assert.equal(demoSearch.status, 200);
+    assert.equal(demoSearch.headers.get("cache-control"), "no-store");
+    assert.equal(demoFetchCalls, 0);
+    const demoSearchJson = await demoSearch.json();
+    assert.equal(demoSearchJson.demoMode, true);
+    assert.equal(demoSearchJson.items[0].symbol, "STONK");
+
+    // /api/search in Live Mode (deduplicates same mint, preserves highest LP pool)
+    process.env.COINGECKO_API_KEY = "route-test-key";
+    const bonkMint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    const bonkCloneMint = new PublicKey(new Uint8Array(32).fill(42)).toBase58();
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes("/onchain/search/pools")) {
+        return jsonRes({
+          data: [
+            {
+              id: "solana_pool1",
+              type: "pool",
+              attributes: {
+                address: "PoolLow111111111111111111111111111111111111",
+                name: "BONK / SOL",
+                base_token_price_usd: "0.00002",
+                reserve_in_usd: "100000",
+                volume_usd: { h24: "50000" },
+                pool_created_at: "2024-01-01T00:00:00Z",
+              },
+              relationships: {
+                base_token: { data: { id: `solana_${bonkMint}`, type: "token" } },
+                dex: { data: { id: "raydium", type: "dex" } },
+              },
+            },
+            {
+              id: "solana_pool2",
+              type: "pool",
+              attributes: {
+                address: "PoolHigh11111111111111111111111111111111111",
+                name: "BONK / USDC",
+                base_token_price_usd: "0.00002",
+                reserve_in_usd: "4500000",
+                volume_usd: { h24: "1200000" },
+                pool_created_at: "2023-06-01T00:00:00Z",
+              },
+              relationships: {
+                base_token: { data: { id: `solana_${bonkMint}`, type: "token" } },
+                dex: { data: { id: "orca", type: "dex" } },
+              },
+            },
+            {
+              id: "solana_pool3",
+              type: "pool",
+              attributes: {
+                address: "PoolClone1111111111111111111111111111111111",
+                name: "BONK2 / SOL",
+                base_token_price_usd: "0.00001",
+                reserve_in_usd: "12000",
+                volume_usd: { h24: "8000" },
+                pool_created_at: "2026-12-01T00:00:00Z",
+              },
+              relationships: {
+                base_token: { data: { id: `solana_${bonkCloneMint}`, type: "token" } },
+                dex: { data: { id: "pumpswap", type: "dex" } },
+              },
+            },
+          ],
+          included: [
+            {
+              id: `solana_${bonkMint}`,
+              type: "token",
+              attributes: { symbol: "BONK", name: "Bonk" },
+            },
+          ],
+        });
+      }
+      return jsonRes({ error: "unexpected" }, 404);
+    };
+    const liveSearch = await searchRoute.GET(
+      makeMockRequest("http://localhost/api/search?q=BONK", "203.0.113.46")
+    );
+    assert.equal(liveSearch.status, 200);
+    const liveSearchJson = await liveSearch.json();
+    assert.equal(liveSearchJson.items.length, 2);
+    assert.equal(liveSearchJson.items[0].tokenAddress, bonkMint);
+    assert.equal(liveSearchJson.items[0].dex, "orca");
+    assert.equal(liveSearchJson.items[0].matchingPoolCount, 2);
+    assert.equal(liveSearchJson.items[0].reserveUsd, 4500000);
   } finally {
     globalThis.fetch = prevFetch;
     if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;

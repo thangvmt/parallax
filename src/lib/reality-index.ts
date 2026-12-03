@@ -16,22 +16,24 @@ import {
   KNOWN_AUTOMATED_BOTS,
   KNOWN_SOLANA_RELAYERS,
   type KnownOperatorInfo,
+  type SearchTokenItem,
   type TokenAuditResult,
+  type TokenCohortTag,
   type TraderCategory,
   type WalletAuditResult,
   analyzeCopycatClones,
   analyzePoolTradesForMakerBot,
-  formatCompactUsd,
-  formatTicker,
+  classifyTokenAssetProfile,
+  finalizeTokenPreBuyChecks,
 } from "./forensics";
 
-export type CohortId =
-  | "memes_24"
-  | "all_30"
-  | "memes_excl_trump_23"
-  | "xstocks_2";
+export type { TokenCohortTag };
 
-export type TokenCohortTag = "memecoin_alt" | "xstock" | "stable_major";
+export type CohortId =
+  | "memes_17"
+  | "protocol_5"
+  | "majors_equities_8"
+  | "all_30";
 
 export interface CategoryBreakdownRow {
   category: TraderCategory;
@@ -188,6 +190,7 @@ export interface RealityIndexSummary {
   cohorts: Record<CohortId, CohortSummary>;
   watchlistStats: {
     rpcVerifiedAt: string | null;
+    watchlistPoolCount: number;
     memesFlaggedSlots: number;
     memesUniqueFlaggedAddresses: number;
     rawHumanCandidates: number;
@@ -268,8 +271,27 @@ interface RawDemoTokenChecksShape {
   tokens: Record<string, RawDemoTokenCheckEntry>;
 }
 
-const STABLE_OR_MAJOR_SYMBOLS = new Set(["USD1", "CASH", "PYUSD", "cbBTC"]);
-const XSTOCK_SYMBOLS = new Set(["SPCXx", "CRCLx"]);
+const STABLE_OR_MAJOR_SYMBOLS = new Set([
+  "USD1",
+  "CASH",
+  "PYUSD",
+  "cbBTC",
+  "USDC",
+  "USDT",
+  "HYPE",
+]);
+const XSTOCK_SYMBOLS = new Set(["SPCXx", "CRCLx", "ANT"]);
+const PROTOCOL_ALT_SYMBOLS = new Set([
+  "MET",
+  "CLOUD",
+  "BP",
+  "CARDS",
+  "BIRB",
+  "JUP",
+  "RAY",
+  "ORCA",
+  "JTO",
+]);
 const CATEGORIES_ORDER: TraderCategory[] = [
   "HFT_BOT",
   "ZERO_BUY_DUMPER",
@@ -285,14 +307,26 @@ const demoWallets = rawDemoWallets as unknown as RawDemoWalletsShape;
 const demoTokenChecks = rawDemoTokenChecks as unknown as RawDemoTokenChecksShape;
 const verifications = rawVerifications as unknown as RawVerificationsShape;
 
-export function classifyTokenCohort(symbol: string): TokenCohortTag {
+export function classifyTokenCohort(
+  symbol: string,
+  tokenAddress?: string
+): TokenCohortTag {
+  if (tokenAddress) {
+    const profile = classifyTokenAssetProfile(tokenAddress);
+    if (profile.cohortTag !== "memecoin") {
+      return profile.cohortTag;
+    }
+  }
   if (STABLE_OR_MAJOR_SYMBOLS.has(symbol)) {
-    return "stable_major";
+    return "major_stable";
   }
   if (XSTOCK_SYMBOLS.has(symbol)) {
-    return "xstock";
+    return "tokenized_equity";
   }
-  return "memecoin_alt";
+  if (PROTOCOL_ALT_SYMBOLS.has(symbol)) {
+    return "protocol_alt";
+  }
+  return "memecoin";
 }
 
 function buildCohortSummary(
@@ -457,7 +491,7 @@ export function getRealityIndexSummary(): RealityIndexSummary {
       symbol: t.symbol,
       name: t.name,
       dex: t.dex,
-      cohort: classifyTokenCohort(t.symbol),
+      cohort: classifyTokenCohort(t.symbol, t.tokenAddress),
       spotPriceUsd: t.spotPriceUsd,
       h24VolumeUsd: t.h24VolumeUsd,
       reserveUsd: t.reserveUsd,
@@ -473,42 +507,46 @@ export function getRealityIndexSummary(): RealityIndexSummary {
     })
   );
 
-  const memes24 = snapshot.tokens.filter(
-    (t) => classifyTokenCohort(t.symbol) === "memecoin_alt"
+  const memes17 = snapshot.tokens.filter(
+    (t) => classifyTokenCohort(t.symbol, t.tokenAddress) === "memecoin"
   );
-  const memesExclTrump23 = memes24.filter((t) => t.symbol !== "TRUMP");
-  const xstocks2 = snapshot.tokens.filter(
-    (t) => classifyTokenCohort(t.symbol) === "xstock"
+  const protocol5 = snapshot.tokens.filter(
+    (t) => classifyTokenCohort(t.symbol, t.tokenAddress) === "protocol_alt"
   );
+  const majorsEquities8 = snapshot.tokens.filter((t) => {
+    const tag = classifyTokenCohort(t.symbol, t.tokenAddress);
+    return tag === "major_stable" || tag === "tokenized_equity";
+  });
+  const memesAndProtocol22 = [...memes17, ...protocol5];
 
   const cohorts: Record<CohortId, CohortSummary> = {
-    memes_24: buildCohortSummary(
-      "memes_24",
-      "Memecoins & Ecosystem Alts",
-      "24 trending & high-volume Solana memecoins & ecosystem alts (excl. stables, majors like cbBTC & xStocks)",
-      memes24
+    memes_17: buildCohortSummary(
+      "memes_17",
+      "17 Solana Memecoins",
+      "Pure Solana memecoins (excl. protocol alts, bridged majors, stables & tokenized equities)",
+      memes17
+    ),
+    protocol_5: buildCohortSummary(
+      "protocol_5",
+      "5 Protocol & Ecosystem Alts",
+      "Solana protocol & ecosystem tokens ($MET, $CLOUD, $BP, $CARDS, $BIRB) — CEX, vesting & MM flow dominates DEX Top-20",
+      protocol5
+    ),
+    majors_equities_8: buildCohortSummary(
+      "majors_equities_8",
+      "8 Bridged Majors, Stables & Equities",
+      "Control group: bridged majors ($HYPE, $cbBTC), stables ($PYUSD, $USD1, $CASH) & tokenized equities ($SPCXx, $CRCLx, $ANT) — 100% arb/MM pools",
+      majorsEquities8
     ),
     all_30: buildCohortSummary(
       "all_30",
       "All 30 Qualifying Pools",
-      "Full CoinGecko megafilter cohort incl. tokenized stocks & stable/major pairs",
+      "Full CoinGecko megafilter sample incl. protocol alts, bridged majors, stables & tokenized equities",
       snapshot.tokens
-    ),
-    memes_excl_trump_23: buildCohortSummary(
-      "memes_excl_trump_23",
-      "23 Memes (Excl. $TRUMP)",
-      "Sensitivity check removing the $1.09B $TRUMP leaderboard outlier",
-      memesExclTrump23
-    ),
-    xstocks_2: buildCohortSummary(
-      "xstocks_2",
-      "Tokenized Equities (xStocks)",
-      "Solana onchain stocks ($SPCXx, $CRCLx) — 100% arbitrageur/bot dominated",
-      xstocks2
     ),
   };
 
-  // Build deduplicated Snapshot Watchlist Candidates from the 24 memecoin & ecosystem pools
+  // Build deduplicated Snapshot Watchlist Candidates from the 22 memecoin & protocol pools
   const demoWalletSet = new Set(Object.keys(demoWallets.wallets ?? {}));
   const flaggedAddressSet = new Set<string>();
   const rawHumanAddressSet = new Set<string>();
@@ -530,7 +568,7 @@ export function getRealityIndexSummary(): RealityIndexSummary {
     }
   >();
 
-  for (const tok of memes24) {
+  for (const tok of memesAndProtocol22) {
     const mintBals = verifications.balancesByMint?.[tok.tokenAddress] ?? null;
     for (const trader of tok.traders) {
       if (!trader.copyable) {
@@ -645,7 +683,9 @@ export function getRealityIndexSummary(): RealityIndexSummary {
     cohorts,
     watchlistStats: {
       rpcVerifiedAt,
-      memesFlaggedSlots: cohorts.memes_24.uncopyableSlots,
+      watchlistPoolCount: memesAndProtocol22.length,
+      memesFlaggedSlots:
+        cohorts.memes_17.uncopyableSlots + cohorts.protocol_5.uncopyableSlots,
       memesUniqueFlaggedAddresses: flaggedAddressSet.size,
       rawHumanCandidates: rawHumanAddressSet.size,
       excludedBotCount: Math.max(
@@ -701,6 +741,7 @@ export function getDemoTokenAudit(
     verifications.balancesByMint?.[tokenAddress] ??
     null;
 
+  const assetProfile = classifyTokenAssetProfile(match.tokenAddress);
   const makerBot = analyzePoolTradesForMakerBot(checkEntry?.poolTrades ?? null);
   const cloneAndLiquidity = analyzeCopycatClones({
     tokenAddress: match.tokenAddress,
@@ -714,6 +755,7 @@ export function getDemoTokenAudit(
     coingeckoCoinId: checkEntry?.tokenInfo?.data?.attributes?.coingecko_coin_id ?? null,
     mintAuthority,
     freezeAuthority,
+    assetProfile,
     searchPools: checkEntry?.searchPools ?? null,
   });
 
@@ -759,134 +801,22 @@ export function getDemoTokenAudit(
     };
   });
 
-  let botsAndAppsCount = 0;
-  let botsAndAppsPnlUsd = 0;
-  let noDexBuyCount = 0;
-  let noDexBuyPnlUsd = 0;
-  let realHumanCount = 0;
-  let realHumanPnlUsd = 0;
-
-  for (const t of tradersWithRpc) {
-    if (t.copyable) {
-      realHumanCount += 1;
-      realHumanPnlUsd += t.realizedPnlUsd;
-    } else if (
-      t.category === "ZERO_BUY_DUMPER" ||
-      t.category === "UNBOUGHT_INVENTORY" ||
-      t.category === "PRICE_ANOMALY_ROUTER"
-    ) {
-      noDexBuyCount += 1;
-      noDexBuyPnlUsd += t.realizedPnlUsd;
-    } else {
-      botsAndAppsCount += 1;
-      botsAndAppsPnlUsd += t.realizedPnlUsd;
-    }
-  }
-
-  const humanTraders = tradersWithRpc.filter((t) => t.copyable);
-  let stillHoldingCount = 0;
-  let dustCount = 0;
-  let soldOutCount = 0;
-  let totalHoldingUsd = 0;
-  if (rpcBals) {
-    for (const h of humanTraders) {
-      const val = h.onchainHoldingUsd ?? 0;
-      if (val >= 100) {
-        stillHoldingCount += 1;
-        totalHoldingUsd += val;
-      } else if ((h.onchainBalance ?? 0) > 0) {
-        dustCount += 1;
-        totalHoldingUsd += val;
-      } else {
-        soldOutCount += 1;
-      }
-    }
-  }
-
-  const leaderboardStatus =
-    realHumanCount === 0 ? "fail" : realHumanCount <= 3 ? "warn" : "pass";
-  const humanHoldingStatus =
-    humanTraders.length === 0
-      ? "fail"
-      : !rpcBals
-        ? "unavailable"
-        : stillHoldingCount === 0
-          ? "warn"
-          : "pass";
-
-  const hasFail =
-    makerBot.status === "fail" ||
-    cloneAndLiquidity.status === "fail" ||
-    leaderboardStatus === "fail";
-  const hasWarn =
-    makerBot.status === "warn" ||
-    cloneAndLiquidity.status === "warn" ||
-    leaderboardStatus === "warn" ||
-    humanHoldingStatus === "warn" ||
-    makerBot.status === "unavailable" ||
-    humanHoldingStatus === "unavailable";
-
-  const verdictTone: "green" | "amber" | "red" = hasFail
-    ? "red"
-    : hasWarn
-      ? "amber"
-      : "green";
-
-  const ticker = formatTicker(match.symbol);
-  const humanHoldingHeadline =
-    humanTraders.length === 0
-      ? "No human-paced winners in Top 20"
-      : !rpcBals
-        ? "On-chain holdings unverified"
-        : stillHoldingCount === 0
-          ? `0 of ${humanTraders.length} humans still hold size (RPC)`
-          : `${stillHoldingCount} of ${humanTraders.length} humans still hold (~${formatCompactUsd(totalHoldingUsd)})`;
-
-  const preBuyChecks: TokenAuditResult["preBuyChecks"] = {
-    verdict: {
-      tone: verdictTone,
-      title:
-        verdictTone === "red"
-          ? "Caution · Trap Signals Flagged"
-          : verdictTone === "amber"
-            ? "Mixed Signals · Check Details"
-            : "Cleaner Structure · Verify Entry",
-      summary: [makerBot.headline, cloneAndLiquidity.headline, humanHoldingHeadline].join(" · "),
-    },
+  const {
+    preBuyChecks,
+    botsAndAppsCount,
+    noDexBuyCount,
+    realHumanCount,
+    realHumanPnlUsd,
+  } = finalizeTokenPreBuyChecks({
+    tokenAddress: match.tokenAddress,
+    symbol: match.symbol,
+    assetProfile,
+    traders: tradersWithRpc,
     makerBot,
     cloneAndLiquidity,
-    leaderboardQuality: {
-      status: leaderboardStatus,
-      headline:
-        realHumanCount === 0
-          ? `0 of ${match.totalTraders} top traders look human`
-          : `${realHumanCount} of ${match.totalTraders} top traders look human`,
-      detail: `${botsAndAppsCount} bots/app relayers (${formatCompactUsd(botsAndAppsPnlUsd)}), ${noDexBuyCount} non-DEX sellers (${formatCompactUsd(noDexBuyPnlUsd)}), ${realHumanCount} human-paced (${formatCompactUsd(realHumanPnlUsd)}).`,
-      botsAndAppsCount,
-      botsAndAppsPnlUsd,
-      noDexBuyCount,
-      noDexBuyPnlUsd,
-      realHumanCount,
-      realHumanPnlUsd,
-    },
-    humanHolding: {
-      status: humanHoldingStatus,
-      headline: humanHoldingHeadline,
-      detail:
-        humanTraders.length === 0
-          ? "All profitable Top 20 wallets are flagged as bots, app relayers, or non-DEX sellers."
-          : !rpcBals
-            ? "Solana RPC ATA balance check was unavailable in offline snapshot."
-            : stillHoldingCount === 0
-              ? `All ${humanTraders.length} human-paced wallets hold dust or 0 ${ticker} on-chain.`
-              : `Verified via Solana RPC ATA balances: ${stillHoldingCount} holding >=$100, ${dustCount} dust (<$100), ${soldOutCount} at 0 on-chain.`,
-      stillHoldingCount,
-      dustCount,
-      soldOutCount,
-      totalHoldingUsd,
-      holdingSource: rpcBals ? "rpc_ata" : "unavailable",
-    },
-  };
+    hasRpcBalances: Boolean(rpcBals),
+    degraded: !rpcBals,
+  });
 
   const audit: TokenAuditResult = {
     tokenAddress: match.tokenAddress,
@@ -927,6 +857,7 @@ export function getDemoTokenAudit(
     topTradersUnavailableReason: null,
     degraded: !rpcBals,
     missingSources: !rpcBals ? ["Solana RPC Holdings"] : [],
+    assetProfile,
     preBuyChecks,
     traders: tradersWithRpc,
   };
@@ -979,7 +910,7 @@ export function getDemoTrending(): {
   xray: ApiXrayTrace[];
 } {
   const items = snapshot.tokens
-    .filter((t) => classifyTokenCohort(t.symbol) === "memecoin_alt")
+    .filter((t) => classifyTokenCohort(t.symbol, t.tokenAddress) === "memecoin")
     .slice(0, 8)
     .map((t) => ({
       tokenAddress: t.tokenAddress,
@@ -1009,5 +940,44 @@ export function getDemoTrending(): {
       },
     ],
   };
+}
+
+export function searchDemoSnapshotTokens(query: string): SearchTokenItem[] {
+  const q = query.trim().replace(/^\$+/, "").toLowerCase();
+  if (!q) {
+    return [];
+  }
+  const matches = snapshot.tokens
+    .filter((t) => {
+      const sym = t.symbol.toLowerCase();
+      const name = t.name.toLowerCase();
+      const addr = t.tokenAddress.toLowerCase();
+      return sym.includes(q) || name.includes(q) || addr.startsWith(q);
+    })
+    .sort((a, b) => {
+      const aExact = a.symbol.toLowerCase() === q ? 1 : 0;
+      const bExact = b.symbol.toLowerCase() === q ? 1 : 0;
+      if (aExact !== bExact) return bExact - aExact;
+      const aPrefix = a.symbol.toLowerCase().startsWith(q) ? 1 : 0;
+      const bPrefix = b.symbol.toLowerCase().startsWith(q) ? 1 : 0;
+      if (aPrefix !== bPrefix) return bPrefix - aPrefix;
+      return b.h24VolumeUsd + b.reserveUsd - (a.h24VolumeUsd + a.reserveUsd);
+    })
+    .slice(0, 8);
+
+  return matches.map((t) => ({
+    tokenAddress: t.tokenAddress,
+    poolAddress: t.poolAddress,
+    symbol: t.symbol,
+    name: t.name,
+    dex: t.dex,
+    priceUsd: t.spotPriceUsd,
+    reserveUsd: t.reserveUsd,
+    h24VolumeUsd: t.h24VolumeUsd,
+    poolCreatedAt: null,
+    imageUrl: t.imageUrl,
+    cohortTag: classifyTokenCohort(t.symbol, t.tokenAddress),
+    matchingPoolCount: 1,
+  }));
 }
 

@@ -1146,3 +1146,158 @@ test("v2.1 regressions: formatTicker, LMEOW 1.0-1.5x wording, deep LP/uniqueBuye
   assert.equal(swingCheck.verdictTone, "amber");
   assert.ok(swingCheck.copyabilityScore !== null && swingCheck.copyabilityScore <= 64);
 });
+
+test("verified bridged/issuer mints ($HYPE, $cbBTC, $MET) avoid false red trap verdicts while fake clones still fail", () => {
+  const arbTraderRow = {
+    address: "JD6rVaer11111111111111111111111111111111111",
+    realized_pnl_usd: "10000000",
+    unrealized_pnl_usd: "0",
+    token_balance: "0",
+    average_buy_price_usd: "60",
+    average_sell_price_usd: "60.5",
+    total_buy_count: 50000,
+    total_sell_count: 60000,
+    total_buy_token_amount: "100000",
+    total_sell_token_amount: "120000",
+    total_buy_usd: "6000000",
+    total_sell_usd: "16000000",
+  };
+  const emptyPoolTrades = { data: [] };
+
+  const hypeAudit = summarizeTokenAudit({
+    tokenAddress: "98sMhvDwXj1RQi5c5Mndm3vPe9cBqPrbLaufMXFNMh5g",
+    tokenOverview: {
+      data: {
+        id: "solana_98sMhvDwXj1RQi5c5Mndm3vPe9cBqPrbLaufMXFNMh5g",
+        type: "token",
+        attributes: {
+          address: "98sMhvDwXj1RQi5c5Mndm3vPe9cBqPrbLaufMXFNMh5g",
+          name: "HYPE",
+          symbol: "HYPE",
+          price_usd: "59.78",
+          market_cap_usd: "56559753",
+          total_reserve_in_usd: "3000000",
+        },
+      },
+    },
+    tokenInfo: null,
+    topHolders: null,
+    topTraders: {
+      data: {
+        id: "hype",
+        type: "top_trader",
+        attributes: { traders: [arbTraderRow] },
+      },
+    },
+    rpcMintCheck: { mintAuthorityPresent: true, freezeAuthorityPresent: true },
+    poolTrades: emptyPoolTrades,
+    searchPools: { data: [] },
+  });
+
+  assert.equal(hypeAudit.assetProfile?.assetClass, "bridged_major");
+  assert.equal(hypeAudit.preBuyChecks.cloneAndLiquidity.status, "warn");
+  assert.match(
+    hypeAudit.preBuyChecks.cloneAndLiquidity.headline,
+    /Bridge \/ Issuer-Managed Mint/
+  );
+  assert.equal(hypeAudit.preBuyChecks.leaderboardQuality.status, "warn");
+  assert.equal(hypeAudit.preBuyChecks.humanHolding.status, "unavailable");
+  assert.equal(hypeAudit.preBuyChecks.verdict.tone, "neutral");
+  assert.equal(
+    hypeAudit.preBuyChecks.verdict.title,
+    "Bridge / Issuer Asset · Arb-Dominated Pool"
+  );
+
+  // Security check: a fake spoofed $HYPE mint with active authorities MUST still fail RED!
+  const fakeHypeAudit = summarizeTokenAudit({
+    tokenAddress: "FakeHypeMint1111111111111111111111111111111",
+    tokenOverview: {
+      data: {
+        id: "solana_FakeHypeMint1111111111111111111111111111111",
+        type: "token",
+        attributes: {
+          address: "FakeHypeMint1111111111111111111111111111111",
+          name: "HYPE",
+          symbol: "HYPE",
+          price_usd: "0.01",
+          total_reserve_in_usd: "500000",
+        },
+      },
+    },
+    tokenInfo: null,
+    topHolders: null,
+    topTraders: {
+      data: {
+        id: "fake-hype",
+        type: "top_trader",
+        attributes: { traders: [arbTraderRow] },
+      },
+    },
+    rpcMintCheck: { mintAuthorityPresent: true, freezeAuthorityPresent: true },
+    poolTrades: emptyPoolTrades,
+    searchPools: { data: [] },
+  });
+
+  assert.equal(fakeHypeAudit.assetProfile?.assetClass, "memecoin");
+  assert.equal(fakeHypeAudit.preBuyChecks.cloneAndLiquidity.status, "fail");
+  assert.equal(
+    fakeHypeAudit.preBuyChecks.cloneAndLiquidity.headline,
+    "Contract authority risk (mint/freeze active)"
+  );
+  assert.equal(fakeHypeAudit.preBuyChecks.verdict.tone, "red");
+  assert.equal(
+    fakeHypeAudit.preBuyChecks.verdict.title,
+    "Caution · Trap Signals Flagged"
+  );
+
+  // Protocol token ($MET) with clean authorities & institutional flow (not micro-buy spam)
+  const metTrades = Array.from({ length: 30 }, (_, i) => ({
+    id: `m-${i}`,
+    type: "trade",
+    attributes: {
+      kind: "buy",
+      volume_in_usd: "1200",
+      tx_from_address: `MMWallet${i % 3}`,
+      is_anomalous: false,
+      block_timestamp: "2026-12-03T10:00:00Z",
+      tx_hash: `tx-${i}`,
+    },
+  }));
+  const metAudit = summarizeTokenAudit({
+    tokenAddress: "METvsvVRapdj9cFLzq4Tr43xK4tAjQfwX76z3n6mWQL",
+    tokenOverview: {
+      data: {
+        id: "solana_METvsvVRapdj9cFLzq4Tr43xK4tAjQfwX76z3n6mWQL",
+        type: "token",
+        attributes: {
+          address: "METvsvVRapdj9cFLzq4Tr43xK4tAjQfwX76z3n6mWQL",
+          name: "Meteora",
+          symbol: "MET",
+          price_usd: "0.15",
+          market_cap_usd: "93000000",
+          total_reserve_in_usd: "3020000",
+        },
+      },
+    },
+    tokenInfo: null,
+    topHolders: null,
+    topTraders: {
+      data: {
+        id: "met",
+        type: "top_trader",
+        attributes: { traders: [arbTraderRow] },
+      },
+    },
+    rpcMintCheck: { mintAuthorityPresent: false, freezeAuthorityPresent: false },
+    poolTrades: { data: metTrades },
+    searchPools: { data: [] },
+  });
+
+  assert.equal(metAudit.assetProfile?.assetClass, "protocol_alt");
+  assert.equal(metAudit.preBuyChecks.makerBot.status, "warn");
+  assert.notEqual(metAudit.preBuyChecks.verdict.tone, "red");
+  assert.equal(
+    metAudit.preBuyChecks.verdict.title,
+    "Protocol Token · MM / Arb Leaderboard"
+  );
+});

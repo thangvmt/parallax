@@ -40,30 +40,36 @@ type SortKey =
   | "h24VolumeUsd";
 
 const COHORT_TABS: Array<{ id: CohortId; shortLabel: string }> = [
-  { id: "memes_24", shortLabel: "24 Memecoins & Alts" },
+  { id: "memes_17", shortLabel: "17 Memecoins" },
+  { id: "protocol_5", shortLabel: "5 Protocol Alts" },
+  { id: "majors_equities_8", shortLabel: "8 Majors & Equities" },
   { id: "all_30", shortLabel: "All 30 Pools" },
-  { id: "memes_excl_trump_23", shortLabel: "23 Excl. $TRUMP" },
-  { id: "xstocks_2", shortLabel: "2 xStocks" },
 ];
 
 function cohortBadge(cohort: TokenCohortTag) {
   switch (cohort) {
-    case "xstock":
+    case "tokenized_equity":
       return (
         <span className="rounded-full bg-[#EEF0FF] px-2 py-0.5 text-[10px] font-bold text-[#4F5BFF]">
-          xStock
+          Tokenized Equity
         </span>
       );
-    case "stable_major":
+    case "major_stable":
       return (
         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
-          Stable/Major
+          Major / Stable
+        </span>
+      );
+    case "protocol_alt":
+      return (
+        <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+          Protocol Alt
         </span>
       );
     default:
       return (
         <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-bold text-orange-700">
-          Meme/Alt
+          Memecoin
         </span>
       );
   }
@@ -76,21 +82,27 @@ export function RealityIndexView({
   onSelectToken,
   onSelectWallet,
 }: RealityIndexViewProps) {
-  const [cohortId, setCohortId] = useState<CohortId>("memes_24");
+  const [cohortId, setCohortId] = useState<CohortId>("memes_17");
   const [sortBy, setSortBy] = useState<SortKey>("headlinePnlUsd");
   const [sortDesc, setSortDesc] = useState<boolean>(true);
 
   const activeCohort = summary.cohorts[cohortId];
   const tier = activeCohort.threeTier;
 
+  const trumpSharePct = useMemo(() => {
+    const trumpRow = summary.tokens.find((t) => t.symbol === "TRUMP");
+    if (!trumpRow || activeCohort.humanCopyablePnlUsd <= 0) return null;
+    return Math.round(
+      (trumpRow.humanCopyablePnlUsd / activeCohort.humanCopyablePnlUsd) * 1000
+    ) / 10;
+  }, [summary.tokens, activeCohort.humanCopyablePnlUsd]);
+
   const filteredTokens = useMemo(() => {
     const base = summary.tokens.filter((t) => {
       if (cohortId === "all_30") return true;
-      if (cohortId === "memes_24") return t.cohort === "memecoin_alt";
-      if (cohortId === "memes_excl_trump_23") {
-        return t.cohort === "memecoin_alt" && t.symbol !== "TRUMP";
-      }
-      return t.cohort === "xstock";
+      if (cohortId === "memes_17") return t.cohort === "memecoin";
+      if (cohortId === "protocol_5") return t.cohort === "protocol_alt";
+      return t.cohort === "major_stable" || t.cohort === "tokenized_equity";
     });
     return [...base].sort((a, b) => {
       const diff = a[sortBy] - b[sortBy];
@@ -215,8 +227,8 @@ export function RealityIndexView({
             </h2>
             <p className="text-xs text-slate-500">
               {activeCohort.subtitle}.{" "}
-              {cohortId === "memes_24"
-                ? "Note: 4 $TRUMP wallets alone make up $114.4M (60.9%) of the human-paced upper bound."
+              {cohortId === "memes_17" && trumpSharePct !== null
+                ? `Note: 4 $TRUMP wallets alone make up $114.4M (${trumpSharePct}%) of the human-paced upper bound.`
                 : null}
             </p>
           </div>
@@ -232,7 +244,7 @@ export function RealityIndexView({
             </div>
             <div>
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Flagged Non-Human
+                Non-Human Top-20 PnL
               </div>
               <div className="mt-0.5 text-lg font-extrabold text-rose-600">
                 {formatCompactUsd(activeCohort.uncopyablePnlUsd)}{" "}
@@ -365,11 +377,11 @@ export function RealityIndexView({
               Pool Scan Breakdown ({filteredTokens.length} Pools)
             </h3>
             <p className="text-xs text-slate-500">
-              Click any token to open its 4 Pre-Buy Checks and human-only Top Traders list.
+              Measures Top-20 DEX leaderboard copyability (bots/arb vs human-paced buyers) — not a token scam score. Click any token to inspect.
             </p>
           </div>
           <span className="text-[11px] font-semibold text-slate-400">
-            Flagged by Parallax heuristics · Informational only
+            Heuristic copyability filter · Informational only
           </span>
         </div>
 
@@ -413,7 +425,7 @@ export function RealityIndexView({
                     onClick={() => handleSort("uncopyablePct")}
                     className="inline-flex items-center gap-1 hover:text-[#181C2E]"
                   >
-                    Flagged <ArrowUpDown className="h-3 w-3" />
+                    Non-Human Top 20 <ArrowUpDown className="h-3 w-3" />
                   </button>
                 </th>
                 <th className="py-3 pl-3 pr-6 text-right">Check Coin</th>
@@ -449,17 +461,23 @@ export function RealityIndexView({
                     {row.humanCount} / {row.totalTraders}
                   </td>
                   <td className="py-3 px-3 text-right">
-                    <span
-                      className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                        row.uncopyablePct >= 90
-                          ? "bg-rose-50 text-rose-700 border border-rose-200"
-                          : row.uncopyablePct >= 70
-                            ? "bg-amber-50 text-amber-700 border border-amber-200"
-                            : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                      }`}
-                    >
-                      {row.uncopyablePct}%
-                    </span>
+                    {row.cohort !== "memecoin" ? (
+                      <span className="inline-flex rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-bold text-slate-600">
+                        {row.uncopyablePct}% · Arb/MM
+                      </span>
+                    ) : (
+                      <span
+                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                          row.uncopyablePct >= 90
+                            ? "bg-rose-50 text-rose-700 border border-rose-200"
+                            : row.uncopyablePct >= 70
+                              ? "bg-amber-50 text-amber-700 border border-amber-200"
+                              : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        }`}
+                      >
+                        {row.uncopyablePct}%
+                      </span>
+                    )}
                   </td>
                   <td className="py-3 pl-3 pr-6 text-right">
                     <button

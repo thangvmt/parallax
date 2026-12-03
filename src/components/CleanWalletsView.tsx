@@ -105,7 +105,7 @@ export function CleanWalletsView({
             <span className="text-rose-600">
               {stats.memesFlaggedSlots} flagged slots ({stats.memesUniqueFlaggedAddresses} unique addresses)
             </span>{" "}
-            across 24 pools &rarr;{" "}
+            across {stats.watchlistPoolCount} meme &amp; protocol pools &rarr;{" "}
             <span className="text-emerald-700">
               {summary.cleanHumanWallets.length} watchlist candidates
             </span>

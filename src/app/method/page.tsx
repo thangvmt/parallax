@@ -5,7 +5,7 @@ import { getRealityIndexSummary } from "@/lib/reality-index";
 
 export default function MethodPage() {
   const summary = getRealityIndexSummary();
-  const memes = summary.cohorts.memes_24;
+  const memes = summary.cohorts.memes_17;
   const all30 = summary.cohorts.all_30;
 
   return (
@@ -66,7 +66,12 @@ export default function MethodPage() {
               depth (rather than flagging deep-liquidity large caps from 1 pool),
               factors pool age &amp; CoinGecko listing when competing LPs exist,
               folds <code className="font-mono">GT Score</code> into warnings/fails,
-              and verifies mint/freeze authorities via Solana RPC.
+              and verifies mint/freeze authorities via Solana RPC. Verified
+              bridge/issuer-managed mints (<code className="font-mono">$HYPE</code>,{" "}
+              <code className="font-mono">$cbBTC</code>, regulated stables,
+              tokenized equities) keyed by exact mint address are marked{" "}
+              <em>Bridge / Issuer-Managed Mint</em> instead of triggering red
+              contract trap alerts, while spoofed clone mints remain strictly flagged.
             </li>
             <li>
               <strong>Top 20 Traders Breakdown (3 Groups):</strong> Separates{" "}
@@ -139,15 +144,29 @@ export default function MethodPage() {
         {/* 3. Universe & Exclusions */}
         <section className="ceramic-card rounded-[22px] p-6 space-y-4">
           <h2 className="text-lg font-extrabold text-[#181C2E]">
-            3. 30-Pool Scan Universe &amp; Exclusions
+            3. 30-Pool Scan Universe &amp; Cohort Separation
           </h2>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            <strong>Non-Human Top 20</strong> measures Top-20 DEX leaderboard
+            copyability (bots/arb vs human-paced buyers), not whether an asset
+            is a scam. The 30 CoinGecko Megafilter pools split into 4 clean cohorts:{" "}
+            <strong>17 Memecoins</strong>, <strong>5 Protocol Alts</strong> ({" "}
+            <code className="font-mono">$MET</code>, <code className="font-mono">$CLOUD</code>,{" "}
+            <code className="font-mono">$BP</code>, <code className="font-mono">$CARDS</code>,{" "}
+            <code className="font-mono">$BIRB</code>),{" "}
+            <strong>5 Bridged Majors &amp; Stables</strong> (<code className="font-mono">$HYPE</code>,{" "}
+            <code className="font-mono">$cbBTC</code>, <code className="font-mono">$PYUSD</code>,{" "}
+            <code className="font-mono">$USD1</code>, <code className="font-mono">$CASH</code>),
+            and <strong>3 Tokenized Equities</strong> (<code className="font-mono">$SPCXx</code>,{" "}
+            <code className="font-mono">$CRCLx</code>, <code className="font-mono">$ANT</code>).
+          </p>
           <div className="grid gap-3 sm:grid-cols-2 text-xs tabular-nums">
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
               <div className="font-bold text-slate-500 uppercase text-[10px]">
                 All 30 Qualifying Pools
               </div>
               <div className="mt-1 text-base font-extrabold text-[#181C2E]">
-                {all30.uncopyablePnlPct}% Flagged ({formatCompactUsd(all30.headlinePnlUsd)})
+                {all30.uncopyablePnlPct}% Non-Human ({formatCompactUsd(all30.headlinePnlUsd)})
               </div>
               <div className="text-slate-600 mt-0.5">
                 {all30.humanSlots}/{all30.totalSlots} human-paced upper-bound slots (
@@ -156,13 +175,13 @@ export default function MethodPage() {
             </div>
             <div className="rounded-xl border border-emerald-200 bg-[#F2FCF6] p-4">
               <div className="font-bold text-emerald-700 uppercase text-[10px]">
-                24 Memecoins &amp; Ecosystem Alts
+                17 Pure Solana Memecoins
               </div>
               <div className="mt-1 text-base font-extrabold text-[#181C2E]">
                 {memes.threeTier.botsAndAppsPnlPct}% Bots · {memes.threeTier.noDexBuyPnlPct}% Non-DEX · {memes.threeTier.realHumansPnlPct}% Human (Upper Bound)
               </div>
               <div className="text-slate-600 mt-0.5">
-                Excludes 3 stablecoins, cbBTC wrapper &amp; 2 tokenized equities.
+                Excludes 5 protocol alts, 5 bridged majors/stables &amp; 3 tokenized equities.
               </div>
             </div>
           </div>

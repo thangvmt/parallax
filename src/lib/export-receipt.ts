@@ -140,7 +140,9 @@ export async function exportTokenReceiptPng(
       ? "#DC2626"
       : checks.verdict.tone === "amber"
         ? "#D97706"
-        : "#059669";
+        : checks.verdict.tone === "neutral"
+          ? "#4F5BFF"
+          : "#059669";
   ctx.font = `800 24px ${fontFamily}`;
   ctx.fillText(
     sanitizeDisplayText(checks.verdict.title, "Parallax Pre-Buy Verdict", 48),
@@ -531,8 +533,8 @@ export async function exportRealityIndexPng(
 
   ctx.fillStyle = "#CBD5E1";
   ctx.font = `600 12px ${fontFamily}`;
-  ctx.fillText("Flagged PnL", cursorX, badgeY + 63);
-  cursorX += ctx.measureText("Flagged PnL").width + 14;
+  ctx.fillText("Non-Human PnL", cursorX, badgeY + 63);
+  cursorX += ctx.measureText("Non-Human PnL").width + 14;
 
   const humNum = `${cohort.humanSlots}/${cohort.totalSlots}`;
   ctx.fillStyle = "#34D399";

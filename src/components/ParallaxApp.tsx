@@ -17,10 +17,14 @@ import {
 } from "lucide-react";
 import type { ApiXrayTrace } from "@/lib/coingecko-types";
 import {
+  type SearchTokenItem,
   type TokenAuditResult,
+  type TokenCohortTag,
   type WalletAuditResult,
   formatCompactUsd,
   formatTicker,
+  isBase58String,
+  sanitizeImageUrl,
 } from "@/lib/forensics";
 import type { RealityIndexSummary } from "@/lib/reality-index";
 import type { TrendingPoolToken } from "@/app/api/trending/route";
@@ -40,6 +44,19 @@ interface ParallaxAppProps {
 }
 
 type ActiveTab = "token" | "wallet" | "watchlist" | "log";
+
+function searchCohortBadge(tag: TokenCohortTag): string | null {
+  switch (tag) {
+    case "major_stable":
+      return "Major/Stable";
+    case "tokenized_equity":
+      return "Equity";
+    case "protocol_alt":
+      return "Protocol";
+    default:
+      return null;
+  }
+}
 
 export function ParallaxApp({
   initialIndex,
@@ -69,8 +86,15 @@ export function ParallaxApp({
   const [demoMode, setDemoMode] = useState(initialServerMode === "demo");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [searchResults, setSearchResults] = useState<SearchTokenItem[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchQueryDone, setSearchQueryDone] = useState("");
+  const [searchHint, setSearchHint] = useState<string | null>(null);
 
   const activeAbortRef = useRef<AbortController | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
   const mountedRef = useRef(false);
 
   const demoWalletAddresses = useMemo(() => {
@@ -120,6 +144,8 @@ export function ParallaxApp({
 
       setLoading(true);
       setError(null);
+      setSearchOpen(false);
+      setSearchHint(null);
       setXrayTraces([]);
       setTab(targetMode);
       setInputAddress(address);
@@ -287,10 +313,146 @@ export function ParallaxApp({
     };
   }, [applyModeFromResponse, initialAuditKind, initialTargetAddress]);
 
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(e.target as Node)
+      ) {
+        setSearchOpen(false);
+      }
+    }
+    function handleEsc(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setSearchOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, []);
+
+  useEffect(() => {
+    const trimmed = inputAddress.trim();
+    const cleanQ = trimmed.replace(/^\$+/, "").trim();
+    searchAbortRef.current?.abort();
+
+    if (!cleanQ || cleanQ.length < 2 || isBase58String(trimmed, 32, 44)) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
+      setSearchLoading(true);
+
+      void (async () => {
+        try {
+          const res = await fetch(
+            `/api/search?q=${encodeURIComponent(cleanQ)}`,
+            { signal: controller.signal }
+          );
+          const json = (await res.json()) as {
+            items?: SearchTokenItem[];
+            mode?: "live" | "demo";
+            demoMode?: boolean;
+          };
+          if (controller.signal.aborted) return;
+          applyModeFromResponse(json);
+          if (res.ok && Array.isArray(json.items)) {
+            setSearchResults(json.items);
+            setSearchQueryDone(cleanQ);
+            setSearchOpen(true);
+          }
+        } catch {
+          // Ignore aborted / transient search error
+        } finally {
+          if (!controller.signal.aborted) {
+            setSearchLoading(false);
+          }
+        }
+      })();
+    }, 280);
+
+    return () => {
+      clearTimeout(timer);
+      searchAbortRef.current?.abort();
+    };
+  }, [applyModeFromResponse, inputAddress]);
+
   async function handleSearchSubmit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = inputAddress.trim();
     if (!trimmed) {
+      return;
+    }
+
+    setSearchHint(null);
+    const looksLikeSolanaAddr: boolean = isBase58String(trimmed, 32, 44);
+
+    if (!looksLikeSolanaAddr) {
+      const cleanQ = trimmed.replace(/^\$+/, "").trim();
+      if (!cleanQ) return;
+
+      searchAbortRef.current?.abort();
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
+
+      setSearchLoading(true);
+      setError(null);
+      try {
+        let items = searchResults;
+        if (searchQueryDone.toLowerCase() !== cleanQ.toLowerCase()) {
+          const res = await fetch(
+            `/api/search?q=${encodeURIComponent(cleanQ)}`,
+            { signal: controller.signal }
+          );
+          const json = (await res.json()) as {
+            items?: SearchTokenItem[];
+            mode?: "live" | "demo";
+            demoMode?: boolean;
+            error?: string;
+          };
+          if (controller.signal.aborted) return;
+          applyModeFromResponse(json);
+          if (!res.ok) {
+            throw new Error(json.error || "Failed to search Solana tokens.");
+          }
+          items = Array.isArray(json.items) ? json.items : [];
+          setSearchResults(items);
+          setSearchQueryDone(cleanQ);
+        }
+
+        if (items.length === 1) {
+          setSearchOpen(false);
+          await executeAudit("token", items[0].tokenAddress, true);
+          return;
+        }
+        if (items.length > 1) {
+          setSearchOpen(true);
+          setSearchHint(
+            `Multiple Solana mints matched "${cleanQ}" — select the pool with the right LP & contract address below.`
+          );
+          return;
+        }
+        setSearchOpen(false);
+        setError(
+          `No Solana token found on CoinGecko for '${trimmed}'. Parallax audits Solana tokens & wallets only.`
+        );
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError(
+            err instanceof Error ? err.message : "Failed to search Solana tokens."
+          );
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setSearchLoading(false);
+        }
+      }
       return;
     }
 
@@ -300,6 +462,7 @@ export function ParallaxApp({
 
     setLoading(true);
     setError(null);
+    setSearchOpen(false);
     setXrayTraces([]);
     try {
       const res = await fetch(
@@ -408,28 +571,156 @@ export function ParallaxApp({
               </p>
             </div>
 
-            <form
-              onSubmit={handleSearchSubmit}
-              className="ceramic-card rounded-2xl p-2 flex flex-col sm:flex-row gap-2"
-            >
-              <div className="relative flex-1 flex items-center">
-                <Search className="h-4 w-4 text-slate-400 ml-3 shrink-0" />
-                <input
-                  type="text"
-                  value={inputAddress}
-                  onChange={(e) => setInputAddress(e.target.value)}
-                  placeholder="Paste any Solana token mint or wallet address..."
-                  className="w-full bg-transparent px-3 py-2.5 font-mono text-xs sm:text-sm text-[#181C2E] placeholder:text-slate-400 focus:outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={loading || !inputAddress.trim()}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#4F5BFF] px-6 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#3E4AE8] disabled:opacity-50 transition shrink-0"
+            <div ref={searchContainerRef} className="relative">
+              <form
+                onSubmit={handleSearchSubmit}
+                className="ceramic-card rounded-2xl p-2 flex flex-col sm:flex-row gap-2"
               >
-                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Check Now"}
-              </button>
-            </form>
+                <div className="relative flex-1 flex items-center">
+                  {searchLoading ? (
+                    <Loader2 className="h-4 w-4 text-[#4F5BFF] ml-3 shrink-0 animate-spin" />
+                  ) : (
+                    <Search className="h-4 w-4 text-slate-400 ml-3 shrink-0" />
+                  )}
+                  <input
+                    type="text"
+                    value={inputAddress}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      setInputAddress(nextVal);
+                      setSearchHint(null);
+                      const nextTrimmed = nextVal.trim();
+                      const nextClean = nextTrimmed.replace(/^\$+/, "").trim();
+                      if (
+                        !nextClean ||
+                        nextClean.length < 2 ||
+                        isBase58String(nextTrimmed, 32, 44)
+                      ) {
+                        setSearchResults([]);
+                        setSearchQueryDone("");
+                        setSearchOpen(false);
+                        setSearchLoading(false);
+                      }
+                    }}
+                    onFocus={() => {
+                      if (searchResults.length > 0) setSearchOpen(true);
+                    }}
+                    placeholder="Search any Solana ticker (BONK, WIF, JUP) or paste a mint / wallet address..."
+                    className="w-full bg-transparent px-3 py-2.5 font-mono text-xs sm:text-sm text-[#181C2E] placeholder:text-slate-400 focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading || !inputAddress.trim()}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#4F5BFF] px-6 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#3E4AE8] disabled:opacity-50 transition shrink-0"
+                >
+                  {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Check Now"}
+                </button>
+              </form>
+
+              {searchHint ? (
+                <p className="mt-1.5 px-2 text-xs font-semibold text-[#4F5BFF]">
+                  {searchHint}
+                </p>
+              ) : null}
+
+              {searchOpen && (searchResults.length > 0 || !searchLoading) ? (
+                <div className="absolute left-0 right-0 z-40 mt-2 rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+                  {searchResults.length === 0 ? (
+                    <div className="px-4 py-3 text-xs text-slate-500">
+                      No Solana pools matched{" "}
+                      <span className="font-mono font-bold text-[#181C2E]">
+                        {inputAddress.trim()}
+                      </span>{" "}
+                      on CoinGecko (Solana tokens only).
+                    </div>
+                  ) : (
+                    <div>
+                      <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        <span>
+                          Solana Pools on CoinGecko ({searchResults.length})
+                        </span>
+                        {searchResults.length > 1 ? (
+                          <span className="text-amber-700">
+                            Anti-clone check: compare LP &amp; mint before opening
+                          </span>
+                        ) : null}
+                      </div>
+                      <ul className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                        {searchResults.map((item) => {
+                          const img = sanitizeImageUrl(item.imageUrl);
+                          const cohortLabel = searchCohortBadge(item.cohortTag);
+                          return (
+                            <li key={item.tokenAddress}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSearchOpen(false);
+                                  setSearchHint(null);
+                                  void executeAudit("token", item.tokenAddress, true);
+                                }}
+                                className="w-full px-4 py-2.5 text-left hover:bg-[#F5F7FF] transition flex items-center justify-between gap-3 tabular-nums"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {img ? (
+                                    /* eslint-disable-next-line @next/next/no-img-element */
+                                    <img
+                                      src={img}
+                                      alt={item.symbol}
+                                      referrerPolicy="no-referrer"
+                                      className="h-7 w-7 rounded-lg border border-slate-200 object-cover shrink-0 bg-slate-100"
+                                    />
+                                  ) : (
+                                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EEF0FF] text-[11px] font-extrabold text-[#4F5BFF]">
+                                      {item.symbol.slice(0, 2)}
+                                    </div>
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="font-extrabold text-xs text-[#181C2E]">
+                                        {formatTicker(item.symbol)}
+                                      </span>
+                                      <span className="truncate text-xs text-slate-500 max-w-[160px]">
+                                        {item.name}
+                                      </span>
+                                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
+                                        {item.dex}
+                                      </span>
+                                      {cohortLabel ? (
+                                        <span className="rounded-full bg-[#EEF0FF] px-1.5 py-0.5 text-[10px] font-bold text-[#4F5BFF]">
+                                          {cohortLabel}
+                                        </span>
+                                      ) : null}
+                                      {item.matchingPoolCount > 1 ? (
+                                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                                          {item.matchingPoolCount} pools
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                    <div className="font-mono text-[10px] text-slate-400">
+                                      {item.tokenAddress.slice(0, 6)}...
+                                      {item.tokenAddress.slice(-6)}
+                                    </div>
+                                  </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <div className="text-xs font-extrabold text-[#181C2E]">
+                                    LP {formatCompactUsd(item.reserveUsd)}
+                                  </div>
+                                  <div className="text-[10px] text-slate-500">
+                                    24h Vol {formatCompactUsd(item.h24VolumeUsd)}
+                                  </div>
+                                </div>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
 
             {/* Live Trending Solana Strip */}
             {trending.length > 0 ? (

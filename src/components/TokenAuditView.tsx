@@ -149,7 +149,24 @@ export function TokenAuditView({
       ? "bg-rose-500/20 text-rose-300 border-rose-500/30"
       : checks.verdict.tone === "amber"
         ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
-        : "bg-emerald-500/20 text-emerald-300 border-emerald-500/30";
+        : checks.verdict.tone === "neutral"
+          ? "bg-indigo-500/20 text-indigo-200 border-indigo-400/30"
+          : "bg-emerald-500/20 text-emerald-300 border-emerald-500/30";
+
+  const assetClassBadgeLabel = (() => {
+    switch (audit.assetProfile?.assetClass) {
+      case "bridged_major":
+        return "Bridged Major";
+      case "stablecoin":
+        return "Stablecoin";
+      case "tokenized_equity":
+        return "Tokenized Equity";
+      case "protocol_alt":
+        return "Protocol Token";
+      default:
+        return null;
+    }
+  })();
 
   async function copyAddress(addr: string) {
     try {
@@ -206,6 +223,11 @@ export function TokenAuditView({
                   <span className="text-sm font-semibold text-slate-500">
                     {audit.name}
                   </span>
+                  {assetClassBadgeLabel ? (
+                    <span className="rounded-full bg-[#EEF0FF] px-2 py-0.5 text-[10px] font-bold text-[#4F5BFF]">
+                      {assetClassBadgeLabel}
+                    </span>
+                  ) : null}
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-500">
                     {fetchedLabel}
                   </span>
@@ -310,7 +332,7 @@ export function TokenAuditView({
             <span
               className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${verdictBadge}`}
             >
-              {checks.verdict.tone}
+              {checks.verdict.tone === "neutral" ? "INFO" : checks.verdict.tone}
             </span>
           </div>
 

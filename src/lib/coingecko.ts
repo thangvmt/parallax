@@ -441,6 +441,7 @@ export async function searchSolanaPools(
     {
       query,
       network: SOLANA_NETWORK,
+      include: "base_token",
       page: 1,
     },
     { ...fetchOpts }
