@@ -52,9 +52,15 @@ const coingeckoHref = transpileToTemp("src/lib/coingecko.ts", "coingecko.mjs", [
 ]);
 const solanaHref = transpileToTemp("src/lib/solana.ts", "solana.mjs");
 
+transpileToTemp("src/lib/forensics.ts", "forensics.mjs");
+const schemasHref = transpileToTemp("src/lib/schemas.ts", "schemas.mjs", [
+  [/from "\.\/forensics";/, 'from "./forensics.mjs";'],
+]);
+
 const rateLimit = await import(rateLimitHref);
 const coingecko = await import(coingeckoHref);
 const solana = await import(solanaHref);
+const schemas = await import(schemasHref);
 
 test.after(() => {
   fs.rmSync(TMP_TEST_DIR, { recursive: true, force: true });
@@ -238,7 +244,7 @@ test("cgFetch enforces redirect:error, cache:no-store, deadline skips retries, a
   }
 });
 
-test("consumeSharedUpstreamBudget uses Upstash REST atomic pipeline and honors fail-closed mode", async () => {
+test("consumeSharedUpstreamBudget uses Upstash REST atomic /multi-exec, checks EXPIRE result, and honors fail-closed mode", async () => {
   const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
   const prevTok = process.env.UPSTASH_REDIS_REST_TOKEN;
   const prevReq = process.env.PARALLAX_REQUIRE_SHARED_BUDGET;
@@ -251,7 +257,7 @@ test("consumeSharedUpstreamBudget uses Upstash REST atomic pipeline and honors f
   let redisCount = 0;
   let capturedBody = null;
   globalThis.fetch = async (url, init) => {
-    assert.equal(url, "https://mock-upstash.upstash.io/pipeline");
+    assert.equal(url, "https://mock-upstash.upstash.io/multi-exec");
     assert.equal(init?.redirect, "error");
     capturedBody = JSON.parse(init?.body ?? "[]");
     redisCount += Number(capturedBody?.[0]?.[2] ?? 1);
@@ -277,8 +283,17 @@ test("consumeSharedUpstreamBudget uses Upstash REST atomic pipeline and honors f
     assert.equal(r3.allowed, false);
     assert.equal(r3.backend, "redis");
 
-    // Fail-closed when PARALLAX_REQUIRE_SHARED_BUDGET=true and Redis fails
+    // If EXPIRE command fails inside /multi-exec, fail closed when requireShared=true
     process.env.PARALLAX_REQUIRE_SHARED_BUDGET = "true";
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify([{ result: 1 }, { error: "ERR expire failure" }]),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    const rExpireErr = await rateLimit.consumeSharedUpstreamBudget(1, 10);
+    assert.equal(rExpireErr.allowed, false);
+    assert.equal(rExpireErr.backend, "redis_error");
+
     globalThis.fetch = async () => {
       throw new Error("redis offline");
     };
@@ -293,5 +308,68 @@ test("consumeSharedUpstreamBudget uses Upstash REST atomic pipeline and honors f
     else process.env.UPSTASH_REDIS_REST_TOKEN = prevTok;
     if (prevReq === undefined) delete process.env.PARALLAX_REQUIRE_SHARED_BUDGET;
     else process.env.PARALLAX_REQUIRE_SHARED_BUDGET = prevReq;
+  }
+});
+
+test("schema validators check nested base_token.data.id and Solana RPC unmask extracts real signer", async () => {
+  assert.equal(
+    schemas.validateMegafilterPayload({
+      data: [
+        {
+          id: "p1",
+          type: "pool",
+          attributes: { name: "BAD" },
+          relationships: { base_token: { data: { id: 12345 } } },
+        },
+      ],
+    }),
+    null
+  );
+  assert.ok(
+    schemas.validatePoolTradesPayload({
+      data: [
+        {
+          id: "t1",
+          type: "trade",
+          attributes: { kind: "buy", block_timestamp: "2026-12-03T10:00:00Z", volume_in_usd: "50" },
+        },
+      ],
+    })
+  );
+
+  assert.equal(solana.isValidSolanaSignature("not-a-valid-sig"), false);
+  const validSig = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d4444444444444444444444444444444444";
+  assert.equal(solana.isValidSolanaSignature(validSig), true);
+
+  const prevFetch = globalThis.fetch;
+  const relayer = "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51";
+  const realUser = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          blockTime: 1796255400,
+          transaction: {
+            message: {
+              accountKeys: [
+                { pubkey: relayer, signer: true },
+                { pubkey: realUser, signer: true },
+                { pubkey: "11111111111111111111111111111111", signer: false },
+              ],
+            },
+          },
+        },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
+  try {
+    const res = await solana.unmaskRelayerTransaction(validSig, relayer);
+    assert.equal(res.rpcErrored, false);
+    assert.equal(res.feePayer, relayer);
+    assert.equal(res.realSigner, realUser);
+  } finally {
+    globalThis.fetch = prevFetch;
   }
 });

@@ -21,7 +21,7 @@ export default function MethodPage() {
           </Link>
           <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
             <BookOpen className="h-3.5 w-3.5 text-[#4F5BFF]" />
-            Methodology &amp; Reproducibility
+            Methodology &amp; Limitations
           </span>
         </div>
       </header>
@@ -29,66 +29,125 @@ export default function MethodPage() {
       <main className="mx-auto max-w-4xl px-5 py-8 space-y-6">
         <section className="space-y-2">
           <h1 className="text-3xl font-extrabold tracking-tight text-[#181C2E]">
-            How Parallax Measures Solana Leaderboard Reality
+            How Parallax Checks Solana Tokens &amp; Copy-Trade Wallets
           </h1>
           <p className="text-sm text-slate-600 leading-relaxed">
-            Every summary figure on Parallax is computed deterministically from
-            live CoinGecko Onchain API endpoints and verifiable directly against
-            Solana mainnet transactions. Snapshot v{summary.meta.methodologyVersion}{" "}
-            captured{" "}
+            Every metric on Parallax is computed deterministically from CoinGecko
+            Onchain API endpoints and verified against Solana RPC{" "}
+            <code className="font-mono text-xs">getAccountInfo</code> /{" "}
+            <code className="font-mono text-xs">getTransaction</code>. Clean
+            Watchlist and 30-Pool Scan Log values reflect Snapshot v
+            {summary.meta.methodologyVersion} captured{" "}
             <span className="font-mono text-xs font-semibold">
               {summary.meta.snapshotAt}
             </span>{" "}
-            across {summary.meta.tokensAnalyzed} qualifying Solana pools (
-            {all30.totalSlots} Top-20 trader slots,{" "}
-            {summary.overallAggregates.uniqueWallets} unique wallets).
+            ({summary.meta.tokensAnalyzed} pools, {all30.totalSlots} Top-20
+            slots, {summary.overallAggregates.uniqueWallets} unique wallets).
           </p>
         </section>
 
-        {/* 1. Universe & Segmentation */}
+        {/* 1. Token Pre-Buy Checks */}
+        <section className="ceramic-card rounded-[22px] p-6 space-y-3">
+          <h2 className="text-lg font-extrabold text-[#181C2E]">
+            1. Four Pre-Buy Token Checks
+          </h2>
+          <ul className="space-y-2 text-xs text-slate-700 leading-relaxed">
+            <li>
+              <strong>Recent Buys (Organic vs Maker-Bot):</strong> Fetches the
+              last 300 swaps via{" "}
+              <code className="font-mono">/pools/&#123;pool&#125;/trades</code>.
+              Flags maker-bot micro-spam when &gt;=60% of recent buys are under
+              $15 or median buy size sits below $15.
+            </li>
+            <li>
+              <strong>Main Pool vs Copycat Clones &amp; Authorities:</strong>{" "}
+              Queries <code className="font-mono">/onchain/search/pools</code>{" "}
+              for matching tickers on Solana and compares active LP depth, FDV /
+              Liquidity ratio, and Solana RPC mint/freeze authorities.
+            </li>
+            <li>
+              <strong>Top 20 Traders Breakdown (3 Groups):</strong> Separates{" "}
+              <em>Bots &amp; App Relayers</em> (&gt;=1,000 swaps on one token),{" "}
+              <em>Non-DEX / Unbought PnL</em> (0 DEX buys, sold &gt;1.15x bought,
+              or router spread artifacts), and <em>Real Humans (Upper Bound)</em>.
+            </li>
+            <li>
+              <strong>Are Top Humans Still Holding?:</strong> Uses{" "}
+              <code className="font-mono">token_balance</code> and unrealized PnL
+              to separate exited winners (&lt;$100 left) from human traders still
+              carrying size.
+            </li>
+          </ul>
+        </section>
+
+        {/* 2. Wallet Pre-Copy Checks */}
+        <section className="ceramic-card rounded-[22px] p-6 space-y-3">
+          <h2 className="text-lg font-extrabold text-[#181C2E]">
+            2. Four Pre-Copy Wallet Checks &amp; Relayer Unmasking
+          </h2>
+          <ul className="space-y-2 text-xs text-slate-700 leading-relaxed">
+            <li>
+              <strong>Human vs App Relayer / Bot Cap:</strong> Shared relayer
+              co-signers (such as FOMO App co-signer{" "}
+              <code className="font-mono">AgmL...zN51</code> across 10/30 pools)
+              aggregate orders from many end-users and are hard-capped at
+              &lt;=12–20/100 with a red <em>Do Not Copy</em> verdict. When
+              flagged as a relayer, <strong>Unmask via Solana RPC</strong>{" "}
+              inspects <code className="font-mono">getTransaction</code> to
+              surface underlying co-signing <code className="font-mono">SIGNERS[1]</code>{" "}
+              addresses.
+            </li>
+            <li>
+              <strong>Repeatable Skill vs 1-Hit Wonder (ex-Top1):</strong>{" "}
+              Computes realized PnL excluding the single biggest winning token. If
+              &gt;=70% of positive profits come from one token or ex-Top1 PnL turns
+              negative, the wallet receives a One-Hit Wonder penalty.
+            </li>
+            <li>
+              <strong>Measured Delay Cost (OHLCV Only):</strong> Delay averages
+              (+10s, +30s, +60s, +3m) are computed strictly from aligned
+              CoinGecko 1-minute pool candles. Unmatched swaps display{" "}
+              <em>No 1m candle</em> instead of guessed constants.
+            </li>
+          </ul>
+          <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-[#F2FCF6] p-3.5 text-xs text-emerald-900">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5" />
+            <span>
+              <strong>Fail-Closed Mixed Coverage Guarantee:</strong> If primary
+              PnL/Trades fail, or any pool among multi-pool recent swaps lacks
+              aligned OHLCV coverage, green status is withheld (&lt;=69) with{" "}
+              <code className="font-mono">Cache-Control: no-store</code>.
+            </span>
+          </div>
+        </section>
+
+        {/* 3. Universe & Exclusions */}
         <section className="ceramic-card rounded-[22px] p-6 space-y-4">
           <h2 className="text-lg font-extrabold text-[#181C2E]">
-            1. Snapshot Universe, Segmentation &amp; Exclusions
+            3. 30-Pool Scan Universe &amp; Exclusions
           </h2>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Candidate pools are pulled reproducibly via{" "}
-            <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono">
-              npm run index:build
-            </code>{" "}
-            from CoinGecko{" "}
-            <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono">
-              /onchain/pools/megafilter
-            </code>{" "}
-            (<code className="font-mono">h6_trending</code> +{" "}
-            <code className="font-mono">h24_volume_usd_desc</code>) with floor
-            gates: Reserve &gt;= $50K, 24h Volume &gt;= $100K, Pool Age &gt;= 24h,
-            Transactions &gt;= 500, and{" "}
-            <code className="font-mono">checks=good_gt_score</code>.
-          </p>
-
           <div className="grid gap-3 sm:grid-cols-2 text-xs tabular-nums">
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
               <div className="font-bold text-slate-500 uppercase text-[10px]">
                 All 30 Qualifying Pools
               </div>
               <div className="mt-1 text-base font-extrabold text-[#181C2E]">
-                {all30.uncopyablePnlPct}% Uncopyable PnL ({formatCompactUsd(all30.headlinePnlUsd)})
+                {all30.uncopyablePnlPct}% Flagged ({formatCompactUsd(all30.headlinePnlUsd)})
               </div>
               <div className="text-slate-600 mt-0.5">
-                {all30.humanSlots}/{all30.totalSlots} human slots (
+                {all30.humanSlots}/{all30.totalSlots} human-paced upper-bound slots (
                 {formatCompactUsd(all30.humanCopyablePnlUsd)})
               </div>
             </div>
             <div className="rounded-xl border border-emerald-200 bg-[#F2FCF6] p-4">
               <div className="font-bold text-emerald-700 uppercase text-[10px]">
-                24 Memecoins &amp; Ecosystem Alts (Default)
+                24 Memecoins &amp; Ecosystem Alts
               </div>
               <div className="mt-1 text-base font-extrabold text-[#181C2E]">
-                {memes.uncopyablePnlPct}% Uncopyable PnL ({formatCompactUsd(memes.headlinePnlUsd)})
+                {memes.threeTier.botsAndAppsPnlPct}% Bots · {memes.threeTier.noDexBuyPnlPct}% Non-DEX · {memes.threeTier.realHumansPnlPct}% Human (Upper Bound)
               </div>
               <div className="text-slate-600 mt-0.5">
-                Excludes 4 stables/BTC wrappers &amp; 2 tokenized equities so
-                arbitrage pairs cannot inflate memecoin headline distortion.
+                Excludes 3 stablecoins, cbBTC wrapper &amp; 2 tokenized equities.
               </div>
             </div>
           </div>
@@ -122,65 +181,6 @@ export default function MethodPage() {
           </div>
         </section>
 
-        {/* 2. Classification Rules */}
-        <section className="ceramic-card rounded-[22px] p-6 space-y-3">
-          <h2 className="text-lg font-extrabold text-[#181C2E]">
-            2. Deterministic Top-Trader Classification Rules
-          </h2>
-          <ul className="space-y-2 text-xs text-slate-700 leading-relaxed">
-            <li>
-              <strong>Zero-Buy Transfer Dumper:</strong> <code className="font-mono">buyCount == 0</code> and <code className="font-mono">sellCount &gt; 0</code>. Wallet realized profits selling directly into pool liquidity without a recorded DEX buy.
-            </li>
-            <li>
-              <strong>Router / Arb Anomaly:</strong> Both average buy and sell prices diverge &gt;50x from spot with &lt;3% spread, OR wash/arb volume &gt; $25M with &lt;1.5% spread.
-            </li>
-            <li>
-              <strong>HFT Bot:</strong> Total token swaps &gt;= 1,500 (e.g., relayers/co-signers such as FOMO App co-signer <code className="font-mono">AgmL...zN51</code> or market-making bots).
-            </li>
-            <li>
-              <strong>Unbought Inventory / Sold Lower:</strong> Sold &gt; 1.15x bought DEX token quantity OR average sell price &lt; average buy price while reporting positive realized PnL.
-            </li>
-            <li>
-              <strong>High-Freq Bot:</strong> Total swaps &gt;= 1,000 or buys &gt;= 350 on one token.
-            </li>
-            <li>
-              <strong>Human-Paced Candidate:</strong> Passes all five filters above with human swap counts and DEX-sourced inventory.
-            </li>
-          </ul>
-        </section>
-
-        {/* 3. Wallet Latency & Fail-Closed Design */}
-        <section className="ceramic-card rounded-[22px] p-6 space-y-3">
-          <h2 className="text-lg font-extrabold text-[#181C2E]">
-            3. Wallet Latency Replay &amp; Fail-Closed Coverage
-          </h2>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            For individual wallet audits, Parallax replays the wallet&apos;s
-            recent DEX fills across{" "}
-            <strong>+10s, +30s, +60s, and +3m</strong> delays using
-            CoinGecko 1-minute historical pool OHLCV anchored around each
-            trade&apos;s timestamp (<code className="font-mono">before_timestamp</code>{" "}
-            and <code className="font-mono">include_empty_intervals=true</code>),
-            requiring exact <code className="font-mono">meta.base.address</code>{" "}
-            mint alignment and bounded 5x spot scale sanity. Multi-hop swap
-            splits sharing a single transaction hash are grouped before burst
-            detection, and prior inbound transfers exclude SOL/USDC/USDT and
-            &lt;5% dust spam.
-          </p>
-          <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-[#F2FCF6] p-3.5 text-xs text-emerald-900">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5" />
-            <span>
-              <strong>Fail-Closed Guarantee:</strong> If primary PnL, Trades, or
-              USD fill pricing is missing or malformed (even on HTTP 200),
-              Parallax withholds any score and returns{" "}
-              <strong>Insufficient Data</strong> with{" "}
-              <code className="font-mono">Cache-Control: no-store</code>. If
-              secondary sources (Transfers, Balances, or OHLCV alignment) degrade,
-              scores are capped at &lt;= 69 and green badges are withheld.
-            </span>
-          </div>
-        </section>
-
         {/* 4. Honest Limitations */}
         <section className="ceramic-card rounded-[22px] p-6 space-y-3">
           <h2 className="text-lg font-extrabold text-[#181C2E]">
@@ -188,26 +188,24 @@ export default function MethodPage() {
           </h2>
           <ul className="space-y-2 text-xs text-slate-600 leading-relaxed">
             <li>
+              • Maker-Bot checks evaluate up to the last 300 pool swaps returned
+              by CoinGecko and reflect recent activity rather than full
+              token lifetime.
+            </li>
+            <li>
+              • Across our 8 probed zero-buy sellers in the snapshot, recent
+              CoinGecko transfer history matched 1 inbound allocation (900,000{" "}
+              <code className="font-mono">$PYUSD</code> on{" "}
+              <code className="font-mono">5UWj...WbfN</code>) and returned 0
+              recent matches on the other 7 older allocations.
+            </li>
+            <li>
               • CoinGecko <code className="font-mono">/top_traders</code>{" "}
-              covers tokens created after Sep 1, 2023 and excludes stablecoins
-              like USDT, SOL, and pre-cutoff majors (7 excluded candidates above).
+              excludes pre-Sep 2023 tokens, native/wrapped SOL, and major stables.
             </li>
             <li>
-              • CoinGecko <code className="font-mono">/wallets/{'{address}'}/transfers</code>{" "}
-              indexes recent transfers; across our top 8{" "}
-              <code className="font-mono">ZERO_BUY_DUMPER</code> audit checks,
-              recent transfer activity verified a 900,000 <code className="font-mono">$PYUSD</code>{" "}
-              inbound match on <code className="font-mono">5UWj...WbfN</code>,
-              while older launch-window allocations fell outside the recent
-              window.
-            </li>
-            <li>
-              • 1-minute OHLCV candles provide an execution drag bound rather than
-              exact sub-second slot-by-slot tape reconstruction.
-            </li>
-            <li>
-              • All scores, flags, and delay estimates are Parallax heuristics for
-              informational analytics only and are not financial advice.
+              • Parallax heuristics filter observable onchain trap patterns and
+              cannot guarantee profitability or predict future price action.
             </li>
           </ul>
         </section>
@@ -217,15 +215,16 @@ export default function MethodPage() {
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-[#4F5BFF]" />
             <h2 className="text-lg font-extrabold text-[#181C2E]">
-              5. Architecture &amp; Data Integrity
+              5. Security &amp; Data Integrity
             </h2>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
             API keys remain strictly server-side (<code className="font-mono">server-only</code>),
             with CoinGecko host allowlists, redirect blocking, private RPC SSRF
-            rejection, per-IP rate limits, physical retry budget metering, strict
-            no-store caching on degraded paths, CSP/security headers, and an
-            offline Zero-Key Demo Mode active only when no API key is present.
+            rejection, per-IP rate limits, Upstash{" "}
+            <code className="font-mono">/multi-exec</code> budget metering, strict{" "}
+            <code className="font-mono">no-store</code> on demo &amp; degraded
+            paths, and CSP/security headers.
           </p>
         </section>
       </main>

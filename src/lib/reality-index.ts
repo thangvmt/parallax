@@ -1,12 +1,25 @@
 import "server-only";
+import rawDemoTokenChecks from "../data/demo-token-checks.json";
 import rawDemoWallets from "../data/demo-wallets.json";
 import rawSnapshot from "../data/reality-index-snapshot.json";
-import type { ApiXrayTrace } from "./coingecko-types";
 import type {
-  ClassifiedTrader,
-  TokenAuditResult,
-  TraderCategory,
-  WalletAuditResult,
+  ApiXrayTrace,
+  MegafilterPoolItem,
+  PoolTradesResponse,
+  TokenInfoResponse,
+  TokenOverviewResponse,
+  TopHoldersResponse,
+} from "./coingecko-types";
+import {
+  type ClassifiedTrader,
+  KNOWN_SOLANA_RELAYERS,
+  type KnownOperatorInfo,
+  type TokenAuditResult,
+  type TraderCategory,
+  type WalletAuditResult,
+  analyzeCopycatClones,
+  analyzePoolTradesForMakerBot,
+  formatCompactUsd,
 } from "./forensics";
 
 export type CohortId =
@@ -25,6 +38,21 @@ export interface CategoryBreakdownRow {
   pnlPct: number;
 }
 
+export interface ThreeTierBreakdown {
+  botsAndAppsSlots: number;
+  botsAndAppsSlotPct: number;
+  botsAndAppsPnlUsd: number;
+  botsAndAppsPnlPct: number;
+  noDexBuySlots: number;
+  noDexBuySlotPct: number;
+  noDexBuyPnlUsd: number;
+  noDexBuyPnlPct: number;
+  realHumansSlots: number;
+  realHumansSlotPct: number;
+  realHumansPnlUsd: number;
+  realHumansPnlPct: number;
+}
+
 export interface CohortSummary {
   id: CohortId;
   label: string;
@@ -41,6 +69,24 @@ export interface CohortSummary {
   uncopyablePnlUsd: number;
   uncopyablePnlPct: number;
   categoryBreakdown: CategoryBreakdownRow[];
+  threeTier: ThreeTierBreakdown;
+}
+
+export interface CleanHumanWalletRow {
+  address: string;
+  bestSymbol: string;
+  bestTokenAddress: string;
+  symbols: string[];
+  tokenCount: number;
+  totalRealizedPnlUsd: number;
+  remainingHoldingUsd: number;
+  stillHolding: boolean;
+  isTrumpOnly: boolean;
+  totalBuyCount: number;
+  totalSellCount: number;
+  bestMultiple: number | null;
+  label: string;
+  hasDemoReplay: boolean;
 }
 
 export interface RealityIndexTokenRow {
@@ -136,6 +182,7 @@ export interface RealityIndexSummary {
   };
   cohorts: Record<CohortId, CohortSummary>;
   tokens: RealityIndexTokenRow[];
+  cleanHumanWallets: CleanHumanWalletRow[];
   crossTokenRepeatOffenders: RepeatOffenderSummary[];
   verifiedTransferDumpers: VerifiedTransferDumperSummary[];
   topHumanCandidates: TopHumanCandidateSummary[];
@@ -175,6 +222,31 @@ interface RawDemoWalletsShape {
   >;
 }
 
+interface RawDemoTokenCheckEntry {
+  capturedAt: string;
+  marketCapUsd: number | null;
+  fdvUsd: number | null;
+  gtScore: number | null;
+  gtVerified: boolean;
+  mintAuthority: string;
+  freezeAuthority: string;
+  isHoneypot: string;
+  holderCount: number | null;
+  devHoldingPct: number | null;
+  nonLpTop10Pct: number | null;
+  poolTrades: PoolTradesResponse | null;
+  searchPools: { data?: MegafilterPoolItem[] } | null;
+  tokenOverview?: TokenOverviewResponse | null;
+  tokenInfo?: TokenInfoResponse | null;
+  topHolders?: TopHoldersResponse | null;
+  extraXray?: ApiXrayTrace[];
+}
+
+interface RawDemoTokenChecksShape {
+  snapshotAt: string;
+  tokens: Record<string, RawDemoTokenCheckEntry>;
+}
+
 const STABLE_OR_MAJOR_SYMBOLS = new Set(["USD1", "CASH", "PYUSD", "cbBTC"]);
 const XSTOCK_SYMBOLS = new Set(["SPCXx", "CRCLx"]);
 const CATEGORIES_ORDER: TraderCategory[] = [
@@ -189,6 +261,7 @@ const CATEGORIES_ORDER: TraderCategory[] = [
 
 const snapshot = rawSnapshot as unknown as RawSnapshotShape;
 const demoWallets = rawDemoWallets as unknown as RawDemoWalletsShape;
+const demoTokenChecks = rawDemoTokenChecks as unknown as RawDemoTokenChecksShape;
 
 export function classifyTokenCohort(symbol: string): TokenCohortTag {
   if (STABLE_OR_MAJOR_SYMBOLS.has(symbol)) {
@@ -257,6 +330,46 @@ function buildCohortSummary(
     }
   );
 
+  const byCatMap = new Map(categoryBreakdown.map((r) => [r.category, r]));
+  const sumCat = (cats: TraderCategory[]) => {
+    let slots = 0;
+    let pnl = 0;
+    for (const c of cats) {
+      const row = byCatMap.get(c);
+      if (row) {
+        slots += row.slots;
+        pnl += row.realizedPnlUsd;
+      }
+    }
+    return { slots, pnl };
+  };
+
+  const botsBucket = sumCat(["HFT_BOT", "HIGH_FREQ_TRADER", "NO_TRADES"]);
+  const noDexBucket = sumCat([
+    "ZERO_BUY_DUMPER",
+    "UNBOUGHT_INVENTORY",
+    "PRICE_ANOMALY_ROUTER",
+  ]);
+  const humanBucket = sumCat(["HUMAN_COPYABLE"]);
+
+  const roundPct = (part: number, whole: number) =>
+    whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0;
+
+  const threeTier: ThreeTierBreakdown = {
+    botsAndAppsSlots: botsBucket.slots,
+    botsAndAppsSlotPct: roundPct(botsBucket.slots, totalSlots),
+    botsAndAppsPnlUsd: botsBucket.pnl,
+    botsAndAppsPnlPct: roundPct(botsBucket.pnl, headlinePnlUsd),
+    noDexBuySlots: noDexBucket.slots,
+    noDexBuySlotPct: roundPct(noDexBucket.slots, totalSlots),
+    noDexBuyPnlUsd: noDexBucket.pnl,
+    noDexBuyPnlPct: roundPct(noDexBucket.pnl, headlinePnlUsd),
+    realHumansSlots: humanBucket.slots,
+    realHumansSlotPct: roundPct(humanBucket.slots, totalSlots),
+    realHumansPnlUsd: humanBucket.pnl,
+    realHumansPnlPct: roundPct(humanBucket.pnl, headlinePnlUsd),
+  };
+
   return {
     id,
     label,
@@ -279,6 +392,36 @@ function buildCohortSummary(
         ? Math.round((uncopyablePnlUsd / headlinePnlUsd) * 1000) / 10
         : 0,
     categoryBreakdown,
+    threeTier,
+  };
+}
+
+export function lookupKnownOperator(
+  walletAddress: string
+): KnownOperatorInfo | null {
+  const hardcoded = KNOWN_SOLANA_RELAYERS[walletAddress];
+  if (hardcoded) {
+    return hardcoded;
+  }
+  const match = snapshot.crossTokenRepeatOffenders.find(
+    (r) =>
+      r.address === walletAddress &&
+      r.tokenCount >= 2 &&
+      r.dominantCategory !== "HUMAN_COPYABLE"
+  );
+  if (!match) {
+    return null;
+  }
+  return {
+    label: match.knownLabel || "Multi-Pool Bot Operator",
+    kind: match.knownLabel?.toLowerCase().includes("relayer")
+      ? "app_relayer"
+      : "repeat_bot",
+    canUnmaskRelayer: Boolean(
+      match.knownLabel?.toLowerCase().includes("relayer")
+    ),
+    poolCount: match.tokenCount,
+    totalSwaps: match.totalTradesAcrossTokens,
   };
 }
 
@@ -318,13 +461,13 @@ export function getRealityIndexSummary(): RealityIndexSummary {
     memes_24: buildCohortSummary(
       "memes_24",
       "Memecoins & Ecosystem Alts",
-      "24 non-stablecoin, non-equity trending & high-volume Solana tokens",
+      "24 trending & high-volume Solana memecoins & ecosystem alts (excl. stables, majors like cbBTC & xStocks)",
       memes24
     ),
     all_30: buildCohortSummary(
       "all_30",
       "All 30 Qualifying Pools",
-      "Full CoinGecko megafilter cohort incl. tokenized stocks & stable pairs",
+      "Full CoinGecko megafilter cohort incl. tokenized stocks & stable/major pairs",
       snapshot.tokens
     ),
     memes_excl_trump_23: buildCohortSummary(
@@ -341,6 +484,85 @@ export function getRealityIndexSummary(): RealityIndexSummary {
     ),
   };
 
+  // Build deduplicated Clean Human Watchlist from the 24 memecoin & ecosystem pools
+  const demoWalletSet = new Set(Object.keys(demoWallets.wallets ?? {}));
+  const cleanMap = new Map<
+    string,
+    {
+      address: string;
+      entries: Array<{
+        symbol: string;
+        tokenAddress: string;
+        pnl: number;
+        holdingUsd: number;
+        buys: number;
+        sells: number;
+        multiple: number | null;
+        label: string;
+      }>;
+    }
+  >();
+
+  for (const tok of memes24) {
+    for (const trader of tok.traders) {
+      if (!trader.copyable) continue;
+      const holdingUsd =
+        tok.spotPriceUsd > 0 && trader.tokenBalance > 0
+          ? trader.tokenBalance * tok.spotPriceUsd
+          : Math.max(0, trader.unrealizedPnlUsd);
+      const record = cleanMap.get(trader.address) ?? {
+        address: trader.address,
+        entries: [],
+      };
+      record.entries.push({
+        symbol: tok.symbol,
+        tokenAddress: tok.tokenAddress,
+        pnl: trader.realizedPnlUsd,
+        holdingUsd,
+        buys: trader.buyCount,
+        sells: trader.sellCount,
+        multiple: trader.realizedMultiple,
+        label: trader.label,
+      });
+      cleanMap.set(trader.address, record);
+    }
+  }
+
+  const cleanHumanWallets: CleanHumanWalletRow[] = Array.from(cleanMap.values())
+    .map((item) => {
+      const sorted = [...item.entries].sort((a, b) => b.pnl - a.pnl);
+      const best = sorted[0];
+      const totalRealizedPnlUsd = item.entries.reduce((s, e) => s + e.pnl, 0);
+      const remainingHoldingUsd = item.entries.reduce(
+        (s, e) => s + e.holdingUsd,
+        0
+      );
+      const symbols = Array.from(new Set(item.entries.map((e) => e.symbol)));
+      return {
+        address: item.address,
+        bestSymbol: best.symbol,
+        bestTokenAddress: best.tokenAddress,
+        symbols,
+        tokenCount: symbols.length,
+        totalRealizedPnlUsd,
+        remainingHoldingUsd,
+        stillHolding: remainingHoldingUsd >= 100,
+        isTrumpOnly: symbols.length === 1 && symbols[0] === "TRUMP",
+        totalBuyCount: item.entries.reduce((s, e) => s + e.buys, 0),
+        totalSellCount: item.entries.reduce((s, e) => s + e.sells, 0),
+        bestMultiple: item.entries.reduce<number | null>(
+          (mx, e) =>
+            e.multiple !== null && (mx === null || e.multiple > mx)
+              ? e.multiple
+              : mx,
+          null
+        ),
+        label: best.label,
+        hasDemoReplay: demoWalletSet.has(item.address),
+      };
+    })
+    .sort((a, b) => b.totalRealizedPnlUsd - a.totalRealizedPnlUsd);
+
   return {
     meta: snapshot.meta,
     overallAggregates: {
@@ -354,6 +576,7 @@ export function getRealityIndexSummary(): RealityIndexSummary {
     },
     cohorts,
     tokens: tokensWithCohort,
+    cleanHumanWallets,
     crossTokenRepeatOffenders: snapshot.crossTokenRepeatOffenders.slice(0, 12),
     verifiedTransferDumpers: snapshot.verifiedTransferDumpers,
     topHumanCandidates: snapshot.topHumanCandidates,
@@ -369,24 +592,167 @@ export function getDemoTokenAudit(
     return null;
   }
 
+  const checkEntry = demoTokenChecks.tokens?.[tokenAddress] ?? null;
+  const marketCapUsd =
+    checkEntry?.marketCapUsd && checkEntry.marketCapUsd > 0
+      ? checkEntry.marketCapUsd
+      : null;
+  const fdvUsd =
+    checkEntry?.fdvUsd && checkEntry.fdvUsd > 0 ? checkEntry.fdvUsd : null;
+  const gtScore = checkEntry?.gtScore ?? null;
+  const gtVerified = Boolean(checkEntry?.gtVerified && gtScore !== null);
+  const mintAuthority = checkEntry?.mintAuthority ?? "unknown";
+  const freezeAuthority = checkEntry?.freezeAuthority ?? "unknown";
+  const isHoneypot = checkEntry?.isHoneypot ?? "unknown";
+  const holderCount = checkEntry?.holderCount ?? null;
+  const devHoldingPct = checkEntry?.devHoldingPct ?? null;
+  const nonLpTop10Pct = checkEntry?.nonLpTop10Pct ?? null;
+
+  const makerBot = analyzePoolTradesForMakerBot(checkEntry?.poolTrades ?? null);
+  const cloneAndLiquidity = analyzeCopycatClones({
+    tokenAddress: match.tokenAddress,
+    symbol: match.symbol,
+    poolReserveUsd: match.reserveUsd,
+    fdvUsd,
+    mintAuthority,
+    freezeAuthority,
+    searchPools: checkEntry?.searchPools ?? null,
+  });
+
+  let botsAndAppsCount = 0;
+  let botsAndAppsPnlUsd = 0;
+  let noDexBuyCount = 0;
+  let noDexBuyPnlUsd = 0;
+  let realHumanCount = 0;
+  let realHumanPnlUsd = 0;
+
+  for (const t of match.traders) {
+    if (t.copyable) {
+      realHumanCount += 1;
+      realHumanPnlUsd += t.realizedPnlUsd;
+    } else if (
+      t.category === "ZERO_BUY_DUMPER" ||
+      t.category === "UNBOUGHT_INVENTORY" ||
+      t.category === "PRICE_ANOMALY_ROUTER"
+    ) {
+      noDexBuyCount += 1;
+      noDexBuyPnlUsd += t.realizedPnlUsd;
+    } else {
+      botsAndAppsCount += 1;
+      botsAndAppsPnlUsd += t.realizedPnlUsd;
+    }
+  }
+
+  const humanTraders = match.traders.filter((t) => t.copyable);
+  let stillHoldingCount = 0;
+  let soldOutCount = 0;
+  let totalHoldingUsd = 0;
+  for (const h of humanTraders) {
+    const estHoldingUsd =
+      match.spotPriceUsd > 0 && h.tokenBalance > 0
+        ? h.tokenBalance * match.spotPriceUsd
+        : Math.max(0, h.unrealizedPnlUsd);
+    if (estHoldingUsd >= 100) {
+      stillHoldingCount += 1;
+      totalHoldingUsd += estHoldingUsd;
+    } else {
+      soldOutCount += 1;
+    }
+  }
+
+  const leaderboardStatus =
+    realHumanCount === 0 ? "fail" : realHumanCount <= 3 ? "warn" : "pass";
+  const humanHoldingStatus =
+    humanTraders.length === 0
+      ? "fail"
+      : stillHoldingCount === 0
+        ? "warn"
+        : "pass";
+
+  const hasFail =
+    makerBot.status === "fail" ||
+    cloneAndLiquidity.status === "fail" ||
+    leaderboardStatus === "fail";
+  const hasWarn =
+    makerBot.status === "warn" ||
+    cloneAndLiquidity.status === "warn" ||
+    leaderboardStatus === "warn" ||
+    humanHoldingStatus === "warn" ||
+    makerBot.status === "unavailable";
+
+  const verdictTone: "green" | "amber" | "red" = hasFail
+    ? "red"
+    : hasWarn
+      ? "amber"
+      : "green";
+
+  const humanHoldingHeadline =
+    humanTraders.length === 0
+      ? "No verified human winners in Top 20"
+      : stillHoldingCount === 0
+        ? `All ${humanTraders.length} top human winners sold out`
+        : `${stillHoldingCount} of ${humanTraders.length} humans still hold (~${formatCompactUsd(totalHoldingUsd)})`;
+
+  const preBuyChecks: TokenAuditResult["preBuyChecks"] = {
+    verdict: {
+      tone: verdictTone,
+      title:
+        verdictTone === "red"
+          ? "Caution · Trap Signals Flagged"
+          : verdictTone === "amber"
+            ? "Mixed Signals · Check Details"
+            : "Cleaner Structure · Verify Entry",
+      summary: [makerBot.headline, cloneAndLiquidity.headline, humanHoldingHeadline].join(" · "),
+    },
+    makerBot,
+    cloneAndLiquidity,
+    leaderboardQuality: {
+      status: leaderboardStatus,
+      headline:
+        realHumanCount === 0
+          ? `0 of ${match.totalTraders} top traders are humans`
+          : `${realHumanCount} of ${match.totalTraders} top traders look human`,
+      detail: `${botsAndAppsCount} bots/app relayers (${formatCompactUsd(botsAndAppsPnlUsd)}), ${noDexBuyCount} non-DEX sellers (${formatCompactUsd(noDexBuyPnlUsd)}), ${realHumanCount} human-paced (${formatCompactUsd(realHumanPnlUsd)}).`,
+      botsAndAppsCount,
+      botsAndAppsPnlUsd,
+      noDexBuyCount,
+      noDexBuyPnlUsd,
+      realHumanCount,
+      realHumanPnlUsd,
+    },
+    humanHolding: {
+      status: humanHoldingStatus,
+      headline: humanHoldingHeadline,
+      detail:
+        humanTraders.length === 0
+          ? "All profitable Top 20 wallets are flagged as bots, app relayers, or non-DEX sellers."
+          : stillHoldingCount === 0
+            ? "Every human-paced wallet in the Top 20 holds under $100 remaining value."
+            : `${soldOutCount} top human wallet(s) have already exited, while ${stillHoldingCount} still carry remaining inventory.`,
+      stillHoldingCount,
+      soldOutCount,
+      totalHoldingUsd,
+    },
+  };
+
   const audit: TokenAuditResult = {
     tokenAddress: match.tokenAddress,
     symbol: match.symbol,
     name: match.name,
     imageUrl: match.imageUrl,
     priceUsd: match.spotPriceUsd,
-    marketCapUsd: 0,
-    fdvUsd: 0,
+    marketCapUsd,
+    fdvUsd,
     volume24hUsd: match.h24VolumeUsd,
     safety: {
-      gtScore: null,
-      gtVerified: true,
-      mintAuthority: "unknown",
-      freezeAuthority: "unknown",
-      isHoneypot: "unknown",
-      holderCount: null,
-      devHoldingPct: null,
-      nonLpTop10Pct: null,
+      gtScore,
+      gtVerified,
+      mintAuthority,
+      freezeAuthority,
+      isHoneypot,
+      holderCount,
+      devHoldingPct,
+      nonLpTop10Pct,
       poolReserveUsd: match.reserveUsd,
       poolAddress: match.poolAddress,
       poolName: `${match.symbol} / SOL`,
@@ -403,6 +769,7 @@ export function getDemoTokenAudit(
     topTradersUnavailableReason: null,
     degraded: false,
     missingSources: [],
+    preBuyChecks,
     traders: match.traders,
   };
 
@@ -417,6 +784,7 @@ export function getDemoTokenAudit(
       ok: true,
       note: "Zero-key demo snapshot (2026-12-03)",
     },
+    ...(checkEntry?.extraXray ?? []),
   ];
 
   return { audit, xray };
@@ -484,5 +852,4 @@ export function getDemoTrending(): {
     ],
   };
 }
-
 

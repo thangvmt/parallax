@@ -4,13 +4,22 @@ import { useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  CheckCircle2,
+  Copy,
+  Check,
   Download,
   ExternalLink,
+  HelpCircle,
+  ShieldAlert,
   ShieldCheck,
+  XCircle,
 } from "lucide-react";
 import {
   type ClassifiedTrader,
+  type PreBuyCheckStatus,
   type TokenAuditResult,
+  buildGmgnTokenUrl,
+  buildGmgnWalletUrl,
   buildSolscanAccountUrl,
   formatCompactUsd,
   formatTokenPriceUsd,
@@ -20,10 +29,45 @@ import { exportTokenReceiptPng } from "@/lib/export-receipt";
 
 interface TokenAuditViewProps {
   audit: TokenAuditResult;
+  demoMode: boolean;
+  demoWalletAddresses: Set<string>;
   onSelectWallet: (walletAddress: string) => void;
 }
 
-type FilterTab = "ALL" | "HUMAN" | "BOTS" | "DUMPERS";
+type FilterTab = "HUMAN" | "ALL" | "BOTS" | "DUMPERS";
+
+function statusMeta(status: PreBuyCheckStatus) {
+  switch (status) {
+    case "pass":
+      return {
+        badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+        label: "PASS",
+        Icon: CheckCircle2,
+        iconColor: "text-emerald-600",
+      };
+    case "fail":
+      return {
+        badge: "bg-rose-50 text-rose-700 border-rose-200",
+        label: "FLAG",
+        Icon: XCircle,
+        iconColor: "text-rose-600",
+      };
+    case "warn":
+      return {
+        badge: "bg-amber-50 text-amber-700 border-amber-200",
+        label: "WARN",
+        Icon: AlertTriangle,
+        iconColor: "text-amber-600",
+      };
+    default:
+      return {
+        badge: "bg-slate-100 text-slate-600 border-slate-200",
+        label: "N/A",
+        Icon: HelpCircle,
+        iconColor: "text-slate-400",
+      };
+  }
+}
 
 function getPillClass(severity: ClassifiedTrader["severity"]): string {
   switch (severity) {
@@ -39,12 +83,8 @@ function getPillClass(severity: ClassifiedTrader["severity"]): string {
 }
 
 function getRowBgClass(trader: ClassifiedTrader): string {
-  if (trader.copyable) {
-    return "bg-[#F2FCF6]";
-  }
-  if (trader.category === "ZERO_BUY_DUMPER") {
-    return "bg-[#FFF6F6]";
-  }
+  if (trader.copyable) return "bg-[#F2FCF6]";
+  if (trader.category === "ZERO_BUY_DUMPER") return "bg-[#FFF6F6]";
   return "bg-white";
 }
 
@@ -55,8 +95,16 @@ function getAuthorityStyle(value: string): string {
   return "text-slate-600";
 }
 
-export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
-  const [filter, setFilter] = useState<FilterTab>("ALL");
+export function TokenAuditView({
+  audit,
+  demoMode,
+  demoWalletAddresses,
+  onSelectWallet,
+}: TokenAuditViewProps) {
+  const [filter, setFilter] = useState<FilterTab>(
+    audit.humanCount > 0 ? "HUMAN" : "ALL"
+  );
+  const [copiedAddr, setCopiedAddr] = useState<string | null>(null);
 
   const filteredTraders = useMemo(() => {
     switch (filter) {
@@ -66,7 +114,6 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
         return audit.traders.filter(
           (t) =>
             t.category === "HFT_BOT" ||
-            t.category === "PRICE_ANOMALY_ROUTER" ||
             t.category === "HIGH_FREQ_TRADER" ||
             t.category === "NO_TRADES"
         );
@@ -74,7 +121,8 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
         return audit.traders.filter(
           (t) =>
             t.category === "ZERO_BUY_DUMPER" ||
-            t.category === "UNBOUGHT_INVENTORY"
+            t.category === "UNBOUGHT_INVENTORY" ||
+            t.category === "PRICE_ANOMALY_ROUTER"
         );
       default:
         return audit.traders;
@@ -82,6 +130,32 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
   }, [audit.traders, filter]);
 
   const safeImageUrl = sanitizeImageUrl(audit.imageUrl);
+  const gmgnTokenUrl = buildGmgnTokenUrl(audit.tokenAddress);
+  const checks = audit.preBuyChecks;
+
+  const verdictBadge =
+    checks.verdict.tone === "red"
+      ? "bg-rose-500/20 text-rose-300 border-rose-500/30"
+      : checks.verdict.tone === "amber"
+        ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
+        : "bg-emerald-500/20 text-emerald-300 border-emerald-500/30";
+
+  async function copyAddress(addr: string) {
+    try {
+      await navigator.clipboard.writeText(addr);
+      setCopiedAddr(addr);
+      setTimeout(() => setCopiedAddr((p) => (p === addr ? null : p)), 1500);
+    } catch {
+      // Ignore
+    }
+  }
+
+  const checkCards = [
+    { title: "1. Recent Buys: Real vs Maker-Bot", item: checks.makerBot },
+    { title: "2. Main Pool vs Clones & Authority", item: checks.cloneAndLiquidity },
+    { title: "3. Top 20 Traders Breakdown", item: checks.leaderboardQuality },
+    { title: "4. Are Top Humans Still Holding?", item: checks.humanHolding },
+  ];
 
   return (
     <div className="space-y-5">
@@ -90,15 +164,15 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
           <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
           <div>
             <strong className="font-bold">Partial Upstream Coverage:</strong>{" "}
-            {audit.missingSources.join(", ")}. Some market or holder metrics may be incomplete.
+            {audit.missingSources.join(", ")}. Some checks below may be incomplete.
           </div>
         </div>
       ) : null}
 
-      {/* Hero Summary */}
-      <section className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
+      {/* Top Identity + Verdict Card */}
+      <section className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
         <div className="ceramic-card rounded-[22px] p-6 flex flex-col justify-between gap-4">
-          <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-3.5">
               {safeImageUrl ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
@@ -114,32 +188,60 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
                 </div>
               )}
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-2xl font-extrabold tracking-tight text-[#181C2E]">
                     ${audit.symbol}
                   </h2>
                   <span className="text-sm font-semibold text-slate-500">
                     {audit.name}
                   </span>
-                  {audit.safety.gtVerified ? (
+                  {audit.safety.gtVerified && audit.safety.gtScore !== null ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
-                      <ShieldCheck className="h-3 w-3" /> GT Verified
+                      <ShieldCheck className="h-3 w-3" /> GT Verified (
+                      {audit.safety.gtScore})
                     </span>
                   ) : null}
                 </div>
-                <p className="mt-0.5 font-mono text-xs text-slate-500">
-                  {audit.tokenAddress}
-                </p>
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-xs text-slate-500">
+                  <span>
+                    {audit.tokenAddress.slice(0, 6)}...
+                    {audit.tokenAddress.slice(-6)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void copyAddress(audit.tokenAddress)}
+                    className="inline-flex items-center gap-1 text-[11px] font-sans font-bold text-slate-500 hover:text-[#4F5BFF]"
+                  >
+                    {copiedAddr === audit.tokenAddress ? (
+                      <Check className="h-3 w-3 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    Copy
+                  </button>
+                  {gmgnTokenUrl ? (
+                    <a
+                      href={gmgnTokenUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded bg-slate-100 px-1.5 py-0.5 font-sans text-[10px] font-bold text-slate-700 hover:bg-[#EEF0FF] hover:text-[#4F5BFF]"
+                    >
+                      GMGN
+                    </a>
+                  ) : null}
+                </div>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={() => void exportTokenReceiptPng(audit)}
+              onClick={() =>
+                void exportTokenReceiptPng(audit, demoMode ? "demo" : "live")
+              }
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#181C2E] shadow-xs hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
             >
               <Download className="h-3.5 w-3.5" />
-              Export Receipt PNG
+              Export PNG
             </button>
           </div>
 
@@ -170,7 +272,7 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
             </div>
             <div>
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Pool Reserve
+                Pool LP
               </div>
               <div className="mt-0.5 text-base font-extrabold text-[#181C2E]">
                 {formatCompactUsd(audit.safety.poolReserveUsd)}
@@ -179,46 +281,45 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
           </div>
         </div>
 
-        {/* High-Contrast Dark Navy Reality Card */}
+        {/* High-Contrast Dark Navy Pre-Buy Verdict Card */}
         <div className="navy-card rounded-[22px] p-6 text-white flex flex-col justify-between gap-4 tabular-nums">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
-              PARALLAX TOP-TRADER REALITY
+              PARALLAX PRE-BUY VERDICT
             </span>
-            <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-slate-200">
-              {audit.totalTradersAnalyzed} Wallets
+            <span
+              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${verdictBadge}`}
+            >
+              {checks.verdict.tone}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <div className="text-3xl font-extrabold tracking-tight text-rose-400">
-                {audit.uncopyablePct}%
-              </div>
-              <div className="text-xs font-medium text-slate-300">
-                Uncopyable (Bots / Dumpers)
-              </div>
+          <div>
+            <div className="flex items-center gap-2 text-xl font-extrabold text-white">
+              <ShieldAlert className="h-5 w-5 shrink-0 text-[#818CF8]" />
+              <span>{checks.verdict.title}</span>
             </div>
+            <p className="mt-1.5 text-xs text-slate-300 leading-relaxed">
+              {checks.verdict.summary}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3 border-t border-white/10 pt-3 text-xs">
             <div>
-              <div className="text-3xl font-extrabold tracking-tight text-emerald-400">
+              <span className="text-slate-400 block">Real Humans</span>
+              <span className="text-sm font-bold text-emerald-300">
                 {audit.humanCount} / {audit.totalTradersAnalyzed}
-              </div>
-              <div className="text-xs font-medium text-slate-300">
-                Human-Paced Candidates
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4 border-t border-white/10 pt-3 text-xs">
-            <div>
-              <span className="text-slate-400 block">Headline PnL</span>
-              <span className="text-sm font-bold text-white">
-                {formatCompactUsd(audit.headlinePnlUsd, true)}
               </span>
             </div>
             <div>
-              <span className="text-slate-400 block">Human Copyable PnL</span>
-              <span className="text-sm font-bold text-emerald-300">
+              <span className="text-slate-400 block">Still Holding</span>
+              <span className="text-sm font-bold text-white">
+                {checks.humanHolding.stillHoldingCount} human(s)
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-400 block">Human Realized</span>
+              <span className="text-sm font-bold text-white">
                 {formatCompactUsd(audit.humanCopyablePnlUsd, true)}
               </span>
             </div>
@@ -226,15 +327,41 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
         </div>
       </section>
 
-      {/* Safety Strip */}
-      <section className="ceramic-card rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs tabular-nums">
+      {/* 4 Pre-Buy Check Cards */}
+      <section className="grid gap-3.5 md:grid-cols-2">
+        {checkCards.map(({ title, item }) => {
+          const meta = statusMeta(item.status);
+          const StatusIcon = meta.Icon;
+          return (
+            <div
+              key={title}
+              className="ceramic-card rounded-2xl p-4 flex flex-col justify-between gap-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-bold text-slate-500">
+                  <StatusIcon className={`h-4 w-4 ${meta.iconColor}`} />
+                  {title}
+                </span>
+                <span
+                  className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold tracking-wider ${meta.badge}`}
+                >
+                  {meta.label}
+                </span>
+              </div>
+              <div className="text-sm font-extrabold text-[#181C2E]">
+                {item.headline}
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {item.detail}
+              </p>
+            </div>
+          );
+        })}
+      </section>
+
+      {/* Contract & Safety Strip */}
+      <section className="ceramic-card rounded-2xl px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs tabular-nums">
         <div className="flex flex-wrap items-center gap-4">
-          <span>
-            <strong className="text-slate-500 font-semibold">GT Score:</strong>{" "}
-            <strong className="text-[#181C2E]">
-              {audit.safety.gtScore ?? "N/A"}
-            </strong>
-          </span>
           <span>
             <strong className="text-slate-500 font-semibold">Mint Auth:</strong>{" "}
             <strong className={getAuthorityStyle(audit.safety.mintAuthority)}>
@@ -247,6 +374,12 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
             </strong>{" "}
             <strong className={getAuthorityStyle(audit.safety.freezeAuthority)}>
               {audit.safety.freezeAuthority}
+            </strong>
+          </span>
+          <span>
+            <strong className="text-slate-500 font-semibold">GT Score:</strong>{" "}
+            <strong className="text-[#181C2E]">
+              {audit.safety.gtScore ?? "N/A"}
             </strong>
           </span>
           <span>
@@ -275,25 +408,25 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
         ) : null}
       </section>
 
-      {/* Top Traders Table */}
+      {/* Top Traders Table (3 Simple Groups, Real Humans First!) */}
       <section className="ceramic-card rounded-[22px] overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
           <div>
             <h3 className="text-base font-extrabold text-[#181C2E]">
-              Top Traders Forensics
+              Top 20 Profitable Wallets on ${audit.symbol}
             </h3>
             <p className="text-xs text-slate-500">
-              Heuristic classification · informational only, not financial advice · click any wallet to replay +10s to +3m latency
+              Showing real human candidates first so you see who exited vs still holds.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
             {(
               [
-                ["ALL", `All (${audit.totalTradersAnalyzed})`],
-                ["HUMAN", `Human (${audit.humanCount})`],
-                ["BOTS", `Bots / Routers (${audit.botRouterCount})`],
-                ["DUMPERS", `Zero-Buy / Unbought (${audit.dumperUnboughtCount})`],
+                ["HUMAN", `Real Humans (${checks.leaderboardQuality.realHumanCount})`],
+                ["ALL", `All ${audit.totalTradersAnalyzed}`],
+                ["BOTS", `Bots & Apps (${checks.leaderboardQuality.botsAndAppsCount})`],
+                ["DUMPERS", `No DEX Buy (${checks.leaderboardQuality.noDexBuyCount})`],
               ] as Array<[FilterTab, string]>
             ).map(([key, label]) => (
               <button
@@ -323,26 +456,43 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
             </div>
           </div>
         ) : filteredTraders.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">
-            No wallets match the selected filter.
+          <div className="p-8 text-center text-sm text-slate-500 space-y-2">
+            <p>
+              No wallets in the Top 20 passed the Real Human filter for ${audit.symbol}.
+            </p>
+            <button
+              type="button"
+              onClick={() => setFilter("ALL")}
+              className="text-xs font-bold text-[#4F5BFF] hover:underline"
+            >
+              Show all {audit.totalTradersAnalyzed} flagged bots &amp; dumpers
+            </button>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  <th className="py-3 pl-6 pr-3 text-center w-12">#</th>
+                  <th className="py-3 pl-6 pr-3 text-center w-10">#</th>
                   <th className="py-3 px-3">Wallet</th>
                   <th className="py-3 px-3 text-right">Realized PnL</th>
+                  <th className="py-3 px-3">Still Holding?</th>
                   <th className="py-3 px-3 text-right">Buys / Sells</th>
-                  <th className="py-3 px-3 text-right">Avg Buy → Sell</th>
-                  <th className="py-3 px-4">Reality Check</th>
-                  <th className="py-3 pl-3 pr-6 text-right">Delay Replay</th>
+                  <th className="py-3 px-4">Classification</th>
+                  <th className="py-3 pl-3 pr-6 text-right">Check Wallet</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {filteredTraders.map((trader) => {
                   const safeExplorer = buildSolscanAccountUrl(trader.address);
+                  const gmgnUrl = buildGmgnWalletUrl(trader.address);
+                  const canReplay =
+                    !demoMode || demoWalletAddresses.has(trader.address);
+                  const estHoldingUsd =
+                    audit.priceUsd > 0 && trader.tokenBalance > 0
+                      ? trader.tokenBalance * audit.priceUsd
+                      : Math.max(0, trader.unrealizedPnlUsd);
+
                   return (
                     <tr
                       key={trader.address}
@@ -356,11 +506,21 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
                         {trader.rank}
                       </td>
                       <td className="py-3.5 px-3">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5">
                           <span className="font-mono text-xs font-bold text-[#181C2E]">
                             {trader.address.slice(0, 4)}...
                             {trader.address.slice(-4)}
                           </span>
+                          {gmgnUrl ? (
+                            <a
+                              href={gmgnUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-[#EEF0FF] hover:text-[#4F5BFF]"
+                            >
+                              GMGN
+                            </a>
+                          ) : null}
                           {safeExplorer ? (
                             <a
                               href={safeExplorer}
@@ -377,6 +537,17 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
                       <td className="py-3.5 px-3 text-right font-extrabold text-[#181C2E]">
                         {formatCompactUsd(trader.realizedPnlUsd, true)}
                       </td>
+                      <td className="py-3.5 px-3">
+                        {estHoldingUsd >= 100 ? (
+                          <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                            Holding ~{formatCompactUsd(estHoldingUsd)}
+                          </span>
+                        ) : (
+                          <span className="inline-flex rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
+                            Sold Out
+                          </span>
+                        )}
+                      </td>
                       <td
                         className={`py-3.5 px-3 text-right text-xs font-semibold ${
                           trader.buyCount === 0
@@ -386,10 +557,6 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
                       >
                         {trader.buyCount.toLocaleString("en-US")} /{" "}
                         {trader.sellCount.toLocaleString("en-US")}
-                      </td>
-                      <td className="py-3.5 px-3 text-right text-xs text-slate-600">
-                        {formatTokenPriceUsd(trader.avgBuyPriceUsd)} →{" "}
-                        {formatTokenPriceUsd(trader.avgSellPriceUsd)}
                       </td>
                       <td className="py-3.5 px-4">
                         <span
@@ -402,13 +569,22 @@ export function TokenAuditView({ audit, onSelectWallet }: TokenAuditViewProps) {
                         </span>
                       </td>
                       <td className="py-3.5 pl-3 pr-6 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onSelectWallet(trader.address)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#EEF0FF] px-3 py-1.5 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
-                        >
-                          Simulate <ArrowRight className="h-3 w-3" />
-                        </button>
+                        {canReplay ? (
+                          <button
+                            type="button"
+                            onClick={() => onSelectWallet(trader.address)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#EEF0FF] px-3 py-1.5 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
+                          >
+                            Check Wallet <ArrowRight className="h-3 w-3" />
+                          </button>
+                        ) : (
+                          <span
+                            title="Live API key required for unindexed wallets"
+                            className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-400"
+                          >
+                            Live API only
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );

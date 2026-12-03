@@ -3,7 +3,6 @@ import {
   type TokenAuditResult,
   type WalletAuditResult,
   formatCompactUsd,
-  formatTokenPriceUsd,
   sanitizeDisplayText,
 } from "./forensics";
 import type { CohortId, RealityIndexSummary } from "./reality-index";
@@ -121,33 +120,44 @@ function wrapLines(
   return lines;
 }
 
-export async function exportTokenReceiptPng(audit: TokenAuditResult) {
+export async function exportTokenReceiptPng(
+  audit: TokenAuditResult,
+  mode: "live" | "demo" = "live"
+) {
   const fontFamily = await resolveCanvasFont();
   const { canvas, ctx, w, h } = setupCanvas();
   const safeSymbol = sanitizeDisplayText(audit.symbol, "TOKEN", 16);
+  const modeTag = mode === "live" ? "LIVE" : "SNAPSHOT";
+  const checks = audit.preBuyChecks;
 
   ctx.fillStyle = "#181C2E";
-  ctx.font = `800 34px ${fontFamily}`;
-  ctx.fillText(`$${safeSymbol} Top Trader Audit.`, 48, 68, w - 410);
+  ctx.font = `800 32px ${fontFamily}`;
+  ctx.fillText(`$${safeSymbol} Pre-Buy Check.`, 48, 66, w - 410);
 
-  ctx.fillStyle = "#4F5BFF";
+  ctx.fillStyle =
+    checks.verdict.tone === "red"
+      ? "#DC2626"
+      : checks.verdict.tone === "amber"
+        ? "#D97706"
+        : "#059669";
+  ctx.font = `800 24px ${fontFamily}`;
   ctx.fillText(
-    `${audit.uncopyablePct}% of top ${audit.totalTradersAnalyzed} traders can't be copied.`,
+    sanitizeDisplayText(checks.verdict.title, "Parallax Pre-Buy Verdict", 48),
     48,
-    110,
+    106,
     w - 410
   );
 
   ctx.fillStyle = "#64748B";
-  ctx.font = `500 14px ${fontFamily}`;
+  ctx.font = `500 13.5px ${fontFamily}`;
   ctx.fillText(
-    `Token: ${audit.tokenAddress.slice(0, 6)}...${audit.tokenAddress.slice(-6)} · MC ${formatCompactUsd(audit.marketCapUsd)} · 24h Vol ${formatCompactUsd(audit.volume24hUsd)}`,
+    `Mint: ${audit.tokenAddress.slice(0, 6)}...${audit.tokenAddress.slice(-6)} · MC ${formatCompactUsd(audit.marketCapUsd)} · LP ${formatCompactUsd(audit.safety.poolReserveUsd)} · 24h Vol ${formatCompactUsd(audit.volume24hUsd)}`,
     48,
-    140,
+    138,
     w - 410
   );
 
-  // Dark Navy Summary Badge top-right with measured horizontal layout
+  // Dark Navy Summary Badge top-right
   const badgeX = w - 348;
   const badgeY = 34;
   const badgeW = 300;
@@ -157,20 +167,9 @@ export async function exportTokenReceiptPng(audit: TokenAuditResult) {
 
   ctx.fillStyle = "#94A3B8";
   ctx.font = `700 10px ${fontFamily}`;
-  ctx.fillText("PARALLAX AUDIT · SOLANA", badgeX + 20, badgeY + 26);
+  ctx.fillText(`PARALLAX · ${modeTag}`, badgeX + 20, badgeY + 26);
 
   let cursorX = badgeX + 20;
-  const pctNum = `${audit.uncopyablePct}%`;
-  ctx.fillStyle = "#F87171";
-  ctx.font = `800 22px ${fontFamily}`;
-  ctx.fillText(pctNum, cursorX, badgeY + 64);
-  cursorX += ctx.measureText(pctNum).width + 6;
-
-  ctx.fillStyle = "#CBD5E1";
-  ctx.font = `600 12.5px ${fontFamily}`;
-  ctx.fillText("Uncopyable", cursorX, badgeY + 63);
-  cursorX += ctx.measureText("Uncopyable").width + 16;
-
   const humanNum = `${audit.humanCount}/${audit.totalTradersAnalyzed}`;
   ctx.fillStyle = "#34D399";
   ctx.font = `800 22px ${fontFamily}`;
@@ -179,72 +178,119 @@ export async function exportTokenReceiptPng(audit: TokenAuditResult) {
 
   ctx.fillStyle = "#CBD5E1";
   ctx.font = `600 12.5px ${fontFamily}`;
-  ctx.fillText("Human", cursorX, badgeY + 63);
+  ctx.fillText("Humans", cursorX, badgeY + 63);
+  cursorX += ctx.measureText("Humans").width + 16;
+
+  const pctNum = `${checks.humanHolding.stillHoldingCount}`;
+  ctx.fillStyle = "#93C5FD";
+  ctx.font = `800 22px ${fontFamily}`;
+  ctx.fillText(pctNum, cursorX, badgeY + 64);
+  cursorX += ctx.measureText(pctNum).width + 6;
+
+  ctx.fillStyle = "#CBD5E1";
+  ctx.font = `600 12.5px ${fontFamily}`;
+  ctx.fillText("Holding", cursorX, badgeY + 63);
+
+  // 4 Pre-Buy Check Strip
+  const cardW = (w - 96 - 36) / 4;
+  const checkCards = [
+    { label: "RECENT BUYS", item: checks.makerBot },
+    { label: "CLONE & LP", item: checks.cloneAndLiquidity },
+    { label: "TOP 20 HUMANS", item: checks.leaderboardQuality },
+    { label: "STILL HOLDING", item: checks.humanHolding },
+  ];
+  checkCards.forEach((c, idx) => {
+    const cx = 48 + idx * (cardW + 12);
+    drawRoundedRect(ctx, cx, 160, cardW, 74, 14);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(24,28,46,0.08)";
+    ctx.stroke();
+
+    ctx.fillStyle =
+      c.item.status === "pass"
+        ? "#059669"
+        : c.item.status === "fail"
+          ? "#DC2626"
+          : c.item.status === "warn"
+            ? "#D97706"
+            : "#64748B";
+    ctx.font = `700 10px ${fontFamily}`;
+    ctx.fillText(`${c.label} · ${c.item.status.toUpperCase()}`, cx + 14, 182);
+
+    ctx.fillStyle = "#181C2E";
+    ctx.font = `700 12.5px ${fontFamily}`;
+    ctx.fillText(sanitizeDisplayText(c.item.headline, "Check", 42), cx + 14, 212, cardW - 28);
+  });
 
   // Clipped Ceramic Table Card
   ctx.save();
-  drawRoundedRect(ctx, 48, 166, w - 96, 444, 20);
+  drawRoundedRect(ctx, 48, 250, w - 96, 362, 20);
   ctx.fillStyle = "#FFFFFF";
   ctx.fill();
   ctx.clip();
 
   ctx.fillStyle = "#F8FAFC";
-  ctx.fillRect(48, 166, w - 96, 42);
+  ctx.fillRect(48, 250, w - 96, 40);
   ctx.fillStyle = "#64748B";
   ctx.font = `700 11px ${fontFamily}`;
-  ctx.fillText("#", 74, 192);
-  ctx.fillText("WALLET", 118, 192);
-  ctx.fillText("REALIZED PNL", 330, 192);
-  ctx.fillText("BUYS / SELLS", 500, 192);
-  ctx.fillText("AVG BUY → SELL", 690, 192);
-  ctx.fillText("REALITY CHECK", 910, 192);
+  ctx.fillText("#", 74, 275);
+  ctx.fillText("WALLET", 118, 275);
+  ctx.fillText("REALIZED PNL", 330, 275);
+  ctx.fillText("BUYS / SELLS", 500, 275);
+  ctx.fillText("STILL HOLDING", 690, 275);
+  ctx.fillText("HEURISTIC LABEL", 910, 275);
 
-  const rows = audit.traders.slice(0, 8);
+  const rows = audit.traders.slice(0, 7);
   rows.forEach((row, idx) => {
-    const y = 212 + idx * 49;
+    const y = 294 + idx * 45;
     if (row.copyable) {
       ctx.fillStyle = "#F2FCF6";
-      ctx.fillRect(48, y, w - 96, 49);
+      ctx.fillRect(48, y, w - 96, 45);
     } else if (row.category === "ZERO_BUY_DUMPER") {
       ctx.fillStyle = "#FFF5F5";
-      ctx.fillRect(48, y, w - 96, 49);
+      ctx.fillRect(48, y, w - 96, 45);
     }
 
     ctx.strokeStyle = "#EEF1F6";
     ctx.beginPath();
-    ctx.moveTo(48, y + 49);
-    ctx.lineTo(w - 48, y + 49);
+    ctx.moveTo(48, y + 45);
+    ctx.lineTo(w - 48, y + 45);
     ctx.stroke();
 
     ctx.fillStyle = row.copyable ? "#047857" : "#64748B";
     ctx.font = `700 13px ${fontFamily}`;
-    ctx.fillText(`${row.rank}`, 74, y + 30);
+    ctx.fillText(`${row.rank}`, 74, y + 28);
 
     ctx.fillStyle = "#181C2E";
-    ctx.font = `700 14px ${fontFamily}`;
+    ctx.font = `700 13.5px ${fontFamily}`;
     ctx.fillText(
       `${row.address.slice(0, 4)}...${row.address.slice(-4)}`,
       118,
-      y + 30
+      y + 28
     );
 
-    ctx.font = `800 14px ${fontFamily}`;
-    ctx.fillText(formatCompactUsd(row.realizedPnlUsd, true), 330, y + 30);
+    ctx.font = `800 13.5px ${fontFamily}`;
+    ctx.fillText(formatCompactUsd(row.realizedPnlUsd, true), 330, y + 28);
 
     ctx.fillStyle = row.buyCount === 0 ? "#B91C1C" : "#475569";
-    ctx.font = `${row.buyCount === 0 ? "800" : "600"} 13px ${fontFamily}`;
+    ctx.font = `${row.buyCount === 0 ? "800" : "600"} 12.5px ${fontFamily}`;
     ctx.fillText(
       `${row.buyCount.toLocaleString("en-US")} / ${row.sellCount.toLocaleString("en-US")}`,
       500,
-      y + 30
+      y + 28
     );
 
-    ctx.fillStyle = "#475569";
-    ctx.font = `500 13px ${fontFamily}`;
+    const estHold =
+      audit.priceUsd > 0 && row.tokenBalance > 0
+        ? row.tokenBalance * audit.priceUsd
+        : Math.max(0, row.unrealizedPnlUsd);
+    ctx.fillStyle = estHold >= 100 ? "#047857" : "#64748B";
+    ctx.font = `600 12.5px ${fontFamily}`;
     ctx.fillText(
-      `${formatTokenPriceUsd(row.avgBuyPriceUsd)} → ${formatTokenPriceUsd(row.avgSellPriceUsd)}`,
+      estHold >= 100 ? formatCompactUsd(estHold) : "Sold Out",
       690,
-      y + 30
+      y + 28
     );
 
     ctx.fillStyle =
@@ -253,21 +299,22 @@ export async function exportTokenReceiptPng(audit: TokenAuditResult) {
         : row.severity === "amber"
           ? "#B45309"
           : "#B91C1C";
-    ctx.font = `700 12.5px ${fontFamily}`;
-    ctx.fillText(sanitizeDisplayText(row.label, "Classified", 32), 910, y + 30, 225);
+    ctx.font = `700 12px ${fontFamily}`;
+    ctx.fillText(sanitizeDisplayText(row.label, "Flagged", 32), 910, y + 28, 225);
   });
   ctx.restore();
 
-  drawRoundedRect(ctx, 48, 166, w - 96, 444, 20);
+  drawRoundedRect(ctx, 48, 250, w - 96, 362, 20);
   ctx.strokeStyle = "rgba(24,28,46,0.08)";
   ctx.lineWidth = 1;
   ctx.stroke();
 
+  const ts = new Date().toISOString().slice(0, 16) + "Z";
   drawFooter(
     ctx,
     fontFamily,
     h,
-    "· Parallax Solana Analytics · Heuristic estimate · informational only, not financial advice"
+    `· ${modeTag} (${ts}) · Flagged by Parallax heuristics · Informational only`
   );
 
   const symbolSlug =
@@ -275,50 +322,50 @@ export async function exportTokenReceiptPng(audit: TokenAuditResult) {
       .toLowerCase()
       .replace(/[^a-z0-9_-]/g, "")
       .slice(0, 24) || "token";
-  triggerDownload(canvas, `parallax-${symbolSlug}-audit.png`);
+  triggerDownload(canvas, `parallax-${symbolSlug}-check.png`);
 }
 
 export async function exportWalletReceiptPng(
   audit: WalletAuditResult,
-  selectedDelaySec: LatencyPresetSeconds
+  selectedDelaySec: LatencyPresetSeconds,
+  mode: "live" | "demo" = "live"
 ) {
   const fontFamily = await resolveCanvasFont();
   const { canvas, ctx, w, h } = setupCanvas();
+  const modeTag = mode === "live" ? "LIVE" : "SNAPSHOT";
   const preset =
     audit.latencyPresets.find((p) => p.delaySec === selectedDelaySec) ??
     audit.latencyPresets[1];
 
   const dragPctText =
-    preset.dragPct !== null ? `-${preset.dragPct.toFixed(2)}%` : "N/A";
-  const costText =
-    preset.estimatedCostPer1000Usd !== null
-      ? `-$${preset.estimatedCostPer1000Usd}`
-      : "N/A";
+    preset.dragPct !== null ? `-${preset.dragPct.toFixed(2)}%` : "No candle";
+  const exTop1Text = formatCompactUsd(audit.exTop1.realizedPnlExTop1Usd, true);
   const scoreHeadline =
     audit.copyabilityScore !== null
-      ? `Copyable score ${audit.copyabilityScore}/100`
-      : sanitizeDisplayText(audit.verdictLabel, "Insufficient Data", 32);
+      ? `${audit.copyabilityScore}/100 · ${sanitizeDisplayText(audit.verdictLabel, "Checked", 34)}`
+      : sanitizeDisplayText(audit.verdictLabel, "Insufficient Data", 34);
 
   ctx.fillStyle = "#181C2E";
-  ctx.font = `800 34px ${fontFamily}`;
+  ctx.font = `800 32px ${fontFamily}`;
   ctx.fillText(
-    `Wallet ${audit.walletAddress.slice(0, 4)}...${audit.walletAddress.slice(-4)}`,
+    `Wallet ${audit.walletAddress.slice(0, 4)}...${audit.walletAddress.slice(-4)} · Pre-Copy Check`,
     48,
-    68
+    66
   );
 
-  ctx.fillStyle = "#4F5BFF";
-  ctx.fillText(
-    `${scoreHeadline} · ${preset.label} latency drag ${dragPctText}`,
-    48,
-    110,
-    w - 96
-  );
+  ctx.fillStyle =
+    audit.verdictTone === "red"
+      ? "#DC2626"
+      : audit.verdictTone === "amber"
+        ? "#D97706"
+        : "#059669";
+  ctx.font = `800 24px ${fontFamily}`;
+  ctx.fillText(scoreHeadline, 48, 108, w - 96);
 
   ctx.fillStyle = "#64748B";
-  ctx.font = `500 14px ${fontFamily}`;
+  ctx.font = `500 13.5px ${fontFamily}`;
   ctx.fillText(
-    `Lifetime Realized PnL: ${formatCompactUsd(audit.lifetime.realizedPnlUsd, true)} · Win Rate: ${audit.lifetime.winRatePct ?? "N/A"}% · Est. Cost / $1,000 Copied: ${costText}`,
+    `Realized PnL: ${formatCompactUsd(audit.lifetime.realizedPnlUsd, true)} · Ex-Top1 PnL: ${exTop1Text} · Measured 1m OHLCV Swaps: ${audit.ohlcvMatchedTrades}/${audit.recentTradesCount}`,
     48,
     140,
     w - 96
@@ -342,14 +389,15 @@ export async function exportWalletReceiptPng(
       color: realizedColor,
     },
     {
-      label: `${preset.label} LATENCY DRAG`,
-      val: dragPctText,
-      color: "#F87171",
+      label: "PNL EXCL. TOP 1 COIN",
+      val: exTop1Text,
+      color:
+        (audit.exTop1.realizedPnlExTop1Usd ?? 0) > 0 ? "#34D399" : "#FBBF24",
     },
     {
-      label: "COST PER $1K COPIED",
-      val: costText,
-      color: "#FBBF24",
+      label: `OHLCV ${preset.label} LAG (n=${audit.ohlcvMatchedTrades})`,
+      val: dragPctText,
+      color: preset.dragPct !== null ? "#F87171" : "#94A3B8",
     },
     {
       label: "INBOUND FUNDED SELLS",
@@ -372,8 +420,8 @@ export async function exportWalletReceiptPng(
     ctx.font = `700 11px ${fontFamily}`;
     ctx.fillText(m.label, x, 214);
     ctx.fillStyle = m.color;
-    ctx.font = `800 30px ${fontFamily}`;
-    ctx.fillText(m.val, x, 260);
+    ctx.font = `800 28px ${fontFamily}`;
+    ctx.fillText(m.val, x, 260, 245);
   });
 
   drawRoundedRect(ctx, 48, 344, w - 96, 266, 20);
@@ -386,14 +434,14 @@ export async function exportWalletReceiptPng(
   ctx.font = `700 11px ${fontFamily}`;
   ctx.fillText(
     audit.coverage.degraded
-      ? "PARALLAX FORENSIC FLAGS (PARTIAL UPSTREAM COVERAGE)"
-      : "PARALLAX FORENSIC FLAGS",
+      ? "PARALLAX PRE-COPY SIGNALS (PARTIAL COVERAGE)"
+      : "PARALLAX PRE-COPY SIGNALS",
     80,
     382
   );
 
   ctx.fillStyle = "#181C2E";
-  ctx.font = `600 15.5px ${fontFamily}`;
+  ctx.font = `600 15px ${fontFamily}`;
   let y = 418;
   for (const rawFlag of audit.flags.slice(0, 4)) {
     const safeFlag = sanitizeDisplayText(rawFlag, "", 140);
@@ -407,11 +455,12 @@ export async function exportWalletReceiptPng(
     y += 10;
   }
 
+  const ts = new Date().toISOString().slice(0, 16) + "Z";
   drawFooter(
     ctx,
     fontFamily,
     h,
-    "· Parallax Latency Simulator · Heuristic estimate · informational only, not financial advice"
+    `· ${modeTag} (${ts}) · Flagged by Parallax heuristics · Informational only`
   );
 
   const walletSlug =
@@ -422,29 +471,33 @@ export async function exportWalletReceiptPng(
 
 export async function exportRealityIndexPng(
   summary: RealityIndexSummary,
-  activeCohortId: CohortId
+  activeCohortId: CohortId,
+  mode: "live" | "demo" = "live"
 ) {
   const fontFamily = await resolveCanvasFont();
   const { canvas, ctx, w, h } = setupCanvas();
   const cohort = summary.cohorts[activeCohortId];
   const cohortTitle = sanitizeDisplayText(cohort.label, "Solana Cohort", 36);
+  const tier = cohort.threeTier;
+  const modeTag = mode === "live" ? "LIVE" : "SNAPSHOT";
 
   ctx.fillStyle = "#181C2E";
-  ctx.font = `800 32px ${fontFamily}`;
-  ctx.fillText(`Solana Top Traders: ${cohortTitle}`, 48, 66, w - 410);
+  ctx.font = `800 30px ${fontFamily}`;
+  ctx.fillText(`Solana 30-Pool Scan Log: ${cohortTitle}`, 48, 66, w - 410);
 
   ctx.fillStyle = "#4F5BFF";
+  ctx.font = `800 22px ${fontFamily}`;
   ctx.fillText(
-    `${cohort.uncopyablePnlPct}% of ${formatCompactUsd(cohort.headlinePnlUsd)} leaderboard profit can't be copied.`,
+    `${tier.botsAndAppsPnlPct}% Bots · ${tier.noDexBuyPnlPct}% Non-DEX PnL · ${tier.realHumansPnlPct}% Human-Paced (Upper Bound)`,
     48,
     108,
     w - 410
   );
 
   ctx.fillStyle = "#64748B";
-  ctx.font = `500 14px ${fontFamily}`;
+  ctx.font = `500 13.5px ${fontFamily}`;
   ctx.fillText(
-    `Snapshot ${summary.meta.snapshotAt.slice(0, 10)} · ${cohort.tokenCount} Pools · ${cohort.totalSlots} Top-20 Slots · ${cohort.humanSlots} Human Candidates (${(100 - cohort.uncopyableSlotPct).toFixed(1)}%)`,
+    `Snapshot ${summary.meta.snapshotAt.slice(0, 10)} · ${cohort.tokenCount} Pools · ${cohort.totalSlots} Top-20 Slots · ${cohort.humanSlots} Human-Paced Slots`,
     48,
     140,
     w - 410
@@ -460,7 +513,7 @@ export async function exportRealityIndexPng(
 
   ctx.fillStyle = "#94A3B8";
   ctx.font = `700 10px ${fontFamily}`;
-  ctx.fillText("PARALLAX REALITY INDEX", badgeX + 20, badgeY + 26);
+  ctx.fillText(`PARALLAX SCAN LOG · ${modeTag}`, badgeX + 20, badgeY + 26);
 
   let cursorX = badgeX + 20;
   const pctNum = `${cohort.uncopyablePnlPct}%`;
@@ -471,8 +524,8 @@ export async function exportRealityIndexPng(
 
   ctx.fillStyle = "#CBD5E1";
   ctx.font = `600 12px ${fontFamily}`;
-  ctx.fillText("Uncopyable PnL", cursorX, badgeY + 63);
-  cursorX += ctx.measureText("Uncopyable PnL").width + 14;
+  ctx.fillText("Flagged PnL", cursorX, badgeY + 63);
+  cursorX += ctx.measureText("Flagged PnL").width + 14;
 
   const humNum = `${cohort.humanSlots}/${cohort.totalSlots}`;
   ctx.fillStyle = "#34D399";
@@ -486,24 +539,24 @@ export async function exportRealityIndexPng(
 
   const kpis = [
     {
-      label: "HEADLINE LEADERBOARD PNL",
+      label: "COHORT HEADLINE PNL",
       val: formatCompactUsd(cohort.headlinePnlUsd),
       color: "#FFFFFF",
     },
     {
-      label: "HUMAN-COPYABLE PNL",
-      val: formatCompactUsd(cohort.humanCopyablePnlUsd),
-      color: "#34D399",
+      label: "BOTS & APP RELAYERS",
+      val: `${formatCompactUsd(tier.botsAndAppsPnlUsd)} (${tier.botsAndAppsPnlPct}%)`,
+      color: "#F87171",
     },
     {
-      label: "BOTS / ROUTERS SLOTS",
-      val: `${cohort.botRouterSlots} (${cohort.totalSlots > 0 ? Math.round((cohort.botRouterSlots / cohort.totalSlots) * 100) : 0}%)`,
+      label: "NON-DEX / UNBOUGHT PNL",
+      val: `${formatCompactUsd(tier.noDexBuyPnlUsd)} (${tier.noDexBuyPnlPct}%)`,
       color: "#FBBF24",
     },
     {
-      label: "CROSS-TOKEN REPEAT BOTS",
-      val: `${summary.overallAggregates.repeatOffenderWallets} (${summary.overallAggregates.repeatOffenderPnlPct}% PnL)`,
-      color: "#F87171",
+      label: "HUMAN-PACED (UPPER BOUND)",
+      val: `${formatCompactUsd(tier.realHumansPnlUsd)} (${tier.realHumansPnlPct}%)`,
+      color: "#34D399",
     },
   ];
   kpis.forEach((k, i) => {
@@ -512,11 +565,11 @@ export async function exportRealityIndexPng(
     ctx.font = `700 11px ${fontFamily}`;
     ctx.fillText(k.label, x, 208);
     ctx.fillStyle = k.color;
-    ctx.font = `800 26px ${fontFamily}`;
+    ctx.font = `800 24px ${fontFamily}`;
     ctx.fillText(k.val, x, 250, 250);
   });
 
-  // Ceramic Card: Category Survival Breakdown
+  // Ceramic Card: 3 Plain Groups Breakdown
   drawRoundedRect(ctx, 48, 316, w - 96, 294, 20);
   ctx.fillStyle = "#FFFFFF";
   ctx.fill();
@@ -525,53 +578,69 @@ export async function exportRealityIndexPng(
 
   ctx.fillStyle = "#64748B";
   ctx.font = `700 11px ${fontFamily}`;
-  ctx.fillText("SURVIVAL FUNNEL BY TRADER ARCHETYPE", 80, 354);
+  ctx.fillText("3-GROUP BREAKDOWN (FLAGGED BY PARALLAX HEURISTICS)", 80, 354);
 
-  const visibleCats = cohort.categoryBreakdown.filter((c) => c.slots > 0);
-  const labelMap: Record<string, { name: string; color: string }> = {
-    HFT_BOT: { name: "HFT Bots (>=1,500 swaps)", color: "#EF4444" },
-    UNBOUGHT_INVENTORY: { name: "Unbought Supply / Sold Lower", color: "#F97316" },
-    ZERO_BUY_DUMPER: { name: "Zero-Buy Transfer Dumpers", color: "#DC2626" },
-    PRICE_ANOMALY_ROUTER: { name: "Router / Arb Anomalies", color: "#F59E0B" },
-    HIGH_FREQ_TRADER: { name: "High-Freq Bots", color: "#D97706" },
-    HUMAN_COPYABLE: { name: "Human-Paced Candidates", color: "#10B981" },
-  };
+  const threeGroups = [
+    {
+      name: "Bots & App Relayers (>=1,000 swaps)",
+      slots: tier.botsAndAppsSlots,
+      slotPct: tier.botsAndAppsSlotPct,
+      pnl: tier.botsAndAppsPnlUsd,
+      pnlPct: tier.botsAndAppsPnlPct,
+      color: "#EF4444",
+    },
+    {
+      name: "No DEX Buy / Transfer & Router PnL",
+      slots: tier.noDexBuySlots,
+      slotPct: tier.noDexBuySlotPct,
+      pnl: tier.noDexBuyPnlUsd,
+      pnlPct: tier.noDexBuyPnlPct,
+      color: "#F59E0B",
+    },
+    {
+      name: "Real Humans (Upper Bound, Paced DEX)",
+      slots: tier.realHumansSlots,
+      slotPct: tier.realHumansSlotPct,
+      pnl: tier.realHumansPnlUsd,
+      pnlPct: tier.realHumansPnlPct,
+      color: "#10B981",
+    },
+  ];
 
-  visibleCats.slice(0, 6).forEach((cat, idx) => {
-    const y = 388 + idx * 36;
-    const meta = labelMap[cat.category] ?? { name: cat.category, color: "#64748B" };
-
+  threeGroups.forEach((grp, idx) => {
+    const y = 408 + idx * 62;
     ctx.fillStyle = "#181C2E";
-    ctx.font = `700 13px ${fontFamily}`;
-    ctx.fillText(meta.name, 80, y);
+    ctx.font = `700 14px ${fontFamily}`;
+    ctx.fillText(grp.name, 80, y);
 
-    const barX = 365;
-    const barW = 470;
+    const barX = 410;
+    const barW = 410;
     ctx.fillStyle = "#F1F5F9";
-    drawRoundedRect(ctx, barX, y - 12, barW, 14, 7);
+    drawRoundedRect(ctx, barX, y - 13, barW, 16, 8);
     ctx.fill();
 
-    const fillW = Math.max(8, Math.round((cat.slotPct / 100) * barW));
-    ctx.fillStyle = meta.color;
-    drawRoundedRect(ctx, barX, y - 12, fillW, 14, 7);
+    const fillW = Math.max(8, Math.round((grp.slotPct / 100) * barW));
+    ctx.fillStyle = grp.color;
+    drawRoundedRect(ctx, barX, y - 13, fillW, 16, 8);
     ctx.fill();
 
     ctx.fillStyle = "#475569";
-    ctx.font = `700 12.5px ${fontFamily}`;
+    ctx.font = `700 13px ${fontFamily}`;
     ctx.fillText(
-      `${cat.slots} slots (${cat.slotPct}%) · ${formatCompactUsd(cat.realizedPnlUsd)} (${cat.pnlPct}%)`,
-      855,
+      `${grp.slots} slots (${grp.slotPct}%) · ${formatCompactUsd(grp.pnl)} (${grp.pnlPct}%)`,
+      840,
       y,
-      275
+      290
     );
   });
 
+  const ts = summary.meta.snapshotAt.slice(0, 16) + "Z";
   drawFooter(
     ctx,
     fontFamily,
     h,
-    "· Parallax Solana Reality Index · Heuristic estimate · informational only, not financial advice"
+    `· ${modeTag} (${ts}) · Flagged by Parallax heuristics · Informational only`
   );
 
-  triggerDownload(canvas, `parallax-reality-index-${activeCohortId}.png`);
+  triggerDownload(canvas, `parallax-scan-log-${activeCohortId}.png`);
 }

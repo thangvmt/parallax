@@ -1,6 +1,7 @@
 import type {
   MegafilterPoolItem,
   MegafilterResponse,
+  PoolTradesResponse,
   TokenInfoResponse,
   TokenOverviewResponse,
   TopHolderEntry,
@@ -282,9 +283,29 @@ export function validateMegafilterPayload(
   if (!isPlainObject(raw) || !Array.isArray(raw.data)) {
     return null;
   }
-  const validPools = raw.data.filter(
-    (p) => isPlainObject(p) && isPlainObject(p.attributes)
-  );
+  const validPools = raw.data.filter((p) => {
+    if (!isPlainObject(p) || !isPlainObject(p.attributes)) {
+      return false;
+    }
+    if (p.relationships !== undefined) {
+      if (!isPlainObject(p.relationships)) {
+        return false;
+      }
+      const baseToken = p.relationships.base_token;
+      if (baseToken !== undefined) {
+        if (!isPlainObject(baseToken)) {
+          return false;
+        }
+        if (
+          baseToken.data !== undefined &&
+          (!isPlainObject(baseToken.data) || typeof baseToken.data.id !== "string")
+        ) {
+          return false;
+        }
+      }
+    }
+    return true;
+  });
   if (raw.data.length > 0 && validPools.length === 0) {
     return null;
   }
@@ -300,5 +321,26 @@ export function validateMegafilterPayload(
             validIncluded as unknown as MegafilterResponse["included"],
         }
       : {}),
+  };
+}
+
+export function validatePoolTradesPayload(
+  raw: unknown
+): PoolTradesResponse | null {
+  if (!isPlainObject(raw) || !Array.isArray(raw.data)) {
+    return null;
+  }
+  const validItems = raw.data.filter(
+    (item) =>
+      isPlainObject(item) &&
+      isPlainObject(item.attributes) &&
+      typeof item.attributes.kind === "string" &&
+      typeof item.attributes.block_timestamp === "string"
+  );
+  if (raw.data.length > 0 && validItems.length === 0) {
+    return null;
+  }
+  return {
+    data: validItems as unknown as PoolTradesResponse["data"],
   };
 }

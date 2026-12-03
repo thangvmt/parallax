@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { PublicKey } from "@solana/web3.js";
 import ts from "typescript";
 
 const ROOT_DIR = path.resolve(import.meta.dirname, "..");
@@ -46,11 +47,16 @@ function transpileFile(relSrc, outRel) {
 
   const snapPath = path.join(ROOT_DIR, "src", "data", "reality-index-snapshot.json").replace(/\\/g, "/");
   const demoWalletsPath = path.join(ROOT_DIR, "src", "data", "demo-wallets.json").replace(/\\/g, "/");
+  const demoTokenChecksPath = path.join(ROOT_DIR, "src", "data", "demo-token-checks.json").replace(/\\/g, "/");
 
   js = js
     .replace(
+      /import rawDemoTokenChecks from "\.\.\/data\/demo-token-checks\.json";/,
+      `import fs from "node:fs";\nconst rawDemoTokenChecks = JSON.parse(fs.readFileSync(${JSON.stringify(demoTokenChecksPath)}, "utf8"));`
+    )
+    .replace(
       /import rawDemoWallets from "\.\.\/data\/demo-wallets\.json";/,
-      `import fs from "node:fs";\nconst rawDemoWallets = JSON.parse(fs.readFileSync(${JSON.stringify(demoWalletsPath)}, "utf8"));`
+      `const rawDemoWallets = JSON.parse(fs.readFileSync(${JSON.stringify(demoWalletsPath)}, "utf8"));`
     )
     .replace(
       /import rawSnapshot from "\.\.\/data\/reality-index-snapshot\.json";/,
@@ -80,11 +86,15 @@ const realityIndexHref = transpileFile("src/lib/reality-index.ts", "reality-inde
 const walletRouteHref = transpileFile("src/app/api/audit/wallet/route.ts", "wallet-route.mjs");
 const tokenRouteHref = transpileFile("src/app/api/audit/token/route.ts", "token-route.mjs");
 const trendingRouteHref = transpileFile("src/app/api/trending/route.ts", "trending-route.mjs");
+const resolveRouteHref = transpileFile("src/app/api/resolve/route.ts", "resolve-route.mjs");
+const unmaskRouteHref = transpileFile("src/app/api/unmask/route.ts", "unmask-route.mjs");
 
 const realityIndex = await import(realityIndexHref);
 const walletRoute = await import(walletRouteHref);
 const tokenRoute = await import(tokenRouteHref);
 const trendingRoute = await import(trendingRouteHref);
+const resolveRoute = await import(resolveRouteHref);
+const unmaskRoute = await import(unmaskRouteHref);
 
 test.after(() => {
   fs.rmSync(TMP_ROUTES_DIR, { recursive: true, force: true });
@@ -109,7 +119,7 @@ function jsonRes(body, status = 200) {
 
 const VALID_WALLET_1 = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
 const VALID_WALLET_2 = "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk";
-const VALID_WALLET_3 = "4GQeEya6ZTwvXre4Br6ZfDyfe2WQMkcDz2QbkJZazVqS";
+const VALID_WALLET_3 = "GgbCFRHHAPv5i1fqt1D1buf8FPNA31oKrkZvXDyZymsT";
 const UNINDEXED_ADDRESS = "2xGeHfqdPPNhg6ehu1TjtgJFUePySZNmSwzrZsc59RPp";
 const TOKEN_MINT = "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx";
 const SOL_MINT = "So11111111111111111111111111111111111111112";
@@ -144,10 +154,20 @@ test("Zero-Key Demo Mode works offline when API key unset, and NEVER triggers wh
       makeMockRequest(`http://localhost/api/audit/token?address=${TOKEN_MINT}`, "203.0.113.31")
     );
     assert.equal(tokDemo.status, 200);
+    assert.equal(tokDemo.headers.get("cache-control"), "no-store");
     const tokJson = await tokDemo.json();
+    assert.equal(tokJson.mode, "demo");
     assert.equal(tokJson.demoMode, true);
     assert.equal(tokJson.audit.symbol, "STONK");
     assert.equal(tokJson.audit.degraded, false);
+
+    // Offline resolve miss MUST NOT call RPC (0 fetch calls)
+    const resolveMiss = await resolveRoute.GET(
+      makeMockRequest(`http://localhost/api/resolve?address=${UNINDEXED_ADDRESS}`, "203.0.113.35")
+    );
+    assert.equal(resolveMiss.status, 503);
+    assert.equal(resolveMiss.headers.get("cache-control"), "no-store");
+    assert.equal(fetchCalled, 0);
 
     const walDemo = await walletRoute.GET(
       makeMockRequest(`http://localhost/api/audit/wallet?address=${VALID_WALLET_1}`, "203.0.113.32")
@@ -470,6 +490,186 @@ test("trending route returns 502 no-store on invalid schema and 200 no-store on 
     assert.equal(emptyRes.headers.get("cache-control"), "no-store");
     const emptyJson = await emptyRes.json();
     assert.equal(emptyJson.items.length, 0);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
+    else process.env.COINGECKO_API_KEY = prevKey;
+  }
+});
+
+test("mixed OHLCV pool coverage (1 matched, 1 empty) fails closed with <=69 and no-store; unmask validates & extracts signer", async () => {
+  const prevKey = process.env.COINGECKO_API_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.COINGECKO_API_KEY = "route-test-key";
+
+  const pool2 = new PublicKey(new Uint8Array(32).fill(7)).toBase58();
+  const tokenMint2 = new PublicKey(new Uint8Array(32).fill(8)).toBase58();
+  const walletMixed = new PublicKey(new Uint8Array(32).fill(9)).toBase58();
+  const walletMalformedResolve = new PublicKey(new Uint8Array(32).fill(11)).toBase58();
+  const t0 = 1796255400;
+
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/pnl")) {
+      return jsonRes({
+        data: {
+          id: walletMixed,
+          type: "wallet_pnl",
+          attributes: {
+            wallet_address: walletMixed,
+            total_realized_pnl_usd: "45000",
+            total_unrealized_pnl_usd: "0",
+            total_tokens: 2,
+            networks: [],
+            token_stats: [
+              {
+                network: "solana",
+                address: TOKEN_MINT,
+                name: "STONK",
+                symbol: "STONK",
+                decimals: 6,
+                realized_pnl_usd: "25000",
+                unrealized_pnl_usd: "0",
+                average_buy_price_usd: "0.1",
+                average_sell_price_usd: "0.2",
+                total_buy_count: 3,
+                total_sell_count: 3,
+                total_buy_token_amount: "100",
+                total_sell_token_amount: "100",
+                total_buy_usd: "100",
+                total_sell_usd: "200",
+              },
+              {
+                network: "solana",
+                address: tokenMint2,
+                name: "TOK2",
+                symbol: "TOK2",
+                decimals: 6,
+                realized_pnl_usd: "20000",
+                unrealized_pnl_usd: "0",
+                average_buy_price_usd: "0.2",
+                average_sell_price_usd: "0.4",
+                total_buy_count: 3,
+                total_sell_count: 3,
+                total_buy_token_amount: "100",
+                total_sell_token_amount: "100",
+                total_buy_usd: "100",
+                total_sell_usd: "200",
+              },
+            ],
+          },
+        },
+      });
+    }
+    if (u.includes("/trades")) {
+      return jsonRes({
+        data: [
+          {
+            id: "mix-1",
+            type: "trade",
+            attributes: {
+              pool_address: POOL_ADDR,
+              pool_dex: "meteora",
+              block_number: 10,
+              block_timestamp: new Date((t0 + 10) * 1000).toISOString(),
+              tx_hash: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+              tx_from_address: walletMixed,
+              kind: "buy",
+              from_token_address: SOL_MINT,
+              to_token_address: TOKEN_MINT,
+              from_token_amount: "1",
+              to_token_amount: "100",
+              price_from_in_usd: "100",
+              price_to_in_usd: "0.10",
+              volume_in_usd: "100",
+              is_anomalous: false,
+            },
+          },
+          {
+            id: "mix-2",
+            type: "trade",
+            attributes: {
+              pool_address: pool2,
+              pool_dex: "raydium",
+              block_number: 11,
+              block_timestamp: new Date((t0 + 20) * 1000).toISOString(),
+              tx_hash: "4eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+              tx_from_address: walletMixed,
+              kind: "buy",
+              from_token_address: SOL_MINT,
+              to_token_address: tokenMint2,
+              from_token_amount: "1",
+              to_token_amount: "100",
+              price_from_in_usd: "100",
+              price_to_in_usd: "0.20",
+              volume_in_usd: "200",
+              is_anomalous: false,
+            },
+          },
+        ],
+      });
+    }
+    if (u.includes("/transfers")) return jsonRes({ data: [] });
+    if (u.includes("/balances")) {
+      return jsonRes({
+        data: {
+          id: walletMixed,
+          type: "wallet_balance",
+          attributes: { wallet_address: walletMixed, total_value_usd: "0", total_holdings: 0, balances: [] },
+        },
+      });
+    }
+    if (u.includes(POOL_ADDR)) {
+      return jsonRes({
+        data: {
+          id: POOL_ADDR,
+          type: "ohlcv",
+          attributes: { ohlcv_list: [[t0, 0.0998, 0.101, 0.0995, 0.1005, 5000]] },
+        },
+        meta: { base: { address: TOKEN_MINT, symbol: "STONK" } },
+      });
+    }
+    if (u.includes(pool2)) {
+      return jsonRes({
+        data: { id: pool2, type: "ohlcv", attributes: { ohlcv_list: [] } },
+        meta: { base: { address: tokenMint2, symbol: "TOK2" } },
+      });
+    }
+    return jsonRes({ error: "unexpected" }, 404);
+  };
+
+  try {
+    const res = await walletRoute.GET(
+      makeMockRequest(`http://localhost/api/audit/wallet?address=${walletMixed}`, "203.0.113.41")
+    );
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    const payload = await res.json();
+    assert.equal(payload.audit.coverage.ohlcvUsablePools, 1);
+    assert.equal(payload.audit.coverage.degraded, true);
+    assert.notEqual(payload.audit.verdictTone, "green");
+    assert.ok(payload.audit.copyabilityScore !== null && payload.audit.copyabilityScore <= 69);
+
+    const badUnmask = await unmaskRoute.GET(
+      makeMockRequest("http://localhost/api/unmask?relayer=bad&txs=bad", "203.0.113.42")
+    );
+    assert.equal(badUnmask.status, 400);
+
+    // /api/resolve HTTP 200 invalid schema from CoinGecko -> degraded + no-store
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes("getAccountInfo") || u.includes("solana.com")) {
+        return jsonRes({ jsonrpc: "2.0", id: 1, result: { value: null } });
+      }
+      return jsonRes({ data: { unexpected: true } }, 200);
+    };
+    const degradedResolve = await resolveRoute.GET(
+      makeMockRequest(`http://localhost/api/resolve?address=${walletMalformedResolve}`, "203.0.113.43")
+    );
+    assert.equal(degradedResolve.status, 200);
+    assert.equal(degradedResolve.headers.get("cache-control"), "no-store");
+    const degradedJson = await degradedResolve.json();
+    assert.equal(degradedJson.degraded, true);
   } finally {
     globalThis.fetch = prevFetch;
     if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;

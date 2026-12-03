@@ -3,6 +3,7 @@ import type {
   ApiXrayTrace,
   MegafilterResponse,
   PoolOhlcvResponse,
+  PoolTradesResponse,
   TokenInfoResponse,
   TokenOverviewResponse,
   TopHoldersResponse,
@@ -417,6 +418,32 @@ export async function getSolanaPoolOhlcv(
       deadlineMs: opts?.deadlineMs,
       allowRetry: opts?.allowRetry,
     }
+  );
+}
+
+export async function getSolanaPoolTrades(
+  poolAddress: string,
+  fetchOpts?: ForwardedFetchOptions
+) {
+  return cgFetch<PoolTradesResponse>(
+    `/onchain/networks/${SOLANA_NETWORK}/pools/${encodeURIComponent(poolAddress)}/trades`,
+    undefined,
+    { ...fetchOpts }
+  );
+}
+
+export async function searchSolanaPools(
+  query: string,
+  fetchOpts?: ForwardedFetchOptions
+) {
+  return cgFetch<MegafilterResponse>(
+    "/onchain/search/pools",
+    {
+      query,
+      network: SOLANA_NETWORK,
+      page: 1,
+    },
+    { ...fetchOpts }
   );
 }
 

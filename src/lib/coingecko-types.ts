@@ -331,6 +331,32 @@ export interface TokenOverviewResponse {
   included?: MegafilterPoolItem[];
 }
 
+export interface PoolTradeItem {
+  id: string;
+  type: string;
+  attributes: {
+    block_number?: number;
+    tx_hash?: string;
+    tx_from_address?: string;
+    from_token_amount?: string;
+    to_token_amount?: string;
+    price_from_in_currency_token?: string | null;
+    price_to_in_currency_token?: string | null;
+    price_from_in_usd?: string | null;
+    price_to_in_usd?: string | null;
+    block_timestamp: string;
+    kind: "buy" | "sell" | string;
+    volume_in_usd: string | null;
+    from_token_address?: string;
+    to_token_address?: string;
+    is_anomalous?: boolean;
+  };
+}
+
+export interface PoolTradesResponse {
+  data: PoolTradeItem[];
+}
+
 export interface ApiXrayTrace {
   label: string;
   endpoint: string;

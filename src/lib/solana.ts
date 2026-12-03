@@ -14,6 +14,16 @@ export interface SolanaAccountInspection {
   rpcErrored: boolean;
 }
 
+export interface RelayerUnmaskResult {
+  txHash: string;
+  realSigner: string | null;
+  feePayer: string | null;
+  blockTime: number | null;
+  rpcErrored: boolean;
+}
+
+const BASE58_SIG_REGEX = /^[1-9A-HJ-NP-Za-km-z]{64,96}$/;
+
 function isDisallowedRpcHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (
@@ -175,6 +185,152 @@ export async function inspectSolanaAccount(
     return { kind: "unknown", rpcErrored: false };
   } catch {
     return { kind: "unknown", rpcErrored: true };
+  }
+}
+
+export function isValidSolanaSignature(input: string): boolean {
+  const trimmed = input.trim();
+  return BASE58_SIG_REGEX.test(trimmed);
+}
+
+export async function unmaskRelayerTransaction(
+  txHash: string,
+  relayerAddress: string,
+  deadlineMs?: number
+): Promise<RelayerUnmaskResult> {
+  if (!isValidSolanaSignature(txHash) || !isValidSolanaAddress(relayerAddress)) {
+    return {
+      txHash,
+      realSigner: null,
+      feePayer: null,
+      blockTime: null,
+      rpcErrored: false,
+    };
+  }
+
+  let rpcUrl: string;
+  try {
+    rpcUrl = validateSolanaRpcUrl(
+      process.env.SOLANA_RPC_URL?.trim() || DEFAULT_SOLANA_RPC
+    );
+  } catch {
+    return {
+      txHash,
+      realSigner: null,
+      feePayer: null,
+      blockTime: null,
+      rpcErrored: true,
+    };
+  }
+
+  const remainingMs =
+    deadlineMs !== undefined ? deadlineMs - Date.now() : 4_000;
+  if (remainingMs < 500) {
+    return {
+      txHash,
+      realSigner: null,
+      feePayer: null,
+      blockTime: null,
+      rpcErrored: true,
+    };
+  }
+  const timeoutMs = Math.min(4_000, remainingMs);
+
+  try {
+    const res = await fetch(rpcUrl, {
+      method: "POST",
+      redirect: "error",
+      cache: "no-store",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "getTransaction",
+        params: [
+          txHash.trim(),
+          {
+            encoding: "jsonParsed",
+            maxSupportedTransactionVersion: 0,
+            commitment: "confirmed",
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      return {
+        txHash,
+        realSigner: null,
+        feePayer: null,
+        blockTime: null,
+        rpcErrored: true,
+      };
+    }
+
+    const json = (await res.json()) as {
+      error?: unknown;
+      result?: {
+        blockTime?: number | null;
+        transaction?: {
+          message?: {
+            accountKeys?: Array<{
+              pubkey?: string;
+              signer?: boolean;
+            }>;
+          };
+        };
+      } | null;
+    };
+
+    if (!json || typeof json !== "object" || json.error || !("result" in json)) {
+      return {
+        txHash,
+        realSigner: null,
+        feePayer: null,
+        blockTime: null,
+        rpcErrored: true,
+      };
+    }
+
+    const tx = json.result;
+    if (!tx) {
+      return {
+        txHash,
+        realSigner: null,
+        feePayer: null,
+        blockTime: null,
+        rpcErrored: false,
+      };
+    }
+
+    const accountKeys = Array.isArray(tx.transaction?.message?.accountKeys)
+      ? tx.transaction.message.accountKeys
+      : [];
+    const feePayer =
+      typeof accountKeys[0]?.pubkey === "string" ? accountKeys[0].pubkey : null;
+    const realSignerKey = accountKeys.find(
+      (k) =>
+        Boolean(k?.signer) &&
+        typeof k?.pubkey === "string" &&
+        k.pubkey !== relayerAddress &&
+        isValidSolanaAddress(k.pubkey)
+    );
+
+    return {
+      txHash,
+      realSigner: realSignerKey?.pubkey ?? null,
+      feePayer,
+      blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
+      rpcErrored: false,
+    };
+  } catch {
+    return {
+      txHash,
+      realSigner: null,
+      feePayer: null,
+      blockTime: null,
+      rpcErrored: true,
+    };
   }
 }
 

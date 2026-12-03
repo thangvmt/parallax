@@ -353,7 +353,7 @@ test("OHLCV 1m latency simulation handles exact timestamp lookup, missing gaps, 
               name: "TokenA",
               symbol: "TOKA",
               decimals: 6,
-              realized_pnl_usd: "50000",
+              realized_pnl_usd: "30000",
               unrealized_pnl_usd: "1000",
               average_buy_price_usd: "0.10",
               average_sell_price_usd: "0.14",
@@ -363,6 +363,23 @@ test("OHLCV 1m latency simulation handles exact timestamp lookup, missing gaps, 
               total_sell_token_amount: "5000",
               total_buy_usd: "50000",
               total_sell_usd: "700",
+            },
+            {
+              network: "solana",
+              address: "TokenB11111111111111111111111111111111111111",
+              name: "TokenB",
+              symbol: "TOKB",
+              decimals: 6,
+              realized_pnl_usd: "20000",
+              unrealized_pnl_usd: "0",
+              average_buy_price_usd: "0.50",
+              average_sell_price_usd: "0.80",
+              total_buy_count: 4,
+              total_sell_count: 3,
+              total_buy_token_amount: "100000",
+              total_sell_token_amount: "100000",
+              total_buy_usd: "50000",
+              total_sell_usd: "70000",
             },
           ],
         },
@@ -432,7 +449,12 @@ test("OHLCV 1m latency simulation handles exact timestamp lookup, missing gaps, 
   });
 
   assert.equal(result.ohlcvMatchedTrades, 6);
-  assert.equal(result.modeledTrades, 1);
+  assert.equal(result.modeledTrades, 0);
+  assert.equal(result.unmeasuredTrades, 1);
+  assert.equal(result.replays[6].matchMode, "unmeasured");
+  assert.equal(result.replays[6].dragBpsBySec[30], null);
+  assert.equal(result.latencyPresets[1].ohlcvMatchedCount, 6);
+  assert.equal(result.latencyPresets[1].modeledCount, 0);
   assert.equal(result.transfers.inboundFundedSymbols.length, 0);
   assert.equal(result.scoreBreakdown.some((b) => b.delta === -25), false);
   assert.ok(result.copyabilityScore >= 70, `Expected healthy score, got ${result.copyabilityScore}`);
@@ -631,7 +653,10 @@ test("malformed OHLCV tuples are dropped and missing baseAddress blocks OHLCV ma
   });
 
   assert.equal(res.ohlcvMatchedTrades, 0);
-  assert.equal(res.modeledTrades, 1);
+  assert.equal(res.modeledTrades, 0);
+  assert.equal(res.unmeasuredTrades, 1);
+  assert.equal(res.replays[0].matchMode, "unmeasured");
+  assert.equal(res.latencyPresets[1].avgDragBps, null);
 });
 
 test("sanitizes bidi control chars, image hosts, and derives fixed Solscan URLs", () => {
@@ -658,4 +683,238 @@ test("sanitizes bidi control chars, image hosts, and derives fixed Solscan URLs"
     c.explorerUrl,
     "https://solscan.io/account/GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq"
   );
+});
+
+test("maker-bot, clone check, relayer cap <=12, exTop1 and mixed OHLCV fail-closed behave accurately", () => {
+  const botTape = {
+    data: Array.from({ length: 12 }, (_, idx) => ({
+      id: `b-${idx}`,
+      type: "trade",
+      attributes: {
+        kind: "buy",
+        block_timestamp: "2026-12-03T10:00:00Z",
+        volume_in_usd: idx < 10 ? "4.50" : "85.00",
+        tx_from_address: `Buyer${idx}11111111111111111111111111111111`,
+        is_anomalous: false,
+      },
+    })),
+  };
+  const makerRes = forensics.analyzePoolTradesForMakerBot(botTape);
+  assert.equal(makerRes.status, "fail");
+  assert.ok((makerRes.microBuyPct ?? 0) >= 60);
+
+  const cloneRes = forensics.analyzeCopycatClones({
+    tokenAddress: "MintSmall11111111111111111111111111111111111",
+    symbol: "LUCIA",
+    poolReserveUsd: 60_000,
+    fdvUsd: 300_000,
+    mintAuthority: "no",
+    freezeAuthority: "no",
+    searchPools: {
+      data: [
+        {
+          id: "p-spoof",
+          type: "pool",
+          attributes: {
+            name: "LUCIA / USDC",
+            reserve_in_usd: "150000000",
+            volume_usd: { h24: "12000" }, // <1% reserve -> ignored spoof LP
+          },
+          relationships: {
+            base_token: { data: { id: "solana_MintSpoof11111111111111111111111111111", type: "token" } },
+          },
+        },
+        {
+          id: "p-real-bigger",
+          type: "pool",
+          attributes: {
+            name: "LUCIA / SOL",
+            reserve_in_usd: "500000",
+            volume_usd: { h24: "800000" }, // active larger real token
+          },
+          relationships: {
+            base_token: { data: { id: "solana_MintOrig111111111111111111111111111111", type: "token" } },
+          },
+        },
+      ],
+    },
+  });
+  assert.equal(cloneRes.status, "fail");
+  assert.equal(cloneRes.largestOtherTokenAddress, "MintOrig111111111111111111111111111111");
+
+  const relayer = "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51";
+  const poolA = "PoolA111111111111111111111111111111111111111";
+  const poolB = "PoolB111111111111111111111111111111111111111";
+  const mintA = "MintA111111111111111111111111111111111111111";
+  const mintB = "MintB111111111111111111111111111111111111111";
+  const sol = "So11111111111111111111111111111111111111112";
+  const t0 = 1796255400;
+
+  const relayerRes = simulateWalletCopyLatency({
+    walletAddress: relayer,
+    walletPnl: {
+      data: {
+        id: relayer,
+        type: "wallet_pnl",
+        attributes: {
+          wallet_address: relayer,
+          total_realized_pnl_usd: "5000000",
+          total_unrealized_pnl_usd: "0",
+          total_tokens: 50,
+          networks: [],
+          token_stats: [],
+        },
+      },
+    },
+    walletTrades: { data: [] },
+    walletTransfers: { data: [] },
+    walletBalances: {
+      data: {
+        id: relayer,
+        type: "wallet_balance",
+        attributes: { wallet_address: relayer, total_value_usd: "0", total_holdings: 0, balances: [] },
+      },
+    },
+    ohlcvByPool: {},
+  });
+  assert.equal(relayerRes.verdictTone, "red");
+  assert.ok(relayerRes.copyabilityScore !== null && relayerRes.copyabilityScore <= 12);
+  assert.ok(relayerRes.verdictLabel.includes("App Relayer"));
+
+  // Mixed OHLCV: 2 pools requested, poolA has aligned candle, poolB returns empty -> must degrade
+  const human = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
+  const mixedRes = simulateWalletCopyLatency({
+    walletAddress: human,
+    walletPnl: {
+      data: {
+        id: human,
+        type: "wallet_pnl",
+        attributes: {
+          wallet_address: human,
+          total_realized_pnl_usd: "100000",
+          total_unrealized_pnl_usd: "0",
+          total_tokens: 2,
+          networks: [],
+          token_stats: [
+            {
+              network: "solana",
+              address: mintA,
+              name: "TokenA",
+              symbol: "TOKA",
+              decimals: 6,
+              realized_pnl_usd: "90000",
+              unrealized_pnl_usd: "0",
+              average_buy_price_usd: "0.1",
+              average_sell_price_usd: "0.2",
+              total_buy_count: 5,
+              total_sell_count: 5,
+              total_buy_token_amount: "1000",
+              total_sell_token_amount: "1000",
+              total_buy_usd: "500",
+              total_sell_usd: "1000",
+            },
+            {
+              network: "solana",
+              address: mintB,
+              name: "TokenB",
+              symbol: "TOKB",
+              decimals: 6,
+              realized_pnl_usd: "10000",
+              unrealized_pnl_usd: "0",
+              average_buy_price_usd: "0.1",
+              average_sell_price_usd: "0.2",
+              total_buy_count: 5,
+              total_sell_count: 5,
+              total_buy_token_amount: "1000",
+              total_sell_token_amount: "1000",
+              total_buy_usd: "500",
+              total_sell_usd: "1000",
+            },
+          ],
+        },
+      },
+    },
+    walletTrades: {
+      data: [
+        {
+          id: "m-1",
+          type: "trade",
+          attributes: {
+            pool_address: poolA,
+            pool_dex: "meteora",
+            block_number: 1,
+            block_timestamp: new Date((t0 + 10) * 1000).toISOString(),
+            tx_hash: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+            tx_from_address: human,
+            kind: "buy",
+            from_token_address: sol,
+            to_token_address: mintA,
+            from_token_amount: "1",
+            to_token_amount: "100",
+            price_from_in_usd: "100",
+            price_to_in_usd: "0.10",
+            volume_in_usd: "100",
+            is_anomalous: false,
+          },
+        },
+        {
+          id: "m-2",
+          type: "trade",
+          attributes: {
+            pool_address: poolB,
+            pool_dex: "raydium",
+            block_number: 2,
+            block_timestamp: new Date((t0 + 20) * 1000).toISOString(),
+            tx_hash: "4eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+            tx_from_address: human,
+            kind: "buy",
+            from_token_address: sol,
+            to_token_address: mintB,
+            from_token_amount: "1",
+            to_token_amount: "100",
+            price_from_in_usd: "100",
+            price_to_in_usd: "0.20",
+            volume_in_usd: "200",
+            is_anomalous: false,
+          },
+        },
+      ],
+    },
+    walletTransfers: { data: [] },
+    walletBalances: {
+      data: {
+        id: human,
+        type: "wallet_balance",
+        attributes: { wallet_address: human, total_value_usd: "100", total_holdings: 0, balances: [] },
+      },
+    },
+    ohlcvByPool: {
+      [poolA]: {
+        baseAddress: mintA,
+        baseSymbol: "TOKA",
+        candles: [[t0, 0.1, 0.101, 0.099, 0.1005, 5000]],
+      },
+      [poolB]: {
+        baseAddress: mintB,
+        baseSymbol: "TOKB",
+        candles: [], // empty 200 response for poolB
+      },
+    },
+    sourceStatus: {
+      pnl: "ok",
+      trades: "ok",
+      transfers: "ok",
+      balances: "ok",
+      ohlcvRequested: 2,
+      ohlcvErroredPools: 0,
+      ohlcvSkippedBudget: false,
+    },
+  });
+  assert.equal(mixedRes.exTop1.isOneHitWonder, true);
+  assert.equal(mixedRes.exTop1.topTokenSharePct, 90);
+  assert.equal(mixedRes.exTop1.realizedPnlExTop1Usd, 10000);
+  assert.equal(mixedRes.coverage.ohlcvUsablePools, 1);
+  assert.equal(mixedRes.coverage.degraded, true);
+  assert.notEqual(mixedRes.verdictTone, "green");
+  assert.ok(mixedRes.copyabilityScore !== null && mixedRes.copyabilityScore <= 69);
 });

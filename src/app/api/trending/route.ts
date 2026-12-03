@@ -57,11 +57,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (!isCoinGeckoConfigured()) {
-    return applyCacheHeaders(
-      NextResponse.json({ ...getDemoTrending(), demoMode: true }),
-      300,
-      600
-    );
+    return noStoreJson({ ...getDemoTrending(), mode: "demo", demoMode: true }, 200);
   }
 
   try {
@@ -94,7 +90,8 @@ export async function GET(request: NextRequest) {
       const items: TrendingPoolToken[] = [];
 
       for (const pool of validated.data) {
-        const baseId = pool.relationships?.base_token?.data?.id ?? "";
+        const rawBaseId = pool.relationships?.base_token?.data?.id;
+        const baseId = typeof rawBaseId === "string" ? rawBaseId : "";
         const tokenAddress = baseId.replace(/^solana_/, "");
         if (!tokenAddress || seenTokens.has(tokenAddress)) {
           continue;
@@ -155,6 +152,8 @@ export async function GET(request: NextRequest) {
           cacheable,
           body: {
             items,
+            mode: "live",
+            demoMode: false,
             xray: [
               toXrayTrace(
                 "Solana Megafilter Pools",

@@ -28,7 +28,7 @@ import {
   noStoreJson,
   rateLimitResponse,
 } from "@/lib/rate-limit";
-import { getDemoWalletAudit } from "@/lib/reality-index";
+import { getDemoWalletAudit, lookupKnownOperator } from "@/lib/reality-index";
 import {
   validatePoolOhlcvPayload,
   validateWalletBalancesPayload,
@@ -95,16 +95,14 @@ export async function GET(request: NextRequest) {
   if (!isCoinGeckoConfigured()) {
     const demo = getDemoWalletAudit(address);
     if (demo) {
-      return applyCacheHeaders(
-        NextResponse.json({ ...demo, demoMode: true }),
-        300,
-        600
-      );
+      return noStoreJson({ ...demo, mode: "demo", demoMode: true }, 200);
     }
     return noStoreJson(
       {
         error:
           "Running in Zero-Key Demo Mode (2 sample wallets available offline: STONK #6 Human Whale and FOMO App Relayer). Add COINGECKO_API_KEY to .env.local to replay any arbitrary Solana wallet live.",
+        mode: "demo",
+        demoMode: true,
       },
       503
     );
@@ -444,12 +442,14 @@ export async function GET(request: NextRequest) {
           walletTransfers,
           walletBalances,
           ohlcvByPool,
+          knownOperator: lookupKnownOperator(address),
           sourceStatus: {
             pnl: pnlStatus,
             trades: tradesStatus,
             transfers: transfersStatus,
             balances: balancesStatus,
             ohlcvRequested: targetEntries.length,
+            ohlcvRequestedPools: targetEntries.map(([pool]) => pool),
             ohlcvErroredPools,
             ohlcvSkippedBudget,
           },
@@ -464,7 +464,7 @@ export async function GET(request: NextRequest) {
           value: {
             status: 200,
             cacheable,
-            body: { audit, xray },
+            body: { audit, xray, mode: "live", demoMode: false },
           },
         };
       } finally {

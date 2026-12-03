@@ -1,6 +1,7 @@
 import type {
   MegafilterPoolItem,
   OhlcvCandleTuple,
+  PoolTradesResponse,
   TokenInfoResponse,
   TokenOverviewResponse,
   TopHoldersResponse,
@@ -63,14 +64,66 @@ export interface TokenSafetySummary {
   dexId: string | null;
 }
 
+export type PreBuyCheckStatus = "pass" | "warn" | "fail" | "unavailable";
+
+export interface TokenPreBuyChecks {
+  verdict: {
+    tone: "green" | "amber" | "red";
+    title: string;
+    summary: string;
+  };
+  makerBot: {
+    status: PreBuyCheckStatus;
+    headline: string;
+    detail: string;
+    sampleTrades: number;
+    buyCount: number;
+    sellCount: number;
+    anomalousCount: number;
+    medianBuyUsd: number | null;
+    microBuyPct: number | null;
+    uniqueBuyers: number;
+  };
+  cloneAndLiquidity: {
+    status: PreBuyCheckStatus;
+    headline: string;
+    detail: string;
+    matchingPoolsCount: number;
+    otherCloneMintsCount: number;
+    isLargestLiquidityPool: boolean | null;
+    largestOtherReserveUsd: number | null;
+    largestOtherTokenAddress: string | null;
+    fdvToLiquidityRatio: number | null;
+  };
+  leaderboardQuality: {
+    status: PreBuyCheckStatus;
+    headline: string;
+    detail: string;
+    botsAndAppsCount: number;
+    botsAndAppsPnlUsd: number;
+    noDexBuyCount: number;
+    noDexBuyPnlUsd: number;
+    realHumanCount: number;
+    realHumanPnlUsd: number;
+  };
+  humanHolding: {
+    status: PreBuyCheckStatus;
+    headline: string;
+    detail: string;
+    stillHoldingCount: number;
+    soldOutCount: number;
+    totalHoldingUsd: number;
+  };
+}
+
 export interface TokenAuditResult {
   tokenAddress: string;
   symbol: string;
   name: string;
   imageUrl: string | null;
   priceUsd: number;
-  marketCapUsd: number;
-  fdvUsd: number;
+  marketCapUsd: number | null;
+  fdvUsd: number | null;
   volume24hUsd: number;
   safety: TokenSafetySummary;
   headlinePnlUsd: number;
@@ -84,8 +137,27 @@ export interface TokenAuditResult {
   topTradersUnavailableReason: string | null;
   degraded: boolean;
   missingSources: string[];
+  preBuyChecks: TokenPreBuyChecks;
   traders: ClassifiedTrader[];
 }
+
+export interface KnownOperatorInfo {
+  label: string;
+  kind: "app_relayer" | "repeat_bot";
+  canUnmaskRelayer: boolean;
+  poolCount?: number;
+  totalSwaps?: number;
+}
+
+export const KNOWN_SOLANA_RELAYERS: Record<string, KnownOperatorInfo> = {
+  AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51: {
+    label: "FOMO App Relayer Co-Signer",
+    kind: "app_relayer",
+    canUnmaskRelayer: true,
+    poolCount: 10,
+    totalSwaps: 2_114_655,
+  },
+};
 
 export type LatencyPresetSeconds = 10 | 30 | 60 | 180;
 
@@ -110,7 +182,7 @@ export interface TradeLatencyReplay {
   poolDex: string;
   volumeUsd: number;
   walletPriceUsd: number | null;
-  matchMode: "ohlcv_1m" | "modeled" | "unpriced";
+  matchMode: "ohlcv_1m" | "unmeasured" | "unpriced";
   delayedPriceBySec: Record<LatencyPresetSeconds, number | null>;
   dragBpsBySec: Record<LatencyPresetSeconds, number | null>;
 }
@@ -141,6 +213,7 @@ export interface WalletSourceStatusInput {
   transfers?: SourceStatus;
   balances?: SourceStatus;
   ohlcvRequested?: number;
+  ohlcvRequestedPools?: string[];
   ohlcvErroredPools?: number;
   ohlcvSkippedBudget?: boolean;
 }
@@ -160,14 +233,47 @@ export interface WalletCoverage {
   missingSources: string[];
 }
 
+export interface PreCopyCheckItem {
+  status: PreBuyCheckStatus;
+  headline: string;
+  detail: string;
+}
+
+export interface WalletExTop1Summary {
+  topTokenSymbol: string | null;
+  topTokenAddress: string | null;
+  topTokenPnlUsd: number | null;
+  topTokenSharePct: number | null;
+  realizedPnlExTop1Usd: number | null;
+  isOneHitWonder: boolean;
+  profitableTokenCount: number;
+}
+
+export interface WalletCadenceSummary {
+  uniqueTxCount: number;
+  spanHours: number | null;
+  estimatedTradesPerDay: number | null;
+  totalLifetimeSwaps: number;
+  hasBurst: boolean;
+}
+
 export interface WalletAuditResult {
   walletAddress: string;
   copyabilityScore: number | null;
   verdictLabel: string;
   verdictTone: "green" | "amber" | "red" | "neutral";
+  knownOperator: KnownOperatorInfo | null;
   coverage: WalletCoverage;
   flags: string[];
   scoreBreakdown: ScoreBreakdownItem[];
+  exTop1: WalletExTop1Summary;
+  cadence: WalletCadenceSummary;
+  preCopyChecks: {
+    humanVsBot: PreCopyCheckItem;
+    skillVsOneHit: PreCopyCheckItem;
+    cadenceAndFunding: PreCopyCheckItem;
+    measuredDelay: PreCopyCheckItem;
+  };
   lifetime: {
     realizedPnlUsd: number | null;
     unrealizedPnlUsd: number | null;
@@ -200,6 +306,7 @@ export interface WalletAuditResult {
   latencyPresets: LatencyPresetSummary[];
   recentTradesCount: number;
   ohlcvMatchedTrades: number;
+  unmeasuredTrades: number;
   modeledTrades: number;
   replays: TradeLatencyReplay[];
 }
@@ -298,6 +405,20 @@ export function buildSolscanTxUrl(txHash: unknown): string | null {
     return null;
   }
   return `https://solscan.io/tx/${encodeURIComponent(txHash)}`;
+}
+
+export function buildGmgnWalletUrl(address: unknown): string | null {
+  if (!isBase58String(address, 32, 44)) {
+    return null;
+  }
+  return `https://gmgn.ai/sol/address/${encodeURIComponent(address)}`;
+}
+
+export function buildGmgnTokenUrl(mintAddress: unknown): string | null {
+  if (!isBase58String(mintAddress, 32, 44)) {
+    return null;
+  }
+  return `https://gmgn.ai/sol/token/${encodeURIComponent(mintAddress)}`;
 }
 
 export function sanitizeImageUrl(rawUrl: unknown): string | null {
@@ -603,6 +724,303 @@ export function computeNonLpTop10Pct(
   return Math.round(sum * 100) / 100;
 }
 
+function computeMedian(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) {
+    return sorted[mid];
+  }
+  return (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+export function analyzePoolTradesForMakerBot(
+  poolTrades: PoolTradesResponse | null | undefined
+): TokenPreBuyChecks["makerBot"] {
+  if (!poolTrades || !Array.isArray(poolTrades.data)) {
+    return {
+      status: "unavailable",
+      headline: "Recent buy flow unavailable",
+      detail:
+        "Live pool trade tape (last 300 swaps) was not loaded for this token.",
+      sampleTrades: 0,
+      buyCount: 0,
+      sellCount: 0,
+      anomalousCount: 0,
+      medianBuyUsd: null,
+      microBuyPct: null,
+      uniqueBuyers: 0,
+    };
+  }
+
+  let anomalousCount = 0;
+  let sellCount = 0;
+  const buyVolumesUsd: number[] = [];
+  const uniqueBuyersSet = new Set<string>();
+
+  for (const item of poolTrades.data) {
+    const a = item?.attributes;
+    if (!a) continue;
+    if (a.is_anomalous) {
+      anomalousCount += 1;
+      continue;
+    }
+    if (a.kind === "sell") {
+      sellCount += 1;
+      continue;
+    }
+    if (a.kind === "buy") {
+      const vol = parseOptionalNum(a.volume_in_usd);
+      if (vol !== null && vol > 0) {
+        buyVolumesUsd.push(vol);
+      }
+      if (typeof a.tx_from_address === "string" && a.tx_from_address.trim()) {
+        uniqueBuyersSet.add(a.tx_from_address.trim());
+      }
+    }
+  }
+
+  const buyCount = buyVolumesUsd.length;
+  const sampleTrades = buyCount + sellCount;
+  const medianBuyUsd = computeMedian(buyVolumesUsd);
+  const microBuys = buyVolumesUsd.filter((v) => v < 15).length;
+  const microBuyPct =
+    buyCount > 0 ? Math.round((microBuys / buyCount) * 1000) / 10 : null;
+  const uniqueBuyers = uniqueBuyersSet.size;
+
+  if (buyCount < 5 || medianBuyUsd === null || microBuyPct === null) {
+    return {
+      status: "unavailable",
+      headline: `Too few recent buys (${buyCount} swaps)`,
+      detail: `Only ${buyCount} non-anomalous buys in the last 300 pool swaps — cannot judge organic vs maker-bot size yet.`,
+      sampleTrades,
+      buyCount,
+      sellCount,
+      anomalousCount,
+      medianBuyUsd,
+      microBuyPct,
+      uniqueBuyers,
+    };
+  }
+
+  const medianLabel = formatCompactUsd(medianBuyUsd);
+
+  if (buyCount >= 10 && (microBuyPct >= 60 || medianBuyUsd < 15)) {
+    return {
+      status: "fail",
+      headline: `Maker-bot warning: ${microBuyPct.toFixed(0)}% tiny buys (<$15)`,
+      detail: `Across ${buyCount} recent buys, median buy size is ${medianLabel} (${microBuyPct.toFixed(0)}% under $15). Small repeated buys can inflate trending buy counts.`,
+      sampleTrades,
+      buyCount,
+      sellCount,
+      anomalousCount,
+      medianBuyUsd,
+      microBuyPct,
+      uniqueBuyers,
+    };
+  }
+
+  if (microBuyPct >= 40 || medianBuyUsd < 35) {
+    return {
+      status: "warn",
+      headline: `Mixed buy size: median ${medianLabel}`,
+      detail: `${microBuyPct.toFixed(0)}% of ${buyCount} recent buys are under $15 (${uniqueBuyers} unique buyer wallets). Check holder depth before sizing up.`,
+      sampleTrades,
+      buyCount,
+      sellCount,
+      anomalousCount,
+      medianBuyUsd,
+      microBuyPct,
+      uniqueBuyers,
+    };
+  }
+
+  return {
+    status: "pass",
+    headline: `Organic buy sizes: median ${medianLabel}`,
+    detail: `Across ${buyCount} recent buys (${uniqueBuyers} wallets), only ${microBuyPct.toFixed(0)}% are micro-buys (<$15).`,
+    sampleTrades,
+    buyCount,
+    sellCount,
+    anomalousCount,
+    medianBuyUsd,
+    microBuyPct,
+    uniqueBuyers,
+  };
+}
+
+export function analyzeCopycatClones(params: {
+  tokenAddress: string;
+  symbol: string;
+  poolReserveUsd: number;
+  fdvUsd: number | null;
+  mintAuthority: string;
+  freezeAuthority: string;
+  searchPools:
+    | {
+        data?: MegafilterPoolItem[];
+      }
+    | null
+    | undefined;
+}): TokenPreBuyChecks["cloneAndLiquidity"] {
+  const fdvToLiquidityRatio =
+    params.fdvUsd !== null &&
+    params.fdvUsd > 0 &&
+    params.poolReserveUsd > 0
+      ? Math.round((params.fdvUsd / params.poolReserveUsd) * 10) / 10
+      : null;
+
+  const normSymbol = params.symbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const cloneMints = new Set<string>();
+  let matchingPoolsCount = 0;
+  let largestOtherReserveUsd: number | null = null;
+  let largestOtherTokenAddress: string | null = null;
+
+  if (params.searchPools && Array.isArray(params.searchPools.data) && normSymbol) {
+    for (const pool of params.searchPools.data) {
+      const baseId = pool?.relationships?.base_token?.data?.id ?? "";
+      if (!baseId.startsWith("solana_")) continue;
+      const baseAddr = baseId.replace(/^solana_/, "");
+      if (!baseAddr) continue;
+
+      const rawName = String(pool?.attributes?.name ?? "");
+      const poolBaseSym = rawName
+        .split("/")[0]
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "");
+      if (poolBaseSym && poolBaseSym !== normSymbol) continue;
+
+      matchingPoolsCount += 1;
+      if (baseAddr !== params.tokenAddress) {
+        cloneMints.add(baseAddr);
+        const reserve = Math.max(0, parseNum(pool?.attributes?.reserve_in_usd));
+        const h24Vol = parseOptionalNum(pool?.attributes?.volume_usd?.h24);
+        // Ignore single-sided spoof LPs whose 24h volume is < 1% of stated reserve
+        const isActiveCompetingPool =
+          h24Vol === null || (h24Vol >= 25_000 && h24Vol >= reserve * 0.01);
+        if (
+          isActiveCompetingPool &&
+          (largestOtherReserveUsd === null || reserve > largestOtherReserveUsd)
+        ) {
+          largestOtherReserveUsd = reserve;
+          largestOtherTokenAddress = baseAddr;
+        }
+      }
+    }
+  }
+
+  const otherCloneMintsCount = cloneMints.size;
+  const searchAvailable = Boolean(
+    params.searchPools && Array.isArray(params.searchPools.data)
+  );
+  const isLargestLiquidityPool = searchAvailable
+    ? largestOtherReserveUsd === null ||
+      params.poolReserveUsd >= largestOtherReserveUsd
+    : null;
+
+  const hasMutableAuth =
+    params.mintAuthority.toLowerCase() === "yes" ||
+    params.freezeAuthority.toLowerCase() === "yes";
+  const hasUnknownAuth =
+    params.mintAuthority.toLowerCase() === "unknown" ||
+    params.freezeAuthority.toLowerCase() === "unknown";
+
+  if (
+    hasMutableAuth ||
+    (largestOtherReserveUsd !== null &&
+      params.poolReserveUsd > 0 &&
+      largestOtherReserveUsd > params.poolReserveUsd * 1.5) ||
+    (fdvToLiquidityRatio !== null && fdvToLiquidityRatio > 50)
+  ) {
+    const reasons: string[] = [];
+    if (hasMutableAuth) {
+      reasons.push("mint or freeze authority is still active");
+    }
+    if (
+      largestOtherReserveUsd !== null &&
+      params.poolReserveUsd > 0 &&
+      largestOtherReserveUsd > params.poolReserveUsd * 1.5
+    ) {
+      reasons.push(
+        `another $${params.symbol} mint has ${formatCompactUsd(largestOtherReserveUsd)} LP vs ${formatCompactUsd(params.poolReserveUsd)} here`
+      );
+    }
+    if (fdvToLiquidityRatio !== null && fdvToLiquidityRatio > 50) {
+      reasons.push(`FDV / Liquidity ratio is stretched (${fdvToLiquidityRatio}x)`);
+    }
+    return {
+      status: "fail",
+      headline:
+        largestOtherReserveUsd !== null &&
+        params.poolReserveUsd > 0 &&
+        largestOtherReserveUsd > params.poolReserveUsd * 1.5
+          ? `Possible clone: larger $${params.symbol} pool exists`
+          : "Contract or liquidity risk flagged",
+      detail: `${reasons.join("; ")}.`,
+      matchingPoolsCount,
+      otherCloneMintsCount,
+      isLargestLiquidityPool,
+      largestOtherReserveUsd,
+      largestOtherTokenAddress,
+      fdvToLiquidityRatio,
+    };
+  }
+
+  if (
+    !searchAvailable ||
+    otherCloneMintsCount >= 2 ||
+    hasUnknownAuth ||
+    (fdvToLiquidityRatio !== null && fdvToLiquidityRatio > 20)
+  ) {
+    const notes: string[] = [];
+    if (!searchAvailable) {
+      notes.push("live ticker clone search unavailable in this view");
+    } else if (otherCloneMintsCount > 0) {
+      notes.push(
+        `${otherCloneMintsCount} other mint(s) share $${params.symbol}, but this pool holds top liquidity (${formatCompactUsd(params.poolReserveUsd)})`
+      );
+    }
+    if (fdvToLiquidityRatio !== null && fdvToLiquidityRatio > 20) {
+      notes.push(`FDV / LP = ${fdvToLiquidityRatio}x`);
+    }
+    if (hasUnknownAuth) {
+      notes.push("mint/freeze authority status unverified");
+    }
+    return {
+      status: "warn",
+      headline:
+        otherCloneMintsCount >= 2
+          ? `${otherCloneMintsCount} other $${params.symbol} clones found (this LP leads)`
+          : !searchAvailable
+            ? "Liquidity & authority check partial"
+            : "Moderate FDV / LP or unverified authority",
+      detail: notes.join(" · ") || "Verify contract address before buying.",
+      matchingPoolsCount,
+      otherCloneMintsCount,
+      isLargestLiquidityPool,
+      largestOtherReserveUsd,
+      largestOtherTokenAddress,
+      fdvToLiquidityRatio,
+    };
+  }
+
+  return {
+    status: "pass",
+    headline:
+      otherCloneMintsCount > 0
+        ? `Main $${params.symbol} pool (${otherCloneMintsCount} smaller clone)`
+        : `Clean mint · ${formatCompactUsd(params.poolReserveUsd)} pool LP`,
+    detail: `Mint & freeze authorities disabled${fdvToLiquidityRatio !== null ? ` · FDV/Liquidity ${fdvToLiquidityRatio}x` : ""}.`,
+    matchingPoolsCount,
+    otherCloneMintsCount,
+    isLargestLiquidityPool,
+    largestOtherReserveUsd,
+    largestOtherTokenAddress,
+    fdvToLiquidityRatio,
+  };
+}
+
 export function summarizeTokenAudit(params: {
   tokenAddress: string;
   tokenOverview: TokenOverviewResponse | null;
@@ -616,6 +1034,8 @@ export function summarizeTokenAudit(params: {
     mintAuthorityPresent?: boolean;
     freezeAuthorityPresent?: boolean;
   };
+  poolTrades?: PoolTradesResponse | null;
+  searchPools?: { data?: MegafilterPoolItem[] } | null;
 }): TokenAuditResult {
   const overviewAttrs = params.tokenOverview?.data?.attributes;
   const infoAttrs = params.tokenInfo?.data?.attributes;
@@ -643,16 +1063,14 @@ export function summarizeTokenAudit(params: {
       overviewAttrs?.price_usd ?? primaryPool?.attributes?.base_token_price_usd
     )
   );
-  const marketCapUsd = Math.max(
-    0,
-    parseNum(
-      overviewAttrs?.market_cap_usd ?? primaryPool?.attributes?.market_cap_usd
-    )
+  const rawMc = parseOptionalNum(
+    overviewAttrs?.market_cap_usd ?? primaryPool?.attributes?.market_cap_usd
   );
-  const fdvUsd = Math.max(
-    0,
-    parseNum(overviewAttrs?.fdv_usd ?? primaryPool?.attributes?.fdv_usd)
+  const marketCapUsd = rawMc !== null && rawMc > 0 ? rawMc : null;
+  const rawFdv = parseOptionalNum(
+    overviewAttrs?.fdv_usd ?? primaryPool?.attributes?.fdv_usd
   );
+  const fdvUsd = rawFdv !== null && rawFdv > 0 ? rawFdv : null;
   const volume24hUsd = Math.max(
     0,
     parseNum(
@@ -680,7 +1098,9 @@ export function summarizeTokenAudit(params: {
   const humanCount = traders.filter((t) => t.copyable).length;
   const dumperUnboughtCount = traders.filter(
     (t) =>
-      t.category === "ZERO_BUY_DUMPER" || t.category === "UNBOUGHT_INVENTORY"
+      t.category === "ZERO_BUY_DUMPER" ||
+      t.category === "UNBOUGHT_INVENTORY" ||
+      t.category === "PRICE_ANOMALY_ROUTER"
   ).length;
   const botRouterCount = traders.length - humanCount - dumperUnboughtCount;
   const uncopyablePct =
@@ -717,6 +1137,183 @@ export function summarizeTokenAudit(params: {
   const rawDevPct = parseOptionalNum(infoAttrs?.developer_holding_percentage);
   const poolNameRaw = primaryPool?.attributes?.name;
   const dexIdRaw = primaryPool?.relationships?.dex?.data?.id;
+  const poolReserveUsd = Math.max(
+    0,
+    parseNum(
+      primaryPool?.attributes?.reserve_in_usd ??
+        overviewAttrs?.total_reserve_in_usd
+    )
+  );
+
+  const makerBot = analyzePoolTradesForMakerBot(params.poolTrades);
+  const cloneAndLiquidity = analyzeCopycatClones({
+    tokenAddress: params.tokenAddress,
+    symbol,
+    poolReserveUsd,
+    fdvUsd,
+    mintAuthority,
+    freezeAuthority,
+    searchPools: params.searchPools,
+  });
+
+  // Leaderboard quality (3 plain buckets)
+  let botsAndAppsCount = 0;
+  let botsAndAppsPnlUsd = 0;
+  let noDexBuyCount = 0;
+  let noDexBuyPnlUsd = 0;
+  let realHumanCount = 0;
+  let realHumanPnlUsd = 0;
+
+  for (const t of traders) {
+    if (t.copyable) {
+      realHumanCount += 1;
+      realHumanPnlUsd += t.realizedPnlUsd;
+    } else if (
+      t.category === "ZERO_BUY_DUMPER" ||
+      t.category === "UNBOUGHT_INVENTORY" ||
+      t.category === "PRICE_ANOMALY_ROUTER"
+    ) {
+      noDexBuyCount += 1;
+      noDexBuyPnlUsd += t.realizedPnlUsd;
+    } else {
+      botsAndAppsCount += 1;
+      botsAndAppsPnlUsd += t.realizedPnlUsd;
+    }
+  }
+
+  const leaderboardQuality: TokenPreBuyChecks["leaderboardQuality"] =
+    traders.length === 0
+      ? {
+          status: "unavailable",
+          headline: "Top trader breakdown unavailable",
+          detail:
+            params.topTradersUnavailableReason ||
+            "No top trader wallets were returned for this token.",
+          botsAndAppsCount: 0,
+          botsAndAppsPnlUsd: 0,
+          noDexBuyCount: 0,
+          noDexBuyPnlUsd: 0,
+          realHumanCount: 0,
+          realHumanPnlUsd: 0,
+        }
+      : {
+          status:
+            realHumanCount === 0
+              ? "fail"
+              : realHumanCount <= 3
+                ? "warn"
+                : "pass",
+          headline:
+            realHumanCount === 0
+              ? `0 of ${traders.length} top traders are humans`
+              : `${realHumanCount} of ${traders.length} top traders look human`,
+          detail: `${botsAndAppsCount} bots/app relayers (${formatCompactUsd(botsAndAppsPnlUsd)}), ${noDexBuyCount} non-DEX sellers (${formatCompactUsd(noDexBuyPnlUsd)}), ${realHumanCount} human-paced (${formatCompactUsd(realHumanPnlUsd)}).`,
+          botsAndAppsCount,
+          botsAndAppsPnlUsd,
+          noDexBuyCount,
+          noDexBuyPnlUsd,
+          realHumanCount,
+          realHumanPnlUsd,
+        };
+
+  const humanTraders = traders.filter((t) => t.copyable);
+  let stillHoldingCount = 0;
+  let soldOutCount = 0;
+  let totalHoldingUsd = 0;
+  for (const h of humanTraders) {
+    const estHoldingUsd =
+      priceUsd > 0 && h.tokenBalance > 0
+        ? h.tokenBalance * priceUsd
+        : Math.max(0, h.unrealizedPnlUsd);
+    if (estHoldingUsd >= 100) {
+      stillHoldingCount += 1;
+      totalHoldingUsd += estHoldingUsd;
+    } else {
+      soldOutCount += 1;
+    }
+  }
+
+  const humanHolding: TokenPreBuyChecks["humanHolding"] =
+    traders.length === 0
+      ? {
+          status: "unavailable",
+          headline: "Top trader holdings unavailable",
+          detail: "Need top traders list to check whether human winners exited.",
+          stillHoldingCount: 0,
+          soldOutCount: 0,
+          totalHoldingUsd: 0,
+        }
+      : humanTraders.length === 0
+        ? {
+            status: "fail",
+            headline: "No verified human winners in Top 20",
+            detail:
+              "All profitable Top 20 wallets are flagged as bots, app relayers, or non-DEX sellers.",
+            stillHoldingCount: 0,
+            soldOutCount: 0,
+            totalHoldingUsd: 0,
+          }
+        : stillHoldingCount === 0
+          ? {
+              status: "warn",
+              headline: `All ${humanTraders.length} top human winners sold out`,
+              detail:
+                "Every human-paced wallet in the Top 20 holds under $100 remaining value.",
+              stillHoldingCount: 0,
+              soldOutCount: humanTraders.length,
+              totalHoldingUsd: 0,
+            }
+          : {
+              status: "pass",
+              headline: `${stillHoldingCount} of ${humanTraders.length} humans still hold (~${formatCompactUsd(totalHoldingUsd)})`,
+              detail: `${soldOutCount} top human wallet(s) have already exited, while ${stillHoldingCount} still carry remaining inventory.`,
+              stillHoldingCount,
+              soldOutCount,
+              totalHoldingUsd,
+            };
+
+  const hasFail =
+    makerBot.status === "fail" ||
+    cloneAndLiquidity.status === "fail" ||
+    leaderboardQuality.status === "fail";
+  const hasWarn =
+    makerBot.status === "warn" ||
+    cloneAndLiquidity.status === "warn" ||
+    leaderboardQuality.status === "warn" ||
+    humanHolding.status === "warn" ||
+    makerBot.status === "unavailable" ||
+    Boolean(params.degraded);
+
+  const verdictTone: "green" | "amber" | "red" = hasFail
+    ? "red"
+    : hasWarn
+      ? "amber"
+      : "green";
+
+  const verdictTitle =
+    verdictTone === "red"
+      ? "Caution · Trap Signals Flagged"
+      : verdictTone === "amber"
+        ? "Mixed Signals · Check Details"
+        : "Cleaner Structure · Verify Entry";
+
+  const verdictSummaryParts = [
+    makerBot.headline,
+    cloneAndLiquidity.headline,
+    humanHolding.headline,
+  ];
+
+  const preBuyChecks: TokenPreBuyChecks = {
+    verdict: {
+      tone: verdictTone,
+      title: verdictTitle,
+      summary: verdictSummaryParts.join(" · "),
+    },
+    makerBot,
+    cloneAndLiquidity,
+    leaderboardQuality,
+    humanHolding,
+  };
 
   return {
     tokenAddress: params.tokenAddress,
@@ -729,20 +1326,14 @@ export function summarizeTokenAudit(params: {
     volume24hUsd,
     safety: {
       gtScore: rawGtScore !== null ? Math.round(rawGtScore * 10) / 10 : null,
-      gtVerified: Boolean(infoAttrs?.gt_verified),
+      gtVerified: Boolean(infoAttrs?.gt_verified) && rawGtScore !== null,
       mintAuthority,
       freezeAuthority,
       isHoneypot: sanitizeDisplayText(infoAttrs?.is_honeypot, "unknown", 16),
       holderCount: rawHolderCount !== null ? Math.round(rawHolderCount) : null,
       devHoldingPct: rawDevPct,
       nonLpTop10Pct: computeNonLpTop10Pct(params.topHolders),
-      poolReserveUsd: Math.max(
-        0,
-        parseNum(
-          primaryPool?.attributes?.reserve_in_usd ??
-            overviewAttrs?.total_reserve_in_usd
-        )
-      ),
+      poolReserveUsd,
       poolAddress: isBase58String(primaryPool?.attributes?.address, 32, 44)
         ? primaryPool.attributes.address
         : null,
@@ -762,6 +1353,7 @@ export function summarizeTokenAudit(params: {
     missingSources: Array.isArray(params.missingSources)
       ? params.missingSources
       : [],
+    preBuyChecks,
     traders,
   };
 }
@@ -856,7 +1448,6 @@ function findOhlcvWindow(
 function computeDelayedTradeOutcome(
   kind: string,
   basePrice: number | null,
-  volumeUsd: number,
   tradeSecIntoMinute: number,
   ohlcvWindow: {
     c0: OhlcvCandleTuple;
@@ -864,7 +1455,7 @@ function computeDelayedTradeOutcome(
     c3: OhlcvCandleTuple;
   } | null
 ): {
-  matchMode: "ohlcv_1m" | "modeled" | "unpriced";
+  matchMode: "ohlcv_1m" | "unmeasured" | "unpriced";
   delayedPriceBySec: Record<LatencyPresetSeconds, number | null>;
   dragBpsBySec: Record<LatencyPresetSeconds, number | null>;
 } {
@@ -971,27 +1562,11 @@ function computeDelayedTradeOutcome(
     }
   }
 
-  // Fallback Solana execution latency model when 1m candle history is unavailable
-  const sizeFactor = volumeUsd >= 10_000 ? 1.15 : volumeUsd <= 250 ? 0.9 : 1.0;
-  const b10 = Math.round(100 * sizeFactor);
-  const b30 = Math.round(215 * sizeFactor);
-  const b60 = Math.round(360 * sizeFactor);
-  const b180 = Math.round(610 * sizeFactor);
-
-  const applyBps = (bps: number) =>
-    isBuy
-      ? basePrice * (1 + bps / 10_000)
-      : basePrice * Math.max(0.05, 1 - bps / 10_000);
-
+  // Never fabricate delay slippage with guessed constants when 1m candles are absent
   return {
-    matchMode: "modeled",
-    dragBpsBySec: { 10: b10, 30: b30, 60: b60, 180: b180 },
-    delayedPriceBySec: {
-      10: applyBps(b10),
-      30: applyBps(b30),
-      60: applyBps(b60),
-      180: applyBps(b180),
-    },
+    matchMode: "unmeasured",
+    dragBpsBySec: { 10: null, 30: null, 60: null, 180: null },
+    delayedPriceBySec: { 10: null, 30: null, 60: null, 180: null },
   };
 }
 
@@ -1003,6 +1578,7 @@ export function simulateWalletCopyLatency(params: {
   walletBalances: WalletBalancesResponse | null;
   ohlcvByPool: Record<string, OhlcvPoolData>;
   sourceStatus?: WalletSourceStatusInput;
+  knownOperator?: KnownOperatorInfo | null;
 }): WalletAuditResult {
   const symbolByMint = new Map<string, string>([
     ["So11111111111111111111111111111111111111112", "SOL"],
@@ -1046,6 +1622,30 @@ export function simulateWalletCopyLatency(params: {
       );
     }
   }
+
+  const nonBenchmarkStats = rawTokenStats.filter(
+    (s) => !BENCHMARK_MINTS.has(s.address)
+  );
+  const totalLifetimeSwaps = nonBenchmarkStats.reduce((acc, s) => {
+    const buys = Number(s.total_buy_count ?? 0);
+    const sells = Number(s.total_sell_count ?? 0);
+    return (
+      acc +
+      (Number.isFinite(buys) ? Math.max(0, buys) : 0) +
+      (Number.isFinite(sells) ? Math.max(0, sells) : 0)
+    );
+  }, 0);
+  const maxSingleTokenSwaps = nonBenchmarkStats.reduce((mx, s) => {
+    const buys = Number(s.total_buy_count ?? 0);
+    const sells = Number(s.total_sell_count ?? 0);
+    const tot =
+      (Number.isFinite(buys) ? Math.max(0, buys) : 0) +
+      (Number.isFinite(sells) ? Math.max(0, sells) : 0);
+    return Math.max(mx, tot);
+  }, 0);
+
+  const registryOperator =
+    params.knownOperator ?? KNOWN_SOLANA_RELAYERS[params.walletAddress] ?? null;
 
   const balAttrs = params.walletBalances?.data?.attributes;
   const rawBalances = Array.isArray(balAttrs?.balances)
@@ -1135,6 +1735,44 @@ export function simulateWalletCopyLatency(params: {
       address: t.address,
       realizedPnlUsd: parseNum(t.realized_pnl_usd),
     }));
+
+  // ex-Top1 skill vs one-hit wonder analysis
+  const positiveTokenStats = sortedByPnl.filter(
+    (t) => parseNum(t.realized_pnl_usd) > 0
+  );
+  const sumPositivePnl = positiveTokenStats.reduce(
+    (acc, t) => acc + parseNum(t.realized_pnl_usd),
+    0
+  );
+  const bestToken = positiveTokenStats[0] ?? null;
+  const bestTokenPnl = bestToken ? parseNum(bestToken.realized_pnl_usd) : null;
+  const topTokenSharePct =
+    bestTokenPnl !== null && sumPositivePnl > 0
+      ? Math.round((bestTokenPnl / sumPositivePnl) * 1000) / 10
+      : null;
+  const realizedPnlExTop1Usd =
+    realizedPnlUsd !== null && bestTokenPnl !== null
+      ? realizedPnlUsd - bestTokenPnl
+      : realizedPnlUsd;
+  const isOneHitWonder = Boolean(
+    bestToken &&
+      ((topTokenSharePct !== null && topTokenSharePct >= 70) ||
+        (realizedPnlUsd !== null &&
+          realizedPnlUsd > 0 &&
+          realizedPnlExTop1Usd !== null &&
+          realizedPnlExTop1Usd <= 0))
+  );
+  const exTop1: WalletExTop1Summary = {
+    topTokenSymbol: bestToken
+      ? sanitizeDisplayText(bestToken.symbol, "TOKEN", 16)
+      : null,
+    topTokenAddress: bestToken?.address ?? null,
+    topTokenPnlUsd: bestTokenPnl,
+    topTokenSharePct,
+    realizedPnlExTop1Usd,
+    isOneHitWonder,
+    profitableTokenCount: positiveTokenStats.length,
+  };
 
   const totalPortfolioUsd =
     balancesStatus === "ok"
@@ -1265,7 +1903,6 @@ export function simulateWalletCopyLatency(params: {
     const outcome = computeDelayedTradeOutcome(
       a.kind,
       leg.priceUsd,
-      volumeUsd,
       secIntoMin,
       window
     );
@@ -1291,19 +1928,20 @@ export function simulateWalletCopyLatency(params: {
     };
   });
 
-  const ohlcvMatchedTrades = replays.filter(
-    (r) => r.matchMode === "ohlcv_1m"
-  ).length;
-  const modeledTrades = replays.filter(
-    (r) => r.matchMode === "modeled"
-  ).length;
-  const pricedReplays = replays.filter(
-    (r) => r.matchMode !== "unpriced" && r.dragBpsBySec[10] !== null
+  const ohlcvReplays = replays.filter(
+    (r) => r.matchMode === "ohlcv_1m" && r.dragBpsBySec[10] !== null
   );
+  const ohlcvMatchedTrades = ohlcvReplays.length;
+  const unmeasuredTrades = replays.filter(
+    (r) => r.matchMode === "unmeasured"
+  ).length;
+  const modeledTrades = 0;
+  const pricedReplays = replays.filter((r) => r.matchMode !== "unpriced");
 
+  // Average entry drag ONLY from real 1m OHLCV matches (never mix guessed constants)
   const latencyPresets: LatencyPresetSummary[] = LATENCY_PRESETS.map(
     ({ delaySec, label }) => {
-      if (pricedReplays.length === 0) {
+      if (ohlcvReplays.length === 0) {
         return {
           delaySec,
           label,
@@ -1315,10 +1953,10 @@ export function simulateWalletCopyLatency(params: {
         };
       }
       const avgDragBps = Math.round(
-        pricedReplays.reduce(
+        ohlcvReplays.reduce(
           (acc, r) => acc + (r.dragBpsBySec[delaySec] ?? 0),
           0
-        ) / pricedReplays.length
+        ) / ohlcvReplays.length
       );
       return {
         delaySec,
@@ -1327,7 +1965,7 @@ export function simulateWalletCopyLatency(params: {
         dragPct: Math.round((avgDragBps / 100) * 100) / 100,
         estimatedCostPer1000Usd: Math.round((1000 * avgDragBps) / 10_000),
         ohlcvMatchedCount: ohlcvMatchedTrades,
-        modeledCount: modeledTrades,
+        modeledCount: 0,
       };
     }
   );
@@ -1341,7 +1979,9 @@ export function simulateWalletCopyLatency(params: {
       .map((r) => r.poolAddress)
   );
   const ohlcvRequested =
-    params.sourceStatus?.ohlcvRequested ?? Object.keys(params.ohlcvByPool ?? {}).length;
+    params.sourceStatus?.ohlcvRequested ??
+    params.sourceStatus?.ohlcvRequestedPools?.length ??
+    Object.keys(params.ohlcvByPool ?? {}).length;
   const ohlcvErroredPools = params.sourceStatus?.ohlcvErroredPools ?? 0;
   const ohlcvUsablePools = usablePoolsSet.size;
   const ohlcvSkippedBudget = Boolean(params.sourceStatus?.ohlcvSkippedBudget);
@@ -1363,8 +2003,17 @@ export function simulateWalletCopyLatency(params: {
       `Pool 1m OHLCV (${ohlcvErroredPools}/${Math.max(ohlcvRequested, ohlcvErroredPools)} failed)`
     );
   }
-  if (ohlcvRequested > 0 && ohlcvMatchedTrades === 0 && !ohlcvSkippedBudget && ohlcvErroredPools === 0) {
-    missingSources.push("Pool 1m OHLCV (no aligned candles)");
+  if (
+    ohlcvRequested > 0 &&
+    ohlcvUsablePools < ohlcvRequested &&
+    !ohlcvSkippedBudget &&
+    ohlcvUsablePools + ohlcvErroredPools < ohlcvRequested
+  ) {
+    missingSources.push(
+      ohlcvUsablePools === 0
+        ? "Pool 1m OHLCV (no aligned candles)"
+        : `Pool 1m OHLCV (${ohlcvUsablePools}/${ohlcvRequested} pools matched)`
+    );
   }
 
   const coverage: WalletCoverage = {
@@ -1382,12 +2031,174 @@ export function simulateWalletCopyLatency(params: {
     missingSources,
   };
 
-  // Fail-closed Copyability Score: require valid PnL, valid Trades, finite realized PnL, and >=1 priced swap
+  // Group multi-hop swap events by txHash before checking burst frequency and cadence
+  const txTimestampsMs = Array.from(
+    replays
+      .reduce((map, r, idx) => {
+        const ms = Date.parse(r.timestamp);
+        const key = r.txHash || `row-${idx}`;
+        if (Number.isFinite(ms) && !map.has(key)) {
+          map.set(key, ms);
+        }
+        return map;
+      }, new Map<string, number>())
+      .values()
+  ).sort((a, b) => b - a);
+
+  let hasBurst = false;
+  for (let i = 0; i <= txTimestampsMs.length - 6; i += 1) {
+    if (txTimestampsMs[i] - txTimestampsMs[i + 5] < 120_000) {
+      hasBurst = true;
+      break;
+    }
+  }
+
+  const spanHours =
+    txTimestampsMs.length >= 2
+      ? Math.max(
+          0.1,
+          Math.round(
+            ((txTimestampsMs[0] - txTimestampsMs[txTimestampsMs.length - 1]) /
+              3_600_000) *
+              10
+          ) / 10
+        )
+      : null;
+  const estimatedTradesPerDay =
+    spanHours !== null && spanHours >= 0.1 && txTimestampsMs.length >= 2
+      ? Math.round((txTimestampsMs.length / Math.max(1 / 24, spanHours / 24)) * 10) /
+        10
+      : null;
+
+  const isSprayBot =
+    (totalTokens !== null && totalTokens >= 2_500 && totalLifetimeSwaps >= 10_000) ||
+    maxSingleTokenSwaps >= 1_500;
+  const isAutomatedOperator = Boolean(registryOperator || isSprayBot);
+  const effectiveOperator: KnownOperatorInfo | null = registryOperator
+    ? registryOperator
+    : isSprayBot
+      ? {
+          label: "Automated High-Frequency Bot",
+          kind: "repeat_bot",
+          canUnmaskRelayer: false,
+          totalSwaps: Math.max(maxSingleTokenSwaps, totalLifetimeSwaps),
+        }
+      : null;
+
+  const cadence: WalletCadenceSummary = {
+    uniqueTxCount: txTimestampsMs.length,
+    spanHours,
+    estimatedTradesPerDay,
+    totalLifetimeSwaps: Math.max(
+      totalLifetimeSwaps,
+      effectiveOperator?.totalSwaps ?? 0
+    ),
+    hasBurst,
+  };
+
+  const buildPreCopyChecks = (
+    overrideMeasuredDelay?: PreCopyCheckItem
+  ): WalletAuditResult["preCopyChecks"] => {
+    const humanVsBot: PreCopyCheckItem = effectiveOperator
+      ? {
+          status: "fail",
+          headline: effectiveOperator.label,
+          detail:
+            effectiveOperator.kind === "app_relayer"
+              ? `Shared app co-signer across ${effectiveOperator.poolCount ?? "multiple"} pools (${cadence.totalLifetimeSwaps.toLocaleString("en-US")} indexed swaps). Its PnL mixes many end-users, not one human trader.`
+              : `Executed ${cadence.totalLifetimeSwaps.toLocaleString("en-US")} swaps across Solana pools (automated bot cadence).`,
+        }
+      : hasBurst
+        ? {
+            status: "warn",
+            headline: "Burst swap activity detected",
+            detail:
+              "6+ distinct tx swaps fired under 2 minutes — fast execution required.",
+          }
+        : {
+            status: "pass",
+            headline: "Human-paced swap cadence",
+            detail: `${cadence.totalLifetimeSwaps > 0 ? `${cadence.totalLifetimeSwaps.toLocaleString("en-US")} total swaps across recent history` : "Normal swap spacing"} with no automated burst.`,
+          };
+
+    const skillVsOneHit: PreCopyCheckItem =
+      realizedPnlUsd === null
+        ? {
+            status: "unavailable",
+            headline: "Lifetime PnL unavailable",
+            detail: "Upstream wallet PnL was not returned.",
+          }
+        : realizedPnlUsd < 0
+          ? {
+              status: "fail",
+              headline: `Negative realized PnL (${formatCompactUsd(realizedPnlUsd, true)})`,
+              detail: "Lifetime DEX realized PnL is below $0.",
+            }
+          : exTop1.isOneHitWonder
+            ? {
+                status: "warn",
+                headline: `One-hit wonder: ${exTop1.topTokenSharePct?.toFixed(0) ?? ">70"}% from $${exTop1.topTokenSymbol ?? "1 coin"}`,
+                detail: `Total realized ${formatCompactUsd(realizedPnlUsd, true)} drops to ${formatCompactUsd(exTop1.realizedPnlExTop1Usd, true)} when excluding top token $${exTop1.topTokenSymbol}.`,
+              }
+            : {
+                status: "pass",
+                headline: `Diversified PnL across ${exTop1.profitableTokenCount} winners`,
+                detail: `Total realized ${formatCompactUsd(realizedPnlUsd, true)} · Ex-Top1 ${formatCompactUsd(exTop1.realizedPnlExTop1Usd, true)}.`,
+              };
+
+    const cadenceAndFunding: PreCopyCheckItem =
+      inboundFundedSymbols.length > 0
+        ? {
+            status: "warn",
+            headline: `Inbound transfers matched sold tokens (${inboundFundedSymbols.slice(0, 2).join(", ")})`,
+            detail:
+              "Some sold tokens arrived via wallet transfers prior to recent sells instead of clean DEX buys.",
+          }
+        : spanHours !== null
+          ? {
+              status: "pass",
+              headline: `${txTimestampsMs.length} swaps across ${spanHours}h`,
+              detail:
+                estimatedTradesPerDay !== null
+                  ? `Approx. ${estimatedTradesPerDay.toFixed(1)} swaps/day pace · No inbound dump matches.`
+                  : "Clean recent DEX funding trail.",
+            }
+          : {
+              status: "unavailable",
+              headline: "Recent swap cadence sparse",
+              detail: "Too few recent swaps to compute time span.",
+            };
+
+    const drag30Val = latencyPresets.find((p) => p.delaySec === 30)?.avgDragBps ?? null;
+    const measuredDelay: PreCopyCheckItem = overrideMeasuredDelay
+      ? overrideMeasuredDelay
+      : ohlcvMatchedTrades === 0 || drag30Val === null
+        ? {
+            status: "unavailable",
+            headline: "No 1m candles matched recent swaps",
+            detail: `${unmeasuredTrades} recent swaps fell outside CoinGecko's 1m OHLCV window. We show "No 1m candle" instead of guessing.`,
+          }
+        : {
+            status: drag30Val >= 400 ? "fail" : drag30Val >= 275 ? "warn" : "pass",
+            headline: `+30s real lag: -${(drag30Val / 100).toFixed(2)}% (n=${ohlcvMatchedTrades}/${replays.length})`,
+            detail: `Measured strictly from aligned CoinGecko 1m pool candles (${unmeasuredTrades} unmeasured rows excluded from avg).`,
+          };
+
+    return {
+      humanVsBot,
+      skillVsOneHit,
+      cadenceAndFunding,
+      measuredDelay,
+    };
+  };
+
+  // Fail-closed Copyability Score: require valid PnL, valid Trades, finite realized PnL,
+  // and either >=1 priced swap OR an unmistakable bot/relayer flag
   const hasCoreCoverage =
     effectivePnlStatus === "ok" &&
     realizedPnlUsd !== null &&
     tradesStatus === "ok" &&
-    pricedReplays.length > 0;
+    (pricedReplays.length > 0 || isAutomatedOperator);
 
   if (!hasCoreCoverage) {
     const insufficientFlags: string[] = [];
@@ -1401,7 +2212,7 @@ export function simulateWalletCopyLatency(params: {
       );
     } else {
       insufficientFlags.push(
-        "Recent DEX swaps lacked valid USD fill pricing to model latency drag"
+        "Recent DEX swaps lacked valid USD fill pricing to measure execution delay"
       );
     }
     if (inboundFundedSymbols.length > 0) {
@@ -1415,9 +2226,13 @@ export function simulateWalletCopyLatency(params: {
       copyabilityScore: null,
       verdictLabel: "Insufficient Data",
       verdictTone: "neutral",
+      knownOperator: effectiveOperator,
       coverage,
       flags: insufficientFlags,
       scoreBreakdown: [],
+      exTop1,
+      cadence,
+      preCopyChecks: buildPreCopyChecks(),
       lifetime: {
         realizedPnlUsd,
         unrealizedPnlUsd,
@@ -1442,6 +2257,7 @@ export function simulateWalletCopyLatency(params: {
       latencyPresets,
       recentTradesCount: replays.length,
       ohlcvMatchedTrades,
+      unmeasuredTrades,
       modeledTrades,
       replays,
     };
@@ -1474,17 +2290,17 @@ export function simulateWalletCopyLatency(params: {
     if (drag30 >= 400) {
       score -= 22;
       scoreBreakdown.push({
-        label: "Severe +30s OHLCV/modeled drag",
+        label: "Severe +30s OHLCV drag",
         delta: -22,
       });
       flags.push(
-        `Severe +30s copy-trade slippage drag (${(drag30 / 100).toFixed(2)}%)`
+        `Severe +30s measured slippage drag (${(drag30 / 100).toFixed(2)}% across ${ohlcvMatchedTrades} swaps)`
       );
     } else if (drag30 >= 275) {
       score -= 10;
-      scoreBreakdown.push({ label: "Elevated +30s latency drag", delta: -10 });
+      scoreBreakdown.push({ label: "Elevated +30s OHLCV drag", delta: -10 });
       flags.push(
-        `Elevated +30s copy-trade drag (${(drag30 / 100).toFixed(2)}%)`
+        `Elevated +30s measured slippage drag (${(drag30 / 100).toFixed(2)}% across ${ohlcvMatchedTrades} swaps)`
       );
     }
   }
@@ -1510,7 +2326,8 @@ export function simulateWalletCopyLatency(params: {
     winRatePct !== null &&
     winRatePct >= 55 &&
     realizedPnlUsd !== null &&
-    realizedPnlUsd > 0
+    realizedPnlUsd > 0 &&
+    !isAutomatedOperator
   ) {
     score += 8;
     scoreBreakdown.push({
@@ -1519,26 +2336,17 @@ export function simulateWalletCopyLatency(params: {
     });
   }
 
-  // Group multi-hop swap events by txHash before checking burst frequency
-  const txTimestampsMs = Array.from(
-    replays
-      .reduce((map, r) => {
-        const ms = Date.parse(r.timestamp);
-        if (Number.isFinite(ms) && r.txHash && !map.has(r.txHash)) {
-          map.set(r.txHash, ms);
-        }
-        return map;
-      }, new Map<string, number>())
-      .values()
-  ).sort((a, b) => b - a);
-
-  let hasBurst = false;
-  for (let i = 0; i <= txTimestampsMs.length - 6; i += 1) {
-    if (txTimestampsMs[i] - txTimestampsMs[i + 5] < 120_000) {
-      hasBurst = true;
-      break;
-    }
+  if (exTop1.isOneHitWonder && !isAutomatedOperator) {
+    score -= 15;
+    scoreBreakdown.push({
+      label: `One-hit wonder (${exTop1.topTokenSharePct?.toFixed(0) ?? ">70"}% from $${exTop1.topTokenSymbol ?? "top token"})`,
+      delta: -15,
+    });
+    flags.push(
+      `One-hit wonder: ${exTop1.topTokenSharePct?.toFixed(0) ?? ">70"}% of winning PnL came from $${exTop1.topTokenSymbol} (ex-Top1: ${formatCompactUsd(exTop1.realizedPnlExTop1Usd, true)})`
+    );
   }
+
   if (hasBurst) {
     score -= 25;
     scoreBreakdown.push({
@@ -1555,7 +2363,29 @@ export function simulateWalletCopyLatency(params: {
   let verdictTone: "green" | "amber" | "red";
   let verdictLabel: string;
 
-  if (coverage.degraded) {
+  if (effectiveOperator) {
+    const cap = effectiveOperator.kind === "app_relayer" ? 12 : 20;
+    copyabilityScore = Math.min(cap, clampedScore);
+    if (copyabilityScore < clampedScore) {
+      scoreBreakdown.push({
+        label:
+          effectiveOperator.kind === "app_relayer"
+            ? "Hard cap: Shared App Relayer"
+            : "Hard cap: Multi-pool / HFT Bot",
+        delta: copyabilityScore - clampedScore,
+      });
+    }
+    verdictTone = "red";
+    verdictLabel =
+      effectiveOperator.kind === "app_relayer"
+        ? "Do Not Copy · App Relayer"
+        : "Do Not Copy · Automated Bot";
+    flags.unshift(
+      effectiveOperator.kind === "app_relayer"
+        ? `Not a trader: ${effectiveOperator.label} co-signs orders for many app users across ${effectiveOperator.poolCount ?? "multiple"} pools.`
+        : `Automated operator: ${cadence.totalLifetimeSwaps.toLocaleString("en-US")} swaps across Solana pools cannot be copied manually.`
+    );
+  } else if (coverage.degraded) {
     // Partial coverage never receives a green Copyable Cadence badge
     copyabilityScore = Math.min(69, clampedScore);
     if (clampedScore > 69) {
@@ -1572,6 +2402,20 @@ export function simulateWalletCopyLatency(params: {
     flags.unshift(
       `Partial upstream coverage (${coverage.missingSources.join(", ")}); green Copyable status withheld`
     );
+  } else if (
+    exTop1.isOneHitWonder &&
+    exTop1.realizedPnlExTop1Usd !== null &&
+    exTop1.realizedPnlExTop1Usd <= 0
+  ) {
+    copyabilityScore = Math.min(68, clampedScore);
+    if (copyabilityScore < clampedScore) {
+      scoreBreakdown.push({
+        label: "Amber cap: Negative PnL excluding #1 token",
+        delta: copyabilityScore - clampedScore,
+      });
+    }
+    verdictTone = copyabilityScore >= 45 ? "amber" : "red";
+    verdictLabel = "One-Hit Wonder · Verify Before Copying";
   } else {
     verdictTone =
       copyabilityScore >= 70 ? "green" : copyabilityScore >= 45 ? "amber" : "red";
@@ -1584,7 +2428,7 @@ export function simulateWalletCopyLatency(params: {
   }
 
   if (flags.length === 0) {
-    flags.push("Clean human swap spacing with manageable +30s execution drag");
+    flags.push("Human-paced swap spacing with diversified realized PnL");
   }
 
   return {
@@ -1592,9 +2436,13 @@ export function simulateWalletCopyLatency(params: {
     copyabilityScore,
     verdictLabel,
     verdictTone,
+    knownOperator: effectiveOperator,
     coverage,
     flags,
     scoreBreakdown,
+    exTop1,
+    cadence,
+    preCopyChecks: buildPreCopyChecks(),
     lifetime: {
       realizedPnlUsd,
       unrealizedPnlUsd,
@@ -1619,6 +2467,7 @@ export function simulateWalletCopyLatency(params: {
     latencyPresets,
     recentTradesCount: replays.length,
     ohlcvMatchedTrades,
+    unmeasuredTrades,
     modeledTrades,
     replays,
   };

@@ -44,31 +44,19 @@ export async function GET(request: NextRequest) {
 
   if (!isCoinGeckoConfigured()) {
     if (getDemoTokenAudit(address)) {
-      return applyCacheHeaders(
-        NextResponse.json({ address, kind: "token", demoMode: true }),
-        300,
-        600
-      );
+      return noStoreJson({ address, kind: "token", mode: "demo", demoMode: true }, 200);
     }
     if (getDemoWalletAudit(address)) {
-      return applyCacheHeaders(
-        NextResponse.json({ address, kind: "wallet", demoMode: true }),
-        300,
-        600
-      );
+      return noStoreJson({ address, kind: "wallet", mode: "demo", demoMode: true }, 200);
     }
-    const inspection = await inspectSolanaAccount(
-      address,
-      Date.now() + 3_500
-    );
     return noStoreJson(
       {
-        address,
-        kind: inspection.kind === "mint" ? "token" : "wallet",
+        error:
+          "Address is not in the offline Zero-Key Demo Snapshot. Add COINGECKO_API_KEY to .env.local to check any arbitrary Solana token or wallet live.",
+        mode: "demo",
         demoMode: true,
-        ...(inspection.rpcErrored ? { degraded: true } : {}),
       },
-      200
+      503
     );
   }
 
@@ -116,6 +104,12 @@ export async function GET(request: NextRequest) {
             value: { kind: "token", degraded: false },
           };
         }
+        // Valid 200 but incomplete schema: return degraded wallet fallback without caching
+        return {
+          cacheable: false,
+          ttlMs: 0,
+          value: { kind: "wallet", degraded: true },
+        };
       } catch (err) {
         const notFound =
           err instanceof CoinGeckoApiError &&
@@ -144,11 +138,19 @@ export async function GET(request: NextRequest) {
   });
 
   if (result.degraded) {
-    return noStoreJson({ address, kind: result.kind, degraded: true }, 200);
+    return noStoreJson(
+      { address, kind: result.kind, degraded: true, mode: "live", demoMode: false },
+      200
+    );
   }
 
   return applyCacheHeaders(
-    NextResponse.json({ address, kind: result.kind }),
+    NextResponse.json({
+      address,
+      kind: result.kind,
+      mode: "live",
+      demoMode: false,
+    }),
     300,
     600
   );

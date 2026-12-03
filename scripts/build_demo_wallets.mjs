@@ -6,6 +6,12 @@ import ts from "typescript";
 
 const ROOT_DIR = path.resolve(import.meta.dirname, "..");
 const OUT_PATH = path.join(ROOT_DIR, "src", "data", "demo-wallets.json");
+const SNAP_PATH = path.join(
+  ROOT_DIR,
+  "src",
+  "data",
+  "reality-index-snapshot.json"
+);
 const PLACEHOLDER_KEY = "your_coingecko_pro_api_key_here";
 const DEFAULT_BASE_URL = "https://pro-api.coingecko.com/api/v3";
 
@@ -127,7 +133,34 @@ async function main() {
   const config = { apiKey, baseUrl };
 
   const { forensics, schemas, cleanup } = await loadModules();
+  const snap = fs.existsSync(SNAP_PATH)
+    ? JSON.parse(fs.readFileSync(SNAP_PATH, "utf8"))
+    : null;
   const wallets = {};
+
+  function resolveKnownOperator(addr) {
+    if (forensics.KNOWN_SOLANA_RELAYERS?.[addr]) {
+      return forensics.KNOWN_SOLANA_RELAYERS[addr];
+    }
+    const offender = snap?.crossTokenRepeatOffenders?.find(
+      (r) =>
+        r.address === addr &&
+        r.tokenCount >= 2 &&
+        r.dominantCategory !== "HUMAN_COPYABLE"
+    );
+    if (!offender) return null;
+    return {
+      label: offender.knownLabel || "Multi-Pool Bot Operator",
+      kind: offender.knownLabel?.toLowerCase().includes("relayer")
+        ? "app_relayer"
+        : "repeat_bot",
+      canUnmaskRelayer: Boolean(
+        offender.knownLabel?.toLowerCase().includes("relayer")
+      ),
+      poolCount: offender.tokenCount,
+      totalSwaps: offender.totalTradesAcrossTokens,
+    };
+  }
 
   try {
     for (const item of DEMO_WALLETS) {
@@ -297,12 +330,14 @@ async function main() {
         walletTransfers,
         walletBalances,
         ohlcvByPool,
+        knownOperator: resolveKnownOperator(addr),
         sourceStatus: {
           pnl: pnlStatus,
           trades: tradesStatus,
           transfers: transfersStatus,
           balances: balancesStatus,
           ohlcvRequested: entries.length,
+          ohlcvRequestedPools: entries.map(([p]) => p),
           ohlcvErroredPools,
           ohlcvSkippedBudget: false,
         },
@@ -310,7 +345,7 @@ async function main() {
 
       wallets[addr] = { audit, xray };
       console.log(
-        `  -> ${addr.slice(0, 6)}...: score=${audit.copyabilityScore} (${audit.verdictLabel}), ohlcv=${audit.ohlcvMatchedTrades}, modeled=${audit.modeledTrades}, degraded=${audit.coverage.degraded}`
+        `  -> ${addr.slice(0, 6)}...: score=${audit.copyabilityScore} (${audit.verdictLabel}), ohlcv=${audit.ohlcvMatchedTrades}, unmeasured=${audit.unmeasuredTrades}, modeled=${audit.modeledTrades}, degraded=${audit.coverage.degraded}`
       );
     }
 

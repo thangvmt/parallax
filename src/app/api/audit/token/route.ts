@@ -5,11 +5,13 @@ import {
   CoinGeckoConfigError,
   RequestBudgetExceededError,
   UpstreamBudgetExceededError,
+  getSolanaPoolTrades,
   getSolanaTokenInfo,
   getSolanaTokenOverview,
   getSolanaTopHolders,
   getSolanaTopTraders,
   isCoinGeckoConfigured,
+  searchSolanaPools,
   toXrayTrace,
 } from "@/lib/coingecko";
 import { type TokenAuditResult, summarizeTokenAudit } from "@/lib/forensics";
@@ -24,6 +26,8 @@ import {
 } from "@/lib/rate-limit";
 import { getDemoTokenAudit } from "@/lib/reality-index";
 import {
+  validateMegafilterPayload,
+  validatePoolTradesPayload,
   validateTokenInfoPayload,
   validateTokenOverviewPayload,
   validateTopHoldersPayload,
@@ -62,16 +66,14 @@ export async function GET(request: NextRequest) {
   if (!isCoinGeckoConfigured()) {
     const demo = getDemoTokenAudit(address);
     if (demo) {
-      return applyCacheHeaders(
-        NextResponse.json({ ...demo, demoMode: true }),
-        300,
-        600
-      );
+      return noStoreJson({ ...demo, mode: "demo", demoMode: true }, 200);
     }
     return noStoreJson(
       {
         error:
           "Running in Zero-Key Demo Mode (30 indexed tokens available offline). Add COINGECKO_API_KEY to .env.local to audit any arbitrary Solana token live.",
+        mode: "demo",
+        demoMode: true,
       },
       503
     );
@@ -335,6 +337,70 @@ export async function GET(request: NextRequest) {
           });
         }
 
+        const primaryPoolAddr =
+          tokenOverview?.included?.[0]?.attributes?.address ?? null;
+        const resolvedSymbol = (
+          tokenOverview?.data?.attributes?.symbol ||
+          tokenInfo?.data?.attributes?.symbol ||
+          ""
+        ).trim();
+
+        let poolTrades = null;
+        let searchPools = null;
+        if (deadlineMs - Date.now() >= 4_000) {
+          const phase2Promises: [
+            Promise<Awaited<ReturnType<typeof getSolanaPoolTrades>> | null>,
+            Promise<Awaited<ReturnType<typeof searchSolanaPools>> | null>,
+          ] = [
+            primaryPoolAddr
+              ? getSolanaPoolTrades(primaryPoolAddr, {
+                  deadlineMs,
+                  allowRetry: false,
+                })
+              : Promise.resolve(null),
+            resolvedSymbol.length >= 2 && resolvedSymbol.toUpperCase() !== "UNKNOWN"
+              ? searchSolanaPools(resolvedSymbol, {
+                  deadlineMs,
+                  allowRetry: false,
+                })
+              : Promise.resolve(null),
+          ];
+          const [poolTradesRes, searchRes] =
+            await Promise.allSettled(phase2Promises);
+
+          if (poolTradesRes.status === "fulfilled" && poolTradesRes.value) {
+            poolTrades = validatePoolTradesPayload(poolTradesRes.value.data);
+            if (poolTrades) {
+              xray.push(
+                toXrayTrace(
+                  "Pool Recent Trades (Maker-Bot Check)",
+                  "https://docs.coingecko.com/reference/pool-trades-contract-address",
+                  poolTradesRes.value
+                )
+              );
+            } else {
+              missingSources.push("Pool Recent Trades (invalid schema)");
+              degraded = true;
+            }
+          } else if (primaryPoolAddr && poolTradesRes.status === "rejected") {
+            missingSources.push("Pool Recent Trades");
+            degraded = true;
+          }
+
+          if (searchRes.status === "fulfilled" && searchRes.value) {
+            searchPools = validateMegafilterPayload(searchRes.value.data);
+            if (searchPools) {
+              xray.push(
+                toXrayTrace(
+                  "Solana Pool Search (Clone Check)",
+                  "https://docs.coingecko.com/reference/search-pools",
+                  searchRes.value
+                )
+              );
+            }
+          }
+        }
+
         const rpcErrored =
           rpcRes.status === "rejected" || Boolean(rpcRes.value.rpcErrored);
         const rpcMintCheck =
@@ -355,6 +421,8 @@ export async function GET(request: NextRequest) {
           degraded,
           missingSources,
           rpcMintCheck,
+          poolTrades,
+          searchPools,
         });
 
         // Do not CDN-cache unverified mint/freeze authority when RPC fallback errored
@@ -376,7 +444,7 @@ export async function GET(request: NextRequest) {
           value: {
             status: 200,
             cacheable,
-            body: { audit, xray },
+            body: { audit, xray, mode: "live", demoMode: false },
           },
         };
       } finally {

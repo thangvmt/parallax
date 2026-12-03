@@ -26,11 +26,17 @@ import type {
 
 interface RealityIndexViewProps {
   summary: RealityIndexSummary;
+  demoMode: boolean;
+  demoWalletAddresses: Set<string>;
   onSelectToken: (tokenAddress: string) => void;
   onSelectWallet: (walletAddress: string) => void;
 }
 
-type SortKey = "uncopyablePct" | "headlinePnlUsd" | "humanCopyablePnlUsd" | "h24VolumeUsd";
+type SortKey =
+  | "uncopyablePct"
+  | "headlinePnlUsd"
+  | "humanCopyablePnlUsd"
+  | "h24VolumeUsd";
 
 const COHORT_TABS: Array<{ id: CohortId; shortLabel: string }> = [
   { id: "memes_24", shortLabel: "24 Memecoins & Alts" },
@@ -38,39 +44,6 @@ const COHORT_TABS: Array<{ id: CohortId; shortLabel: string }> = [
   { id: "memes_excl_trump_23", shortLabel: "23 Excl. $TRUMP" },
   { id: "xstocks_2", shortLabel: "2 xStocks" },
 ];
-
-const CATEGORY_UI: Record<string, { label: string; barColor: string; dotColor: string }> = {
-  HFT_BOT: {
-    label: "HFT Bots (>=1,500 swaps)",
-    barColor: "bg-rose-500",
-    dotColor: "bg-rose-500",
-  },
-  UNBOUGHT_INVENTORY: {
-    label: "Unbought Supply / Sold Lower",
-    barColor: "bg-orange-500",
-    dotColor: "bg-orange-500",
-  },
-  ZERO_BUY_DUMPER: {
-    label: "Zero-Buy Transfer Dumpers",
-    barColor: "bg-red-600",
-    dotColor: "bg-red-600",
-  },
-  PRICE_ANOMALY_ROUTER: {
-    label: "Router / Arb Anomalies",
-    barColor: "bg-amber-500",
-    dotColor: "bg-amber-500",
-  },
-  HIGH_FREQ_TRADER: {
-    label: "High-Freq Bots",
-    barColor: "bg-amber-400",
-    dotColor: "bg-amber-400",
-  },
-  HUMAN_COPYABLE: {
-    label: "Human-Paced Candidates",
-    barColor: "bg-emerald-500",
-    dotColor: "bg-emerald-500",
-  },
-};
 
 function cohortBadge(cohort: TokenCohortTag) {
   switch (cohort) {
@@ -97,6 +70,8 @@ function cohortBadge(cohort: TokenCohortTag) {
 
 export function RealityIndexView({
   summary,
+  demoMode,
+  demoWalletAddresses,
   onSelectToken,
   onSelectWallet,
 }: RealityIndexViewProps) {
@@ -105,6 +80,7 @@ export function RealityIndexView({
   const [sortDesc, setSortDesc] = useState<boolean>(true);
 
   const activeCohort = summary.cohorts[cohortId];
+  const tier = activeCohort.threeTier;
 
   const filteredTokens = useMemo(() => {
     const base = summary.tokens.filter((t) => {
@@ -131,6 +107,39 @@ export function RealityIndexView({
   }
 
   const featuredRelayer = summary.crossTokenRepeatOffenders[0];
+
+  const threeGroups = [
+    {
+      name: "Bots & App Relayers",
+      sub: ">=1,000 swaps on one token",
+      slots: tier.botsAndAppsSlots,
+      slotPct: tier.botsAndAppsSlotPct,
+      pnl: tier.botsAndAppsPnlUsd,
+      pnlPct: tier.botsAndAppsPnlPct,
+      barColor: "bg-rose-500",
+      dotColor: "bg-rose-500",
+    },
+    {
+      name: "Non-DEX / Unbought PnL",
+      sub: "Zero-buy dumpers, sold >1.15x bought, or router anomalies",
+      slots: tier.noDexBuySlots,
+      slotPct: tier.noDexBuySlotPct,
+      pnl: tier.noDexBuyPnlUsd,
+      pnlPct: tier.noDexBuyPnlPct,
+      barColor: "bg-amber-500",
+      dotColor: "bg-amber-500",
+    },
+    {
+      name: "Real Humans (Upper Bound)",
+      sub: "Human-paced DEX buyers",
+      slots: tier.realHumansSlots,
+      slotPct: tier.realHumansSlotPct,
+      pnl: tier.realHumansPnlUsd,
+      pnlPct: tier.realHumansPnlPct,
+      barColor: "bg-emerald-500",
+      dotColor: "bg-emerald-500",
+    },
+  ];
 
   return (
     <div className="space-y-5">
@@ -163,44 +172,58 @@ export function RealityIndexView({
           </Link>
           <button
             type="button"
-            onClick={() => void exportRealityIndexPng(summary, cohortId)}
+            onClick={() =>
+              void exportRealityIndexPng(
+                summary,
+                cohortId,
+                demoMode ? "demo" : "live"
+              )
+            }
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#3E4AE8] transition"
           >
             <Download className="h-3.5 w-3.5" />
-            Export Index Card PNG
+            Export Log PNG
           </button>
         </div>
       </section>
 
-      {/* Hero Bento: Empirical Funnel + Repeat Offender Spotlight */}
+      {/* Hero Bento: 3-Group Breakdown + Repeat Operators */}
       <section className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
         <div className="ceramic-card rounded-[22px] p-6 flex flex-col justify-between gap-5">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF0FF] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#4F5BFF]">
                 <Layers className="h-3 w-3" />
-                Parallax Market Reality Index
+                30-Pool Scan Log · {activeCohort.tokenCount} Pools
               </span>
               <span className="font-mono text-[11px] text-slate-400">
-                Snapshot {summary.meta.snapshotAt.slice(0, 10)}
+                Snapshot {summary.meta.snapshotAt.slice(0, 10)} · Heuristic filter log
               </span>
             </div>
 
-            <h2 className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-[#181C2E] leading-tight">
-              <span className="text-rose-600">{activeCohort.uncopyablePnlPct}%</span>{" "}
-              of{" "}
-              <span className="tabular-nums">
-                {formatCompactUsd(activeCohort.headlinePnlUsd)}
+            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#181C2E] leading-tight">
+              <span className="text-rose-600">{tier.botsAndAppsPnlPct}% Bots</span>{" "}
+              ·{" "}
+              <span className="text-amber-600">
+                {tier.noDexBuyPnlPct}% Non-DEX PnL
               </span>{" "}
-              leaderboard PnL can&apos;t be copied.
+              ·{" "}
+              <span className="text-emerald-700">
+                {tier.realHumansPnlPct}% Human-Paced (Upper Bound)
+              </span>
             </h2>
-            <p className="text-xs text-slate-500">{activeCohort.subtitle}</p>
+            <p className="text-xs text-slate-500">
+              {activeCohort.subtitle}.{" "}
+              {cohortId === "memes_24"
+                ? "Note: 4 $TRUMP wallets alone make up $114.4M (60.9%) of the human-paced upper bound."
+                : null}
+            </p>
           </div>
 
           <div className="grid grid-cols-3 gap-3 border-y border-slate-100 py-3.5 tabular-nums">
             <div>
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Headline PnL
+                Sample Headline PnL
               </div>
               <div className="mt-0.5 text-lg font-extrabold text-[#181C2E]">
                 {formatCompactUsd(activeCohort.headlinePnlUsd)}
@@ -208,76 +231,68 @@ export function RealityIndexView({
             </div>
             <div>
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Human-Copyable PnL
+                Flagged Non-Human
               </div>
-              <div className="mt-0.5 text-lg font-extrabold text-emerald-700">
-                {formatCompactUsd(activeCohort.humanCopyablePnlUsd)}
+              <div className="mt-0.5 text-lg font-extrabold text-rose-600">
+                {formatCompactUsd(activeCohort.uncopyablePnlUsd)}{" "}
+                <span className="text-xs font-semibold text-slate-400">
+                  ({activeCohort.uncopyableSlotPct}% slots)
+                </span>
               </div>
             </div>
             <div>
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Surviving Humans
+                Human Upper Bound
               </div>
-              <div className="mt-0.5 text-lg font-extrabold text-[#181C2E]">
-                {activeCohort.humanSlots}{" "}
+              <div className="mt-0.5 text-lg font-extrabold text-emerald-700">
+                {formatCompactUsd(activeCohort.humanCopyablePnlUsd)}{" "}
                 <span className="text-xs font-semibold text-slate-400">
-                  / {activeCohort.totalSlots} slots
+                  ({activeCohort.humanSlots}/{activeCohort.totalSlots})
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Proportional Funnel Bar */}
-          <div className="space-y-2.5">
+          {/* 3-Group Proportional Bar */}
+          <div className="space-y-3">
             <div className="flex h-3.5 w-full overflow-hidden rounded-full bg-slate-100">
-              {activeCohort.categoryBreakdown
-                .filter((c) => c.slots > 0)
-                .map((cat) => {
-                  const meta = CATEGORY_UI[cat.category];
-                  return (
-                    <div
-                      key={cat.category}
-                      style={{ width: `${cat.slotPct}%` }}
-                      title={`${meta?.label ?? cat.category}: ${cat.slots} slots (${cat.slotPct}%)`}
-                      className={`${meta?.barColor ?? "bg-slate-400"} h-full border-r border-white/60 last:border-r-0`}
-                    />
-                  );
-                })}
+              {threeGroups
+                .filter((g) => g.slots > 0)
+                .map((grp) => (
+                  <div
+                    key={grp.name}
+                    style={{ width: `${grp.slotPct}%` }}
+                    title={`${grp.name}: ${grp.slots} slots (${grp.slotPct}%) · ${formatCompactUsd(grp.pnl)} (${grp.pnlPct}% PnL)`}
+                    className={`${grp.barColor} h-full border-r border-white/60 last:border-r-0`}
+                  />
+                ))}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-[11px] tabular-nums">
-              {activeCohort.categoryBreakdown
-                .filter((c) => c.slots > 0)
-                .map((cat) => {
-                  const meta = CATEGORY_UI[cat.category];
-                  return (
-                    <div
-                      key={cat.category}
-                      className="flex items-center justify-between gap-1.5 text-slate-600"
-                    >
-                      <span className="inline-flex items-center gap-1.5 truncate">
-                        <span
-                          className={`h-2 w-2 shrink-0 rounded-full ${meta?.dotColor ?? "bg-slate-400"}`}
-                        />
-                        <span className="truncate font-semibold">
-                          {meta?.label ?? cat.category}
-                        </span>
-                      </span>
-                      <span className="font-bold text-[#181C2E] shrink-0">
-                        {cat.slotPct}%
-                      </span>
-                    </div>
-                  );
-                })}
+            <div className="grid gap-2 sm:grid-cols-3 text-xs tabular-nums">
+              {threeGroups.map((grp) => (
+                <div
+                  key={grp.name}
+                  className="rounded-xl border border-slate-100 bg-slate-50/70 p-2.5"
+                >
+                  <div className="flex items-center gap-1.5 font-bold text-[#181C2E]">
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${grp.dotColor}`} />
+                    <span className="truncate">{grp.name}</span>
+                  </div>
+                  <div className="mt-1 font-extrabold text-[#181C2E]">
+                    {grp.slots} slots ({grp.slotPct}%) · {grp.pnlPct}% PnL
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">{grp.sub}</div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
 
-        {/* High-Contrast Dark Navy Card: Cross-Token Repeat Operators */}
+        {/* Cross-Token Repeat Operators Card */}
         <div className="navy-card rounded-[22px] p-6 text-white flex flex-col justify-between gap-4 tabular-nums">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
-              CROSS-TOKEN REPEAT OPERATORS
+              REPEAT OPERATORS (2+ POOLS)
             </span>
             <span className="rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-bold text-rose-300">
               {summary.overallAggregates.repeatOffenderWallets} /{" "}
@@ -291,11 +306,8 @@ export function RealityIndexView({
                 {summary.overallAggregates.repeatOffenderPnlPct}%
               </div>
               <div className="text-xs font-medium text-slate-300">
-                of all 30-pool PnL (
-                {formatCompactUsd(
-                  summary.overallAggregates.repeatOffenderPnlUsd
-                )}
-                )
+                of 30-pool sample PnL (
+                {formatCompactUsd(summary.overallAggregates.repeatOffenderPnlUsd)})
               </div>
             </div>
             <div>
@@ -303,8 +315,8 @@ export function RealityIndexView({
                 {summary.overallAggregates.repeatOffenderSlotPct}%
               </div>
               <div className="text-xs font-medium text-slate-300">
-                of Top-20 slots ({summary.overallAggregates.repeatOffenderSlotCount}
-                /{summary.overallAggregates.totalSlots})
+                of Top-20 slots ({summary.overallAggregates.repeatOffenderSlotCount}/
+                {summary.overallAggregates.totalSlots})
               </div>
             </div>
           </div>
@@ -336,7 +348,7 @@ export function RealityIndexView({
                   onClick={() => onSelectWallet(featuredRelayer.address)}
                   className="inline-flex items-center gap-1 rounded-lg bg-[#4F5BFF] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#3E4AE8] transition shrink-0"
                 >
-                  Inspect Relayer <ArrowRight className="h-3 w-3" />
+                  Check &amp; Unmask <ArrowRight className="h-3 w-3" />
                 </button>
               </div>
             </div>
@@ -349,14 +361,14 @@ export function RealityIndexView({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
           <div>
             <h3 className="text-base font-extrabold text-[#181C2E]">
-              Solana Leaderboard Reality by Pool ({filteredTokens.length} Pools)
+              Pool Scan Breakdown ({filteredTokens.length} Pools)
             </h3>
             <p className="text-xs text-slate-500">
-              Click any token to inspect all Top 20 traders and filter out bots, routers, and 0-buy dumpers
+              Click any token to open its 4 Pre-Buy Checks and human-only Top Traders list.
             </p>
           </div>
           <span className="text-[11px] font-semibold text-slate-400">
-            Heuristic classification · Informational only
+            Flagged by Parallax heuristics · Informational only
           </span>
         </div>
 
@@ -390,7 +402,7 @@ export function RealityIndexView({
                     onClick={() => handleSort("humanCopyablePnlUsd")}
                     className="inline-flex items-center gap-1 hover:text-[#181C2E]"
                   >
-                    Human PnL <ArrowUpDown className="h-3 w-3" />
+                    Human Upper Bound <ArrowUpDown className="h-3 w-3" />
                   </button>
                 </th>
                 <th className="py-3 px-3 text-center">Human / 20</th>
@@ -400,10 +412,10 @@ export function RealityIndexView({
                     onClick={() => handleSort("uncopyablePct")}
                     className="inline-flex items-center gap-1 hover:text-[#181C2E]"
                   >
-                    Uncopyable <ArrowUpDown className="h-3 w-3" />
+                    Flagged <ArrowUpDown className="h-3 w-3" />
                   </button>
                 </th>
-                <th className="py-3 pl-3 pr-6 text-right">Inspect</th>
+                <th className="py-3 pl-3 pr-6 text-right">Check Coin</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
@@ -454,7 +466,7 @@ export function RealityIndexView({
                       onClick={() => onSelectToken(row.tokenAddress)}
                       className="inline-flex items-center gap-1 rounded-lg bg-[#EEF0FF] px-3 py-1.5 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
                     >
-                      Audit <ArrowRight className="h-3 w-3" />
+                      Check <ArrowRight className="h-3 w-3" />
                     </button>
                   </td>
                 </tr>
@@ -464,14 +476,14 @@ export function RealityIndexView({
         </div>
       </section>
 
-      {/* Bottom 2-Column Forensics Grid: Repeat Offenders + Top Humans */}
+      {/* Repeat Offenders + Probed Transfer Zero-Buy Note */}
       <section className="grid gap-4 lg:grid-cols-2">
         <div className="ceramic-card rounded-[22px] p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <ShieldAlert className="h-4 w-4 text-rose-600" />
               <h3 className="text-sm font-extrabold text-[#181C2E]">
-                Top Cross-Token Non-Human Wallets
+                Top Multi-Pool Non-Human Wallets
               </h3>
             </div>
             <span className="text-[11px] font-semibold text-slate-400">
@@ -482,6 +494,7 @@ export function RealityIndexView({
           <div className="space-y-2.5 text-xs tabular-nums">
             {summary.crossTokenRepeatOffenders.slice(0, 6).map((off) => {
               const url = buildSolscanAccountUrl(off.address);
+              const canReplay = !demoMode || demoWalletAddresses.has(off.address);
               return (
                 <div
                   key={off.address}
@@ -521,13 +534,19 @@ export function RealityIndexView({
                     <span className="font-extrabold text-[#181C2E]">
                       {formatCompactUsd(off.totalRealizedPnlUsd)}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => onSelectWallet(off.address)}
-                      className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-[#181C2E] hover:border-[#4F5BFF] hover:text-[#4F5BFF]"
-                    >
-                      Replay
-                    </button>
+                    {canReplay ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectWallet(off.address)}
+                        className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-[#181C2E] hover:border-[#4F5BFF] hover:text-[#4F5BFF]"
+                      >
+                        Check
+                      </button>
+                    ) : (
+                      <span className="text-[10px] font-semibold text-slate-400">
+                        Live API only
+                      </span>
+                    )}
                   </div>
                 </div>
               );
@@ -538,28 +557,28 @@ export function RealityIndexView({
         <div className="ceramic-card rounded-[22px] p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-emerald-600" />
+              <Users className="h-4 w-4 text-amber-600" />
               <h3 className="text-sm font-extrabold text-[#181C2E]">
-                Surviving Human-Paced Candidates
+                Transfer-Probed Zero-Buy Sellers (1/8 Recent Match)
               </h3>
             </div>
             <span className="text-[11px] font-semibold text-slate-400">
-              Passed HFT, Router &amp; Unbought Filters
+              API probe status vs recent transfer window
             </span>
           </div>
 
           <div className="space-y-2.5 text-xs tabular-nums">
-            {summary.topHumanCandidates.slice(0, 6).map((hum) => {
-              const url = buildSolscanAccountUrl(hum.address);
+            {summary.verifiedTransferDumpers.slice(0, 6).map((td) => {
+              const url = buildSolscanAccountUrl(td.address);
               return (
                 <div
-                  key={`${hum.address}-${hum.tokenAddress}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-100 bg-[#F2FCF6] px-3.5 py-2.5"
+                  key={`${td.address}-${td.tokenAddress}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3.5 py-2.5"
                 >
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
                       <span className="font-mono font-bold text-[#181C2E]">
-                        {hum.address.slice(0, 5)}...{hum.address.slice(-4)}
+                        {td.address.slice(0, 5)}...{td.address.slice(-4)}
                       </span>
                       {url ? (
                         <a
@@ -571,27 +590,20 @@ export function RealityIndexView({
                           <ExternalLink className="h-3 w-3" />
                         </a>
                       ) : null}
-                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                        ${hum.tokenSymbol}
+                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                        ${td.tokenSymbol}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-600">
-                      {hum.buyCount} buys / {hum.sellCount} sells · {hum.label}
+                    <div className="text-[11px] text-slate-500">
+                      0 buys / {td.sellCount} sells ·{" "}
+                      {td.matchedInboundTransferCount > 0
+                        ? `Matched ${td.matchedInboundTransferCount} recent inbound transfer(s)`
+                        : "0 recent inbound matches in transfer window"}
                     </div>
                   </div>
-
-                  <div className="flex items-center gap-2.5">
-                    <span className="font-extrabold text-emerald-700">
-                      {formatCompactUsd(hum.realizedPnlUsd, true)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onSelectWallet(hum.address)}
-                      className="rounded-lg bg-white border border-emerald-200 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-600 hover:text-white transition"
-                    >
-                      Replay
-                    </button>
-                  </div>
+                  <span className="font-extrabold text-rose-700">
+                    {formatCompactUsd(td.realizedPnlUsd, true)}
+                  </span>
                 </div>
               );
             })}

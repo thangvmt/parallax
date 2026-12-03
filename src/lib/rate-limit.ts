@@ -248,7 +248,7 @@ export async function consumeSharedUpstreamBudget(
       const key = `parallax:cg:min:${minuteBucket}`;
       const resetSec = Math.max(1, 60 - (Math.floor(Date.now() / 1_000) % 60));
 
-      const res = await fetch(`${cleanUrl}/pipeline`, {
+      const res = await fetch(`${cleanUrl}/multi-exec`, {
         method: "POST",
         redirect: "error",
         cache: "no-store",
@@ -265,10 +265,20 @@ export async function consumeSharedUpstreamBudget(
 
       if (res.ok) {
         const json = (await res.json()) as unknown;
-        if (Array.isArray(json) && json.length >= 1) {
-          const first = json[0] as { result?: unknown } | null;
+        if (Array.isArray(json) && json.length >= 2) {
+          const first = json[0] as { result?: unknown; error?: unknown } | null;
+          const second = json[1] as { result?: unknown; error?: unknown } | null;
           const count = Number(first?.result);
-          if (Number.isFinite(count) && count >= safeCost) {
+          const expireResult = Number(second?.result);
+          const firstOk = Boolean(
+            first && !first.error && Number.isFinite(count) && count >= safeCost
+          );
+          const secondOk = Boolean(
+            second &&
+              !second.error &&
+              (expireResult === 0 || expireResult === 1)
+          );
+          if (firstOk && secondOk) {
             return {
               allowed: count <= maxPerMin,
               remaining: Math.max(0, maxPerMin - count),
