@@ -22,6 +22,7 @@ const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/i;
 interface WalletConnectButtonProps {
   connectedAddress: string | null;
   connectedWalletName: string | null;
+  theme?: "light" | "dark";
   onConnect: (
     address: string,
     walletName: string,
@@ -40,6 +41,7 @@ function shortAddr(addr: string): string {
 export function WalletConnectButton({
   connectedAddress,
   connectedWalletName,
+  theme = "light",
   onConnect,
   onDisconnect,
   onAuditMyWallet,
@@ -139,6 +141,8 @@ export function WalletConnectButton({
     onAuditMyWallet(trimmed);
   }
 
+  const isDark = theme === "dark";
+
   return (
     <>
       {connectedAddress ? (
@@ -147,11 +151,21 @@ export function WalletConnectButton({
             type="button"
             onClick={() => onAuditMyWallet(connectedAddress)}
             title={`Connected read-only via ${connectedWalletName ?? "Solana Wallet"}`}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition"
+            className={
+              isDark
+                ? "inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-400/15 px-3 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-400/25 transition"
+                : "inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition"
+            }
           >
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            <span className="h-2 w-2 rounded-full bg-emerald-400" />
             <span className="font-mono">{shortAddr(connectedAddress)}</span>
-            <span className="hidden sm:inline text-[10px] font-semibold text-emerald-700">
+            <span
+              className={
+                isDark
+                  ? "hidden sm:inline text-[10px] font-semibold text-emerald-300"
+                  : "hidden sm:inline text-[10px] font-semibold text-emerald-700"
+              }
+            >
               · My Wallet
             </span>
           </button>
@@ -159,7 +173,11 @@ export function WalletConnectButton({
             type="button"
             onClick={() => onCompareMyWallet(connectedAddress)}
             title="Compare your wallet head-to-head against $STONK benchmarks"
-            className="hidden md:inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-[#EEF0FF] px-2.5 py-1.5 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
+            className={
+              isDark
+                ? "hidden md:inline-flex items-center gap-1 rounded-xl border border-indigo-400/35 bg-indigo-500/25 px-2.5 py-1.5 text-xs font-bold text-indigo-100 hover:bg-[#4F5BFF] hover:text-white transition"
+                : "hidden md:inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-[#EEF0FF] px-2.5 py-1.5 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
+            }
           >
             <Scale className="h-3 w-3" />
             Compare Me
@@ -169,7 +187,11 @@ export function WalletConnectButton({
             onClick={onDisconnect}
             title="Disconnect wallet"
             aria-label="Disconnect wallet"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:border-rose-200 hover:text-rose-600 transition"
+            className={
+              isDark
+                ? "inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-white/8 text-slate-300 hover:border-rose-400/40 hover:text-rose-300 transition"
+                : "inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:border-rose-200 hover:text-rose-600 transition"
+            }
           >
             <LogOut className="h-3.5 w-3.5" />
           </button>
@@ -178,11 +200,21 @@ export function WalletConnectButton({
         <button
           type="button"
           onClick={openModal}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#181C2E] shadow-xs hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+          className={
+            isDark
+              ? "inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:border-[#4F5BFF] hover:bg-[#4F5BFF] transition"
+              : "inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#181C2E] shadow-xs hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+          }
         >
-          <Wallet className="h-3.5 w-3.5 text-[#4F5BFF]" />
+          <Wallet className={isDark ? "h-3.5 w-3.5 text-emerald-300" : "h-3.5 w-3.5 text-[#4F5BFF]"} />
           <span>Connect Wallet</span>
-          <span className="hidden sm:inline rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-500">
+          <span
+            className={
+              isDark
+                ? "hidden sm:inline rounded-full border border-emerald-400/25 bg-emerald-400/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300"
+                : "hidden sm:inline rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-500"
+            }
+          >
             Read-Only
           </span>
         </button>

@@ -16,22 +16,22 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://parallax.tatthang.io"),
-  title: "Parallax · Solana Pre-Trade Reality Check",
+  title: "Parallax · Solana Copy-Trade Forensics",
   description:
-    "Check any Solana coin before buying, or any wallet before copying. Catches micro-buy maker bots, ticker clones, non-DEX transfer dumpers, and shared app relayers. Data by CoinGecko API.",
+    "Test if a Solana wallet's PnL survives your copy delay. Model +10s to +3m fill drag on CoinGecko 1m candles, compare 2-3 wallets head-to-head, and unmask shared app relayers.",
   openGraph: {
-    title: "Parallax · Solana Pre-Trade Reality Check",
+    title: "Parallax · Solana Copy-Trade Forensics",
     description:
-      "Check any Solana coin before buying, or any wallet before copying. Catches micro-buy maker bots, ticker clones, non-DEX transfer dumpers, and shared app relayers. Data by CoinGecko API.",
+      "Test if a Solana wallet's PnL survives your copy delay. Model +10s to +3m fill drag on CoinGecko 1m candles & filter shared app relayers.",
     url: "https://parallax.tatthang.io",
     siteName: "Parallax",
     type: "website",
   },
   twitter: {
-    card: "summary",
-    title: "Parallax · Solana Pre-Trade Reality Check",
+    card: "summary_large_image",
+    title: "Parallax · Solana Copy-Trade Forensics",
     description:
-      "Check any Solana coin before buying, or any wallet before copying. Catches micro-buy maker bots, ticker clones, non-DEX transfer dumpers, and shared app relayers. Data by CoinGecko API.",
+      "Test if a Solana wallet's PnL survives your copy delay. Model +10s to +3m fill drag on CoinGecko 1m candles & filter shared app relayers.",
   },
 };
 

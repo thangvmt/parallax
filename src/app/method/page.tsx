@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowLeft, BookOpen, CheckCircle2, ShieldCheck } from "lucide-react";
+import { ParallaxLogo } from "@/components/ParallaxLogo";
 import { formatCompactUsd } from "@/lib/forensics";
 import { getRealityIndexSummary } from "@/lib/reality-index";
 
@@ -10,17 +11,26 @@ export default function MethodPage() {
 
   return (
     <div className="min-h-screen bg-[#F4F5F9] text-[#181C2E]">
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-[#F4F5F9]/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-5 py-3.5">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#181C2E] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Parallax
-          </Link>
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
-            <BookOpen className="h-3.5 w-3.5 text-[#4F5BFF]" />
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0D111F]/92 text-white backdrop-blur-md">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-5 py-3">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 text-xs font-bold text-white hover:text-[#C7CEEC] transition"
+            >
+              <ParallaxLogo size={28} />
+              <span>Parallax</span>
+            </Link>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/8 px-3 py-1.5 text-xs font-bold text-[#C7CEEC] hover:border-[#4F5BFF] hover:text-white transition"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to App
+            </Link>
+          </div>
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#C7CEEC]">
+            <BookOpen className="h-3.5 w-3.5 text-[#818CF8]" />
             Methodology &amp; Limitations
           </span>
         </div>

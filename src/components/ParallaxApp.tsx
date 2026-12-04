@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
+  BookOpen,
   Flame,
   Layers,
   Loader2,
@@ -32,6 +33,7 @@ import type { TrendingPoolToken } from "@/app/api/trending/route";
 import { ApiXrayDrawer } from "./ApiXrayDrawer";
 import { CleanWalletsView } from "./CleanWalletsView";
 import { CompareWalletsView } from "./CompareWalletsView";
+import { ParallaxLogo } from "./ParallaxLogo";
 import { RealityIndexView } from "./RealityIndexView";
 import { TokenAuditView } from "./TokenAuditView";
 import { WalletAuditView } from "./WalletAuditView";
@@ -814,76 +816,125 @@ export function ParallaxApp({
     <div className="min-h-screen flex flex-col justify-between">
       <div>
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-[#F4F5F9]/85 backdrop-blur-md">
+        <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0D111F]/92 text-white backdrop-blur-md">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 sm:px-5 py-3">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => openCompareWith(defaultShowdownAddrs, { preferSnapshot: true })}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#181C2E] font-mono text-sm font-bold text-white shadow-xs hover:bg-[#4F5BFF] transition"
+                className="flex items-center gap-2.5 text-left group shrink-0"
                 title="Parallax Compare Wallets"
               >
-                P/
+                <ParallaxLogo
+                  size={36}
+                  className="transition-transform group-hover:scale-105"
+                />
+                <span className="text-base font-extrabold tracking-tight text-white group-hover:text-[#9AA3FF] transition">
+                  Parallax
+                </span>
               </button>
-              <div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openCompareWith(defaultShowdownAddrs, { preferSnapshot: true })}
-                    className="text-base font-extrabold tracking-tight text-[#181C2E] hover:text-[#4F5BFF] transition"
-                  >
-                    Parallax
-                  </button>
-                  <span className="hidden sm:inline-block rounded-full bg-[#EEF0FF] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#4F5BFF]">
-                    Copy-Trade Forensics
-                  </span>
-                  {demoMode ? (
-                    <span className="rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                      Demo
-                    </span>
-                  ) : null}
-                </div>
-                <p className="hidden sm:block text-[11px] font-medium text-slate-500">
-                  Test if a Solana wallet survives your copy delay
-                </p>
-              </div>
+              <span
+                className={
+                  demoMode
+                    ? "hidden sm:inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200"
+                    : "hidden sm:inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/12 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300"
+                }
+              >
+                <span
+                  className={
+                    demoMode
+                      ? "h-1.5 w-1.5 rounded-full bg-amber-400"
+                      : "h-1.5 w-1.5 rounded-full bg-emerald-400"
+                  }
+                />
+                {demoMode ? "Demo Snapshot" : "Solana Mainnet"}
+              </span>
             </div>
 
-            <WalletConnectButton
-              connectedAddress={connectedAddress}
-              connectedWalletName={connectedWalletName}
-              onConnect={handleWalletConnected}
-              onDisconnect={handleWalletDisconnected}
-              onAuditMyWallet={(addr) => void executeAudit("wallet", addr)}
-              onCompareMyWallet={(addr) =>
-                openCompareWith(
-                  demoMode
-                    ? [addr, FEATURED_HUMAN_WALLET]
-                    : [addr, FEATURED_HUMAN_WALLET, FEATURED_RELAYER_WALLET]
-                )
-              }
-            />
+            <div className="flex items-center gap-2.5 sm:gap-3">
+              <nav className="hidden md:flex items-center gap-1 text-xs font-semibold text-[#C7CEEC]">
+                <Link
+                  href="/method"
+                  className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 hover:bg-white/10 hover:text-white transition"
+                >
+                  <BookOpen className="h-3.5 w-3.5 text-[#9AA3FF]" />
+                  Methodology
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setXrayOpen(true)}
+                  title="Inspect CoinGecko & Solana RPC endpoints"
+                  className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 hover:bg-white/10 hover:text-white transition"
+                >
+                  <Radar className="h-3.5 w-3.5 text-emerald-300" />
+                  <span>
+                    {xrayTraces.length > 0
+                      ? `API Trace (${xrayTraces.length})`
+                      : "API Trace"}
+                  </span>
+                </button>
+              </nav>
+
+              <WalletConnectButton
+                theme="dark"
+                connectedAddress={connectedAddress}
+                connectedWalletName={connectedWalletName}
+                onConnect={handleWalletConnected}
+                onDisconnect={handleWalletDisconnected}
+                onAuditMyWallet={(addr) => void executeAudit("wallet", addr)}
+                onCompareMyWallet={(addr) =>
+                  openCompareWith(
+                    demoMode
+                      ? [addr, FEATURED_HUMAN_WALLET]
+                      : [addr, FEATURED_HUMAN_WALLET, FEATURED_RELAYER_WALLET]
+                  )
+                }
+              />
+            </div>
           </div>
         </header>
 
-        <main className="mx-auto max-w-6xl px-4 sm:px-5 py-6 space-y-5">
-          {/* Action-First Search Header */}
-          <section className="space-y-3.5">
+        {/* Forensic Command Hero */}
+        <section className="parallax-hero-stage relative border-b border-white/10 text-white overflow-x-clip">
+          <div
+            className="pointer-events-none absolute inset-0 overflow-hidden"
+            aria-hidden="true"
+          >
+            <svg
+              className="hidden md:block absolute -right-10 -top-6 h-72 w-[420px] opacity-[0.14]"
+              viewBox="0 0 420 280"
+              fill="none"
+            >
+              <path
+                d="M110 210L245 75L345 145"
+                stroke="#34D399"
+                strokeWidth="1.8"
+                strokeDasharray="5 5"
+              />
+              <path
+                d="M140 230L280 95L385 165"
+                stroke="#818CF8"
+                strokeWidth="2"
+              />
+              <circle cx="245" cy="75" r="5" fill="#34D399" />
+              <circle cx="280" cy="95" r="5" fill="#818CF8" />
+            </svg>
+          </div>
+
+          <div className="relative mx-auto max-w-6xl px-4 sm:px-5 pt-5 pb-6 space-y-4">
             <div className="max-w-3xl">
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-[-0.03em] leading-tight">
-                <span className="text-[#181C2E]">
-                  Test if a Solana wallet&apos;s PnL survives your copy delay.
-                </span>
+              <h1 className="text-2xl sm:text-[34px] font-extrabold tracking-[-0.035em] leading-[1.12] text-white text-balance">
+                Test if a Solana wallet&apos;s PnL survives your copy delay.
               </h1>
-              <p className="mt-1 text-xs sm:text-sm text-slate-600">
-                Catch shared app relayers &amp; bots, model +10s to +3m fill drag from CoinGecko 1m candles, and compare 2–3 wallets head-to-head.
+              <p className="mt-2 text-xs sm:text-sm text-[#C7CEEC] max-w-2xl leading-relaxed">
+                Compare 2-3 wallets head-to-head, model +10s to +3m fill drag from CoinGecko 1m candles, and filter shared app relayers before copying.
               </p>
             </div>
 
             <div ref={searchContainerRef} className="relative">
               <form
                 onSubmit={handleSearchSubmit}
-                className="ceramic-card rounded-2xl p-2 flex flex-col sm:flex-row gap-2"
+                className="rounded-2xl bg-white p-2 flex flex-col sm:flex-row gap-2 shadow-[0_20px_48px_rgba(0,0,0,0.34)] ring-1 ring-white/15"
               >
                 <div className="relative flex-1 flex items-center">
                   {searchLoading ? (
@@ -944,7 +995,7 @@ export function ParallaxApp({
               </form>
 
               {searchHint ? (
-                <p className="mt-1.5 px-2 text-xs font-semibold text-[#4F5BFF]">
+                <p className="mt-1.5 px-2 text-xs font-semibold text-[#C7CEEC]">
                   {searchHint}
                 </p>
               ) : null}
@@ -968,7 +1019,7 @@ export function ParallaxApp({
                 }
                 if (!isFresh) return null;
                 return (
-                  <div className="absolute left-0 right-0 z-40 mt-2 rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+                  <div className="absolute left-0 right-0 z-40 mt-2 rounded-2xl border border-slate-200 bg-white text-[#181C2E] shadow-xl overflow-hidden">
                     {searchResults.length === 0 ? (
                       <div className="px-4 py-3 text-xs text-slate-500">
                         No Solana mints matched{" "}
@@ -1078,6 +1129,34 @@ export function ParallaxApp({
                 );
               })()}
             </div>
+
+            {/* Data Provenance & Security Trust Strip */}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-0.5 text-[11px] font-semibold text-[#C7CEEC]">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                CoinGecko Onchain 1m OHLCV
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#9AA3FF]" />
+                Solana Mainnet RPC Verified
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-emerald-300">
+                Read-Only · Zero Signing
+              </span>
+              <button
+                type="button"
+                onClick={() => switchTab("log")}
+                className="inline-flex items-center gap-1 text-white hover:text-[#9AA3FF] underline decoration-white/30 transition"
+              >
+                {initialIndex.meta.tokensAnalyzed} Real Solana Traps Audited &rarr;
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <main className="mx-auto max-w-6xl px-4 sm:px-5 py-5 space-y-5">
+          {/* Quick Try + Navigation Funnel */}
+          <section className="space-y-3.5">
 
             {/* Live Trending Solana Strip (shown on Token Top 20 discovery funnel) */}
             {tab === "token" && trending.length > 0 ? (
@@ -1420,39 +1499,111 @@ export function ParallaxApp({
         </main>
       </div>
 
-      {/* Attribution Footer */}
-      <footer className="border-t border-slate-200/80 bg-white/70">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-4 text-xs text-slate-500">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span>
-              <strong className="text-slate-700">Data by CoinGecko API</strong> ·
-              Solana Pre-Trade Check
-            </span>
-            <span aria-hidden="true">·</span>
-            <Link
-              href="/method"
-              className="text-[#4F5BFF] hover:underline font-semibold"
-            >
-              Methodology
-            </Link>
-            <span aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => setXrayOpen(true)}
-              title="Inspect live CoinGecko and Solana RPC endpoints behind this check"
-              className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-[#4F5BFF] hover:underline transition"
-            >
-              <Radar className="h-3 w-3" />
-              <span>
-                {xrayTraces.length > 0
-                  ? `API Trace (${xrayTraces.length})`
-                  : "API Trace"}
+      {/* Institutional 3-Column Footer */}
+      <footer className="mt-10 border-t border-white/10 bg-[#0D111F] text-[#C7CEEC]">
+        <div className="mx-auto max-w-6xl px-4 sm:px-5 py-8 space-y-6">
+          <div className="grid gap-6 md:grid-cols-[1.4fr_1fr_1fr]">
+            <div className="space-y-3">
+              <div className="flex items-center gap-2.5">
+                <ParallaxLogo size={30} />
+                <span className="text-base font-extrabold tracking-tight text-white">
+                  Parallax
+                </span>
+              </div>
+              <p className="text-xs text-[#C7CEEC] leading-relaxed max-w-sm">
+                Copy-trade forensics for Solana. Measure delay drag and unmask
+                shared app relayers before following any wallet.
+              </p>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/12 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                <ShieldCheck className="h-3 w-3" />
+                Read-Only · Zero Signing
               </span>
-            </button>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-white">
+                Product &amp; Audit
+              </div>
+              <ul className="space-y-1.5">
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => switchTab("compare")}
+                    className="hover:text-white transition"
+                  >
+                    Compare Wallets
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => switchTab("wallet")}
+                    className="hover:text-white transition"
+                  >
+                    Wallet Audit
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => switchTab("token")}
+                    className="hover:text-white transition"
+                  >
+                    Token Top 20
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => switchTab("watchlist")}
+                    className="hover:text-white transition"
+                  >
+                    Watchlist ({initialIndex.cleanHumanWallets.length})
+                  </button>
+                </li>
+                <li>
+                  <Link href="/method" className="text-[#9AA3FF] hover:text-white transition">
+                    Methodology
+                  </Link>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => setXrayOpen(true)}
+                    className="inline-flex items-center gap-1 hover:text-white transition"
+                  >
+                    <Radar className="h-3 w-3 text-emerald-300" />
+                    <span>
+                      {xrayTraces.length > 0
+                        ? `API Trace (${xrayTraces.length})`
+                        : "API Trace"}
+                    </span>
+                  </button>
+                </li>
+              </ul>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-white">
+                Data Provenance
+              </div>
+              <ul className="space-y-1.5 text-[#C7CEEC]">
+                <li>CoinGecko Onchain API (1m OHLCV &amp; PnL)</li>
+                <li>Solana Mainnet RPC (ATA &amp; Co-Signers)</li>
+                <li>
+                  Snapshot v{initialIndex.meta.methodologyVersion} ·{" "}
+                  {initialIndex.meta.tokensAnalyzed} Pools Audited
+                </li>
+              </ul>
+            </div>
           </div>
-          <span>
-            Heuristics filter traps but cannot predict future prices · Not financial advice.
-          </span>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4 text-[11px] text-[#9BA5CC]">
+            <span>Data by CoinGecko API · Built for Solana Copy-Traders</span>
+            <span>
+              Deterministic heuristics filter traps but cannot predict future prices · Not financial advice.
+            </span>
+          </div>
         </div>
       </footer>
 
