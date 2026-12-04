@@ -169,6 +169,9 @@ export function ParallaxApp({
   const [resolvedDomainsByAddress, setResolvedDomainsByAddress] = useState<
     Record<string, string>
   >({});
+  const [resolvedAtByAddress, setResolvedAtByAddress] = useState<
+    Record<string, string>
+  >({});
 
   const activeAbortRef = useRef<AbortController | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
@@ -520,29 +523,107 @@ export function ParallaxApp({
 
     (async () => {
       try {
+        let resolvedKind = initialAuditKind;
+        let resolvedTarget = initialTargetAddress;
+
+        if (
+          initialAuditKind === "wallet" &&
+          isValidSolDomain(initialTargetAddress)
+        ) {
+          const resRes = await fetch(
+            `/api/resolve?address=${encodeURIComponent(initialTargetAddress)}`,
+            { signal: controller.signal }
+          );
+          let resJson: {
+            address?: string;
+            resolvedFromDomain?: string;
+            resolvedAt?: string;
+            kind?: "token" | "wallet";
+            mode?: "live" | "demo";
+            demoMode?: boolean;
+            error?: string;
+          } | null = null;
+          try {
+            resJson = (await resRes.json()) as {
+              address?: string;
+              resolvedFromDomain?: string;
+              resolvedAt?: string;
+              kind?: "token" | "wallet";
+              mode?: "live" | "demo";
+              demoMode?: boolean;
+              error?: string;
+            };
+          } catch {
+            resJson = null;
+          }
+          if (cancelled || controller.signal.aborted) return;
+          if (resJson) applyModeFromResponse(resJson);
+          if (
+            !resRes.ok ||
+            !resJson?.kind ||
+            !resJson.address ||
+            !isBase58String(resJson.address, 32, 44)
+          ) {
+            throw new Error(
+              resJson?.error ||
+                `Failed to resolve .sol domain (${resRes.status}).`
+            );
+          }
+          resolvedKind = resJson.kind;
+          resolvedTarget = resJson.address;
+          if (resJson.resolvedFromDomain) {
+            const domainLabel = resJson.resolvedFromDomain;
+            setResolvedDomainsByAddress((prev) => ({
+              ...prev,
+              [resolvedTarget]: domainLabel,
+            }));
+          }
+          if (resJson.resolvedAt) {
+            const ts = resJson.resolvedAt;
+            setResolvedAtByAddress((prev) => ({
+              ...prev,
+              [resolvedTarget]: ts,
+            }));
+          }
+          syncUrlQuery(resolvedKind, resolvedTarget);
+        }
+
         const endpoint =
-          initialAuditKind === "wallet"
-            ? `/api/audit/wallet?address=${encodeURIComponent(initialTargetAddress)}`
-            : `/api/audit/token?address=${encodeURIComponent(initialTargetAddress)}`;
+          resolvedKind === "wallet"
+            ? `/api/audit/wallet?address=${encodeURIComponent(resolvedTarget)}`
+            : `/api/audit/token?address=${encodeURIComponent(resolvedTarget)}`;
         const res = await fetch(endpoint, { signal: controller.signal });
-        const json = (await res.json()) as {
+        let json: {
           audit?: TokenAuditResult | WalletAuditResult;
           xray?: ApiXrayTrace[];
           mode?: "live" | "demo";
           demoMode?: boolean;
           error?: string;
-        };
+        } | null = null;
+        try {
+          json = (await res.json()) as {
+            audit?: TokenAuditResult | WalletAuditResult;
+            xray?: ApiXrayTrace[];
+            mode?: "live" | "demo";
+            demoMode?: boolean;
+            error?: string;
+          };
+        } catch {
+          json = null;
+        }
         if (cancelled || controller.signal.aborted) return;
-        applyModeFromResponse(json);
-        if (!res.ok || !json.audit) {
-          throw new Error(json.error || "Failed to load Solana check.");
+        if (json) applyModeFromResponse(json);
+        if (!res.ok || !json?.audit) {
+          throw new Error(
+            json?.error || `Failed to load Solana check (${res.status}).`
+          );
         }
         const nextXray = json.xray ?? [];
-        if (initialAuditKind === "wallet") {
+        if (resolvedKind === "wallet") {
           const wAudit = json.audit as WalletAuditResult;
           walletXrayRef.current = nextXray;
           if (!wAudit.coverage.degraded && wAudit.copyabilityScore !== null) {
-            walletCacheRef.current.set(initialTargetAddress, {
+            walletCacheRef.current.set(resolvedTarget, {
               audit: wAudit,
               xray: nextXray,
             });
@@ -581,6 +662,7 @@ export function ParallaxApp({
     initialCompareAddrs.length,
     initialTargetAddress,
     initialTokenAudit,
+    syncUrlQuery,
   ]);
 
   useEffect(() => {
@@ -767,25 +849,51 @@ export function ParallaxApp({
         `/api/resolve?address=${encodeURIComponent(trimmed)}`,
         { signal: controller.signal }
       );
-      const json = (await res.json()) as {
+      let json: {
         address?: string;
         resolvedFromDomain?: string;
+        resolvedAt?: string;
         kind?: "token" | "wallet";
         mode?: "live" | "demo";
         demoMode?: boolean;
         error?: string;
-      };
+      } | null = null;
+      try {
+        json = (await res.json()) as {
+          address?: string;
+          resolvedFromDomain?: string;
+          resolvedAt?: string;
+          kind?: "token" | "wallet";
+          mode?: "live" | "demo";
+          demoMode?: boolean;
+          error?: string;
+        };
+      } catch {
+        json = null;
+      }
       if (controller.signal.aborted) return;
-      applyModeFromResponse(json);
-      if (!res.ok || !json.kind) {
-        throw new Error(json.error || "Invalid Solana address.");
+      if (json) applyModeFromResponse(json);
+      if (!res.ok || !json?.kind) {
+        throw new Error(
+          json?.error || `Invalid Solana address or domain (${res.status}).`
+        );
       }
       const targetAddress = json.address || trimmed;
-      if (json.resolvedFromDomain && targetAddress) {
+      if (!isBase58String(targetAddress, 32, 44)) {
+        throw new Error("Resolved address is not a valid Solana Base58 address.");
+      }
+      if (json.resolvedFromDomain) {
         const domainLabel = json.resolvedFromDomain;
         setResolvedDomainsByAddress((prev) => ({
           ...prev,
           [targetAddress]: domainLabel,
+        }));
+      }
+      if (json.resolvedAt) {
+        const ts = json.resolvedAt;
+        setResolvedAtByAddress((prev) => ({
+          ...prev,
+          [targetAddress]: ts,
         }));
       }
       await executeAudit(json.kind, targetAddress, true);
@@ -1000,7 +1108,11 @@ export function ParallaxApp({
                         setSearchOpen(true);
                       }
                     }}
-                    placeholder="Paste a Solana wallet, .sol domain (e.g. toly.sol), mint, or search BONK, NVDAx..."
+                    placeholder={
+                      demoMode
+                        ? "Paste a Solana wallet/mint, or search BONK, SPCXx..."
+                        : "Paste a Solana wallet, classic .sol domain (e.g. toly.sol), mint, or search BONK, NVDAx..."
+                    }
                     className="w-full bg-transparent px-3 py-2.5 font-mono text-xs sm:text-sm text-[#181C2E] placeholder:text-slate-400 focus:outline-none"
                   />
                 </div>
@@ -1489,6 +1601,9 @@ export function ParallaxApp({
               demoMode={demoMode}
               resolvedDomainLabel={
                 resolvedDomainsByAddress[walletAudit.walletAddress] ?? null
+              }
+              resolvedDomainAt={
+                resolvedAtByAddress[walletAudit.walletAddress] ?? null
               }
               onSelectToken={(mint) => void executeAudit("token", mint)}
               onSelectWallet={(addr) => void executeAudit("wallet", addr)}

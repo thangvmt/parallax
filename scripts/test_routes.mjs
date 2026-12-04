@@ -85,7 +85,7 @@ function transpileFile(relSrc, outRel) {
 transpileFile("src/lib/rate-limit.ts", "rate-limit.mjs");
 transpileFile("src/lib/forensics.ts", "forensics.mjs");
 transpileFile("src/lib/schemas.ts", "schemas.mjs");
-transpileFile("src/lib/solana.ts", "solana.mjs");
+const solanaLibHref = transpileFile("src/lib/solana.ts", "solana.mjs");
 transpileFile("src/lib/coingecko.ts", "coingecko.mjs");
 const realityIndexHref = transpileFile("src/lib/reality-index.ts", "reality-index.mjs");
 const walletRouteHref = transpileFile("src/app/api/audit/wallet/route.ts", "wallet-route.mjs");
@@ -99,6 +99,7 @@ const solanaExecRouteHref = transpileFile(
   "solana-exec-route.mjs"
 );
 
+const solanaLib = await import(solanaLibHref);
 const realityIndex = await import(realityIndexHref);
 const walletRoute = await import(walletRouteHref);
 const tokenRoute = await import(tokenRouteHref);
@@ -1451,24 +1452,83 @@ test("August B10: walletRoute rejects known or RPC-detected mints with 400 befor
   }
 });
 
-test("/api/solana-execution enforces Same-Origin, validates inputs, and returns parsed RPC fingerprint with 0 CoinGecko calls", async () => {
+test("/api/solana-execution & /api/unmask deduplicate, cache confirmed txs, reject unrelated/failed txs, and sanitize RPC errors", async () => {
   const prevFetch = globalThis.fetch;
+  solanaLib.resetSolanaTxCacheForTests();
   let cgCalls = 0;
   let rpcCalls = 0;
+  const sigOk = "4".repeat(88);
+  const sigUnrelated = "6".repeat(88);
+  const sigFailed = "7".repeat(88);
+  const sigAttestOnly = "8".repeat(88);
+  const jupAttest = "sighWH8KaiT7QhtV4w29ReVF8kG6D5yG3EQP1KYyGVF";
 
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, init) => {
     const u = String(url);
     if (u.includes("coingecko.com")) {
       cgCalls += 1;
       return jsonRes({}, 500);
     }
     rpcCalls += 1;
+    const body = String(init?.body ?? "");
+    if (body.includes(sigUnrelated)) {
+      return jsonRes({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          blockTime: 1733300001,
+          meta: { err: null, fee: 50_000 },
+          transaction: {
+            message: {
+              accountKeys: [{ pubkey: VALID_WALLET_2, signer: true }],
+              instructions: [{ programId: "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4" }],
+            },
+          },
+        },
+      });
+    }
+    if (body.includes(sigFailed)) {
+      return jsonRes({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          blockTime: 1733300002,
+          meta: { err: { InstructionError: [0, "Custom"] }, fee: 50_000 },
+          transaction: {
+            message: {
+              accountKeys: [{ pubkey: VALID_WALLET_1, signer: true }],
+              instructions: [],
+            },
+          },
+        },
+      });
+    }
+    if (body.includes(sigAttestOnly)) {
+      return jsonRes({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          blockTime: 1733300003,
+          meta: { err: null, fee: 15_000 },
+          transaction: {
+            message: {
+              accountKeys: [
+                { pubkey: VALID_WALLET_1, signer: true },
+                { pubkey: jupAttest, signer: true },
+              ],
+              instructions: [{ programId: "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4" }],
+            },
+          },
+        },
+      });
+    }
     return jsonRes({
       jsonrpc: "2.0",
       id: 1,
       result: {
         blockTime: 1733300000,
         meta: {
+          err: null,
           fee: 105_000,
           computeUnitsConsumed: 100_000,
           preBalances: [1_000_000_000, 1_000_000],
@@ -1505,7 +1565,7 @@ test("/api/solana-execution enforces Same-Origin, validates inputs, and returns 
     try {
       const forbidden = await solanaExecRoute.GET(
         makeMockRequest(
-          `https://parallax.tatthang.io/api/solana-execution?wallet=${VALID_WALLET_1}&txs=${"4".repeat(88)}`,
+          `https://parallax.tatthang.io/api/solana-execution?wallet=${VALID_WALLET_1}&txs=${sigOk}`,
           "203.0.113.101",
           { host: "parallax.tatthang.io" }
         )
@@ -1519,7 +1579,7 @@ test("/api/solana-execution enforces Same-Origin, validates inputs, and returns 
 
     const badWallet = await solanaExecRoute.GET(
       makeMockRequest(
-        `http://localhost/api/solana-execution?wallet=bad&txs=${"4".repeat(88)}`,
+        `http://localhost/api/solana-execution?wallet=bad&txs=${sigOk}`,
         "203.0.113.102"
       )
     );
@@ -1533,28 +1593,81 @@ test("/api/solana-execution enforces Same-Origin, validates inputs, and returns 
     );
     assert.equal(badTx.status, 400);
 
-    const ok = await solanaExecRoute.GET(
+    // Duplicate signatures deduped to 1 RPC call
+    const dedupOk = await solanaExecRoute.GET(
       makeMockRequest(
-        `http://localhost/api/solana-execution?wallet=${VALID_WALLET_1}&txs=${"4".repeat(88)}`,
+        `http://localhost/api/solana-execution?wallet=${VALID_WALLET_1}&txs=${sigOk},${sigOk},${sigOk}`,
         "203.0.113.104"
       )
     );
-    assert.equal(ok.status, 200);
-    assert.equal(ok.headers.get("cache-control"), "no-store");
-    const json = await ok.json();
+    assert.equal(dedupOk.status, 200);
+    assert.equal(dedupOk.headers.get("cache-control"), "no-store");
+    const json = await dedupOk.json();
     assert.equal(cgCalls, 0);
     assert.equal(rpcCalls, 1);
+    assert.equal(json.results.length, 1);
     assert.equal(json.summary.inspectedCount, 1);
     assert.equal(json.summary.jitoTxCount, 1);
     assert.equal(json.summary.usesToken2022, true);
     assert.deepEqual(json.summary.dexPrograms, ["Jupiter v6"]);
-    assert.equal(json.summary.copyCompetitionTier, "jito_priority");
+    assert.equal(json.summary.copyCompetitionTier, "jito_mev_protect");
+
+    // Repeat call hits confirmedTxCache (0 additional RPC calls)
+    const cachedOk = await solanaExecRoute.GET(
+      makeMockRequest(
+        `http://localhost/api/solana-execution?wallet=${VALID_WALLET_1}&txs=${sigOk}`,
+        "203.0.113.105"
+      )
+    );
+    assert.equal(cachedOk.status, 200);
+    assert.equal(rpcCalls, 1);
+
+    // Unrelated + failed txs produce inspectedCount=0, xray.ok=false
+    const badCombo = await solanaExecRoute.GET(
+      makeMockRequest(
+        `http://localhost/api/solana-execution?wallet=${VALID_WALLET_1}&txs=${sigUnrelated},${sigFailed}`,
+        "203.0.113.106"
+      )
+    );
+    assert.equal(badCombo.status, 200);
+    const badComboJson = await badCombo.json();
+    assert.equal(badComboJson.summary.inspectedCount, 0);
+    assert.equal(badComboJson.xray.ok, false);
+
+    // /api/unmask excludes Jupiter attestation signer and sets xray.ok=false when 0 external signers
+    const unmaskAttest = await unmaskRoute.GET(
+      makeMockRequest(
+        `http://localhost/api/unmask?relayer=${VALID_WALLET_1}&txs=${sigAttestOnly},${sigAttestOnly}`,
+        "203.0.113.107"
+      )
+    );
+    assert.equal(unmaskAttest.status, 200);
+    const unmaskJson = await unmaskAttest.json();
+    assert.equal(unmaskJson.results.length, 1);
+    assert.equal(unmaskJson.results[0].realSigner, null);
+    assert.deepEqual(unmaskJson.results[0].attestationSigners, [jupAttest]);
+    assert.equal(unmaskJson.xray.ok, false);
+
+    // Sanitized RPC error does not leak raw upstream text
+    solanaLib.resetSolanaTxCacheForTests();
+    globalThis.fetch = async () =>
+      jsonRes({ jsonrpc: "2.0", id: 1, error: { code: -32005, message: "secret internal node stacktrace" } });
+    const errRes = await solanaExecRoute.GET(
+      makeMockRequest(
+        `http://localhost/api/solana-execution?wallet=${VALID_WALLET_1}&txs=${sigOk}`,
+        "203.0.113.108"
+      )
+    );
+    const errJson = await errRes.json();
+    assert.equal(errJson.results[0].rpcErrored, true);
+    assert.doesNotMatch(errJson.results[0].errorReason, /secret internal/i);
   } finally {
+    solanaLib.resetSolanaTxCacheForTests();
     globalThis.fetch = prevFetch;
   }
 });
 
-test("/api/resolve supports .sol SNS domains live while staying 0-fetch in offline demo mode", async () => {
+test("/api/resolve supports classic .sol SNS domains, rejects off-curve/mint targets (422), enforces 403 & 0-fetch demo", async () => {
   const prevKey = process.env.COINGECKO_API_KEY;
   const prevFetch = globalThis.fetch;
 
@@ -1573,12 +1686,37 @@ test("/api/resolve supports .sol SNS domains live while staying 0-fetch in offli
     assert.equal(offlineDomain.headers.get("cache-control"), "no-store");
     assert.equal(fetchCalls, 0);
 
+    const prevVercel = process.env.VERCEL;
+    process.env.VERCEL = "1";
+    try {
+      const bareForbidden = await resolveRoute.GET(
+        makeMockRequest("https://parallax.tatthang.io/api/resolve?address=toly.sol", "203.0.113.109", {
+          host: "parallax.tatthang.io",
+        })
+      );
+      assert.equal(bareForbidden.status, 403);
+    } finally {
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+    }
+
     process.env.COINGECKO_API_KEY = "live-sns-test";
     const SOL_TLD = new PublicKey("58PwtjSDuFHuUkYjH9BYnnQKHfwo9reZhC2zMJv9JPkx");
     const TOLY_OWNER = new PublicKey("86xCnPeV69n6t3DnyGvkKobf9FdN2H9oiVDdaMpo2MMY");
+    const [OFF_CURVE_PDA] = await PublicKey.findProgramAddress(
+      [Buffer.from("nft_record")],
+      new PublicKey("nftD3vbNkNqfj2Sd3HZwbpw4BxxKWr4AjGb9X38JeZk")
+    );
     const snsBuf = Buffer.alloc(96);
     Buffer.from(SOL_TLD.toBytes()).copy(snsBuf, 0);
     Buffer.from(TOLY_OWNER.toBytes()).copy(snsBuf, 32);
+
+    const offCurveBuf = Buffer.alloc(96);
+    Buffer.from(SOL_TLD.toBytes()).copy(offCurveBuf, 0);
+    Buffer.from(OFF_CURVE_PDA.toBytes()).copy(offCurveBuf, 32);
+
+    const offCurvePda = await solanaLib.deriveSolDomainPda("tokenized-domain.sol");
+    const rpcErrPda = await solanaLib.deriveSolDomainPda("rpc-fail-domain.sol");
 
     globalThis.fetch = async (url, init) => {
       fetchCalls += 1;
@@ -1595,6 +1733,33 @@ test("/api/resolve supports .sol SNS domains live while staying 0-fetch in offli
           },
         });
       }
+      if (bodyStr.includes(TOLY_OWNER.toBase58())) {
+        return jsonRes({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            value: {
+              owner: "11111111111111111111111111111111",
+              executable: false,
+            },
+          },
+        });
+      }
+      if (offCurvePda && bodyStr.includes(offCurvePda)) {
+        return jsonRes({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            value: {
+              owner: "namesLPneVptA9Z5rqUDD9tMTWEJwofgaYwp8cawRkX",
+              data: [offCurveBuf.toString("base64"), "base64"],
+            },
+          },
+        });
+      }
+      if (rpcErrPda && bodyStr.includes(rpcErrPda)) {
+        return jsonRes({}, 503);
+      }
       return jsonRes({ jsonrpc: "2.0", id: 1, result: { value: null } });
     };
 
@@ -1602,15 +1767,29 @@ test("/api/resolve supports .sol SNS domains live while staying 0-fetch in offli
       makeMockRequest("http://localhost/api/resolve?address=toly.sol", "203.0.113.111")
     );
     assert.equal(liveResolved.status, 200);
+    assert.match(liveResolved.headers.get("cache-control") ?? "", /private/);
     const liveJson = await liveResolved.json();
     assert.equal(liveJson.address, TOLY_OWNER.toBase58());
     assert.equal(liveJson.resolvedFromDomain, "toly.sol");
+    assert.equal(liveJson.resolutionScope, "classic_registry_owner");
     assert.equal(liveJson.kind, "wallet");
+
+    const offCurveRes = await resolveRoute.GET(
+      makeMockRequest("http://localhost/api/resolve?address=tokenized-domain.sol", "203.0.113.112")
+    );
+    assert.equal(offCurveRes.status, 422);
+    assert.equal(offCurveRes.headers.get("cache-control"), "no-store");
+
+    const rpcErrRes = await resolveRoute.GET(
+      makeMockRequest("http://localhost/api/resolve?address=rpc-fail-domain.sol", "203.0.113.113")
+    );
+    assert.equal(rpcErrRes.status, 503);
+    assert.equal(rpcErrRes.headers.get("cache-control"), "no-store");
 
     const notFoundDomain = await resolveRoute.GET(
       makeMockRequest(
         "http://localhost/api/resolve?address=unregistered-domain-xyz99.sol",
-        "203.0.113.112"
+        "203.0.113.114"
       )
     );
     assert.equal(notFoundDomain.status, 404);
@@ -1622,7 +1801,7 @@ test("/api/resolve supports .sol SNS domains live while staying 0-fetch in offli
   }
 });
 
-test("/api/audit/token propagates Token-2022 program standard from Solana RPC mint check", async () => {
+test("/api/audit/token propagates Token-2022 extensions and snapshot equity extensions accurately", async () => {
   const prevKey = process.env.COINGECKO_API_KEY;
   const prevFetch = globalThis.fetch;
   process.env.COINGECKO_API_KEY = "token-2022-test";
@@ -1695,7 +1874,14 @@ test("/api/audit/token propagates Token-2022 program standard from Solana RPC mi
           data: {
             parsed: {
               type: "mint",
-              info: { mintAuthority: VALID_WALLET_1, freezeAuthority: null },
+              info: {
+                mintAuthority: VALID_WALLET_1,
+                freezeAuthority: null,
+                extensions: [
+                  { extension: "permanentDelegate", state: { delegate: VALID_WALLET_1 } },
+                  { extension: "pausableConfig", state: {} },
+                ],
+              },
             },
           },
         },
@@ -1713,6 +1899,15 @@ test("/api/audit/token propagates Token-2022 program standard from Solana RPC mi
     assert.equal(res.status, 200);
     const json = await res.json();
     assert.equal(json.audit.safety.tokenProgramStandard, "token-2022");
+    assert.equal(json.audit.safety.tokenExtensions?.status, "verified_present");
+    assert.equal(json.audit.safety.tokenExtensions?.permanentDelegate, true);
+    assert.equal(json.audit.safety.tokenExtensions?.pausable, true);
+
+    const stonkSnap = realityIndex.getDemoTokenAudit(TOKEN_MINT);
+    assert.equal(stonkSnap?.audit.safety.tokenProgramStandard, "spl-token");
+    const spcxSnap = realityIndex.getDemoTokenAudit("Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8");
+    assert.equal(spcxSnap?.audit.safety.tokenProgramStandard, "token-2022");
+    assert.equal(spcxSnap?.audit.safety.tokenExtensions?.permanentDelegate, true);
   } finally {
     globalThis.fetch = prevFetch;
     if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;

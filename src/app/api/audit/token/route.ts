@@ -61,7 +61,7 @@ function isValidSharedTokenPayload(value: unknown): value is CachedTokenPayload 
 }
 
 const tokenCache = new CoalescedCache<CachedTokenPayload>(150, {
-  sharedNamespace: "token:v2",
+  sharedNamespace: "token:v3",
   sharedTtlSec: 120,
   validateShared: isValidSharedTokenPayload,
 });
@@ -489,6 +489,7 @@ export async function GET(request: NextRequest) {
                 mintAuthorityPresent: rpcRes.value.mintAuthorityPresent,
                 freezeAuthorityPresent: rpcRes.value.freezeAuthorityPresent,
                 tokenProgramId: rpcRes.value.tokenProgramId,
+                tokenExtensions: rpcRes.value.tokenExtensions ?? null,
               }
             : undefined;
 

@@ -88,12 +88,15 @@ export default function MethodPage() {
               <code className="font-mono">$CRCLx</code>) keyed by exact mint
               address are marked <em>Bridge / Issuer-Managed Mint</em> instead
               of triggering red contract trap alerts, while spoofed clone mints
-              remain strictly flagged. Cross-Pool Price Spread inspects{" "}
+              remain strictly flagged. Cross-Pool Dispersion inspects{" "}
               <code className="font-mono">top_pools</code> (checking{" "}
               <code className="font-mono">base_token</code> vs{" "}
               <code className="font-mono">quote_token</code> orientation across
               active <code className="font-mono">&gt;=$10K</code> LP &amp; 24h
-              volume pools, 0 extra API calls) to flag venue dispersion.
+              volume pools, 0 extra API calls) as reference spot quotes, and{" "}
+              <code className="font-mono">getAccountInfo</code> parses{" "}
+              <code className="font-mono">Token-2022</code> extensions (transfer
+              fee, permanent delegate, pausable, transfer hook, scaled UI).
             </li>
             <li>
               <strong>Top 20 Traders Breakdown (3 Groups):</strong> Separates{" "}
@@ -160,33 +163,38 @@ export default function MethodPage() {
               <em>1m Carry</em>.
             </li>
             <li>
-              <strong>Buy Entry vs. Sell Exit Split &amp; 1m Pool Flow Guard:</strong>{" "}
+              <strong>Buy Entry vs. Sell Exit Split &amp; 1m Volume Participation Guard:</strong>{" "}
               Parallax computes separate median modeled drag for{" "}
               <code className="font-mono">buy</code> entries and{" "}
               <code className="font-mono">sell</code> exits (leaving either side{" "}
               <code className="font-mono">null</code> when 0 aligned swaps exist
-              on that side) and extracts each aligned candle&apos;s 1-minute USD
-              volume (<code className="font-mono">ohlcv_list[5]</code>). When
-              your chosen reference copy size reaches{" "}
+              on that side) and extracts each aligned candle&apos;s external
+              1-minute USD volume (<code className="font-mono">max(0, ohlcv_list[5] - replay.volumeUsd)</code>).
+              When your chosen reference copy size reaches{" "}
               <code className="font-mono">&gt;= 10%</code> (<em>tight</em>) or{" "}
-              <code className="font-mono">&gt;= 35%</code> (<em>exceeds</em>) of
-              the wallet&apos;s typical 1m pool flow, Parallax warns that linear
-              dollar drag understates real price impact. This is a 1m volume
-              participation guard, not a simulated AMM/CLMM depth curve.
+              <code className="font-mono">&gt;= 35%</code> (<em>high participation</em>)
+              of sampled 1m external pool volume, Parallax warns that linear
+              dollar drag understates real price impact. This is a historical
+              1m volume participation guard, not a simulated AMM/CLMM depth curve.
             </li>
             <li>
-              <strong>Solana Execution Fingerprint &amp; .sol SNS Resolution (0 CoinGecko Calls):</strong>{" "}
+              <strong>Solana Execution Fingerprint &amp; Classic .sol SNS Resolution (0 CoinGecko Calls):</strong>{" "}
               On-demand inspection via <code className="font-mono">/api/solana-execution</code>{" "}
               queries Solana <code className="font-mono">getTransaction (jsonParsed)</code>{" "}
-              across up to 3 recent swaps to surface Jito MEV tips (positive SOL balance
-              deltas across the 8 official mainnet Jito tip accounts), priority fees
-              (<code className="font-mono">meta.fee - signers * 5,000 lamports</code>) and
-              effective <code className="font-mono">uLamports/CU</code>, on-chain DEX
-              program routers (Jupiter, Raydium, Meteora, Orca, Pump.fun/PumpSwap), and{" "}
-              <code className="font-mono">Token-2022</code> usage. Inputs like{" "}
-              <code className="font-mono">toly.sol</code> resolve directly via Solana Name
-              Service PDA derivation (<code className="font-mono">namesLPneVptA9Z5rqUDD9tMTWEJwofgaYwp8cawRkX</code>)
-              with 100% read-only execution and zero signing calls.
+              across up to 3 confirmed swaps where the target wallet participated
+              to surface parsed SystemProgram Jito tips (falling back to positive
+              balance deltas across the 8 official mainnet Jito tip accounts),
+              estimated priority fees (<code className="font-mono">meta.fee - signers * 5,000 lamports</code>)
+              and effective <code className="font-mono">uLamports/consumed CU</code>{" "}
+              (fee density, not ComputeBudget limit price), executed on-chain DEX
+              program routers (Jupiter, Raydium, Meteora, Orca, Pump.fun/PumpSwap),
+              explicit <code className="font-mono">Token-2022</code> CPI usage, and
+              separated signer roles (fee payer sponsor vs router attestation signer
+              vs co-signers). Inputs like <code className="font-mono">toly.sol</code>{" "}
+              resolve classic un-wrapped registry owners via Solana Name Service PDA
+              derivation (<code className="font-mono">namesLPneVptA9Z5rqUDD9tMTWEJwofgaYwp8cawRkX</code>)
+              with <code className="font-mono">PublicKey.isOnCurve</code> and account-type
+              checks, 100% read-only and zero signing calls.
             </li>
           </ul>
           <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-[#F2FCF6] p-3.5 text-xs text-emerald-900">
@@ -311,6 +319,35 @@ export default function MethodPage() {
               (causing modeled drag to reflect leader market impact), and
               reference dollar cost (<code className="font-mono">$500 / $1,000 / $5,000</code>)
               scales linearly without simulating order-book depth.
+            </li>
+            <li>
+              • <strong>Solana Execution Fingerprint limits:</strong> Samples up
+              to 3 recent confirmed transactions only; checks the 8 official
+              Jito mainnet tip accounts and does <em>not</em> index non-Jito
+              landing routers (e.g., 0slot, Nozomi, bloXroute), so absence of
+              Jito tips never proves retail fees can match slot pace.{" "}
+              <code className="font-mono">eff. uLam/consumed CU</code> divides
+              estimated priority fee by consumed compute units rather than
+              requested ComputeBudget limit.
+            </li>
+            <li>
+              • <strong>SNS <code className="font-mono">.sol</code> limits:</strong>{" "}
+              Supports root classic <code className="font-mono">.sol</code> registry
+              owners only; subdomains, NFT-wrapped tokenized domains (off-curve
+              escrow PDAs), and SNS <code className="font-mono">SOL</code> sub-record
+              overrides are rejected fail-closed with guidance to paste the Base58
+              wallet address.
+            </li>
+            <li>
+              • <strong>Indexed Pool Dispersion &amp; Tokenized Equities:</strong>{" "}
+              Cross-pool dispersion compares indexed spot quotes across CoinGecko{" "}
+              <code className="font-mono">top_pools</code> without order size,
+              DEX fees, price impact, or simultaneous freshness. Regulated{" "}
+              <code className="font-mono">xStocks</code> Token-2022 wrappers carry
+              issuer <code className="font-mono">permanentDelegate</code>,{" "}
+              <code className="font-mono">pausableConfig</code>,{" "}
+              <code className="font-mono">transferHook</code>, and{" "}
+              <code className="font-mono">scaledUiAmountConfig</code> extensions.
             </li>
             <li>
               • Parallax heuristics filter observable onchain trap patterns and

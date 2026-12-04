@@ -363,6 +363,7 @@ test("schema validators check nested base_token.data.id and Solana RPC unmask ex
             id: 1,
             result: {
               blockTime: 1796255400,
+              meta: { err: null },
               transaction: {
                 message: {
                   accountKeys: [
@@ -384,6 +385,7 @@ test("schema validators check nested base_token.data.id and Solana RPC unmask ex
           id: 1,
           result: {
             blockTime: 1796255401,
+            meta: { err: null },
             transaction: {
               message: {
                 accountKeys: [{ pubkey: realUser, signer: true }],
@@ -832,6 +834,7 @@ test("SNS .sol domain normalization, deterministic PDA derivation, and owner ext
   assert.equal(solana.normalizeSolDomain("sub.toly.sol"), null);
   assert.equal(solana.normalizeSolDomain("not-a-domain"), null);
   assert.equal(solana.normalizeSolDomain("-bad.sol"), null);
+  assert.equal(solana.normalizeSolDomain("foo-.sol"), null);
 
   const pda = await solana.deriveSolDomainPda("toly.sol");
   assert.equal(pda, "FX1APjKbFu6M8GKb3dGXcZLXjxX4fGaYwvHqb5Vaee8q");
@@ -866,23 +869,34 @@ test("SNS .sol domain normalization, deterministic PDA derivation, and owner ext
   );
 });
 
-test("Solana execution fingerprint parser extracts Jito tip, priority fee, uLamports/CU, DEX programs, Token-2022, and co-signers", () => {
+test("Solana execution fingerprint parser enforces participation, meta.err, CPI-only Token-2022, signer role separation, and Jito thresholds", () => {
   const wallet = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
-  const coSigner = "sighWH8KaiT7QhtV4w29ReVF8kG6D5yG3EQP1KYyGVF";
+  const jupAttest = "sighWH8KaiT7QhtV4w29ReVF8kG6D5yG3EQP1KYyGVF";
+  const realCoSigner = "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk";
   const jitoTipAcct = "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5";
+  const sig = "5".repeat(88);
 
-  const parsedJito = solana.parseSolanaExecutionFromTx("5".repeat(88), wallet, {
+  // 1) Jupiter v6 attestation signer separated from real co-signers; parsed transfer preferred over balance delta; Token-2022 via CPI
+  const parsedJito = solana.parseSolanaExecutionFromTx(sig, wallet, {
     blockTime: 1733300000,
     meta: {
-      fee: 210_000,
+      err: null,
+      fee: 215_000,
       computeUnitsConsumed: 200_000,
-      preBalances: [5_000_000_000, 1_000_000, 10_000_000],
-      postBalances: [4_998_790_000, 1_000_000, 11_000_000],
+      preBalances: [5_000_000_000, 1_000_000, 1_000_000, 10_000_000],
+      postBalances: [4_998_785_000, 1_000_000, 1_000_000, 13_000_000],
       innerInstructions: [
         {
           instructions: [
             { programId: "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc" },
             { programId: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" },
+            {
+              programId: "11111111111111111111111111111111",
+              parsed: {
+                type: "transfer",
+                info: { destination: jitoTipAcct, lamports: 2_999_999 },
+              },
+            },
           ],
         },
       ],
@@ -891,7 +905,8 @@ test("Solana execution fingerprint parser extracts Jito tip, priority fee, uLamp
       message: {
         accountKeys: [
           { pubkey: wallet, signer: true },
-          { pubkey: coSigner, signer: true },
+          { pubkey: jupAttest, signer: true },
+          { pubkey: realCoSigner, signer: true },
           { pubkey: jitoTipAcct, signer: false },
         ],
         instructions: [
@@ -902,23 +917,200 @@ test("Solana execution fingerprint parser extracts Jito tip, priority fee, uLamp
     },
   });
 
-  assert.equal(parsedJito.baseFeeLamports, 10_000);
+  assert.equal(parsedJito.walletInTx, true);
+  assert.equal(parsedJito.walletRole, "fee_payer");
+  assert.equal(parsedJito.baseFeeLamports, 15_000);
   assert.equal(parsedJito.priorityFeeLamports, 200_000);
-  assert.equal(parsedJito.effectiveMicroLamportsPerCu, 1_000_000);
-  assert.equal(parsedJito.jitoTipLamports, 1_000_000);
-  assert.equal(parsedJito.usesJitoTip, true);
-  assert.equal(parsedJito.usesComputeBudgetIx, true);
+  assert.equal(parsedJito.jitoTipLamports, 2_999_999);
+  assert.equal(parsedJito.jitoTipSource, "parsed_transfer");
   assert.equal(parsedJito.usesToken2022, true);
-  assert.deepEqual(parsedJito.coSigners, [coSigner]);
-  assert.deepEqual(parsedJito.dexPrograms, ["Jupiter v6", "Orca Whirlpool"]);
+  assert.deepEqual(parsedJito.routerAttestationSigners, [jupAttest]);
+  assert.deepEqual(parsedJito.coSigners, [realCoSigner]);
 
-  const summary = solana.summarizeSolanaExecutionFingerprint([parsedJito]);
-  assert.equal(summary.inspectedCount, 1);
-  assert.equal(summary.jitoTxCount, 1);
-  assert.equal(summary.avgJitoTipSol, 0.001);
-  assert.equal(summary.avgPriorityFeeSol, 0.0002);
-  assert.equal(summary.medianMicroLamportsPerCu, 1_000_000);
-  assert.equal(summary.usesToken2022, true);
-  assert.equal(summary.copyCompetitionTier, "jito_priority");
-  assert.match(summary.recommendation, /Jito MEV tips/i);
+  const protectSummary = solana.summarizeSolanaExecutionFingerprint([parsedJito]);
+  assert.equal(protectSummary.copyCompetitionTier, "jito_mev_protect");
+  assert.match(protectSummary.recommendation, /0slot\/Nozomi\/bloXroute/i);
+
+  // Jito >= 3,000,000 lamports escalates to high_jito_tip
+  const highJitoRow = { ...parsedJito, jitoTipLamports: 3_000_000 };
+  assert.equal(
+    solana.summarizeSolanaExecutionFingerprint([highJitoRow]).copyCompetitionTier,
+    "high_jito_tip"
+  );
+
+  // 2) Raydium CLMM / PumpSwap classic SPL swap with TOKEN_2022 in accountKeys ONLY -> usesToken2022 MUST be false; dust fee (26 lam / 100k uLam/CU) stays no_jito_observed
+  const classicClmm = solana.parseSolanaExecutionFromTx(sig, wallet, {
+    blockTime: 1733300010,
+    meta: {
+      err: null,
+      fee: 5_026,
+      computeUnitsConsumed: 50,
+      loadedAddresses: {
+        writable: [],
+        readonly: [jitoTipAcct],
+      },
+      preBalances: [1_000_000_000, 0, 10_000],
+      postBalances: [999_994_974, 0, 10_000],
+      innerInstructions: [],
+    },
+    transaction: {
+      message: {
+        accountKeys: [
+          { pubkey: wallet, signer: true },
+          { pubkey: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", signer: false },
+        ],
+        instructions: [
+          { programId: "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK" },
+        ],
+      },
+    },
+  });
+  assert.equal(classicClmm.usesToken2022, false);
+  const noJitoSummary = solana.summarizeSolanaExecutionFingerprint([classicClmm]);
+  assert.equal(noJitoSummary.copyCompetitionTier, "no_jito_observed");
+  assert.doesNotMatch(noJitoSummary.recommendation, /can compete/i);
+
+  // 3) Unrelated tx (walletInTx === false) & failed tx (meta.err != null) & account_only non-signer keeper fill
+  const unrelated = solana.parseSolanaExecutionFromTx(sig, wallet, {
+    meta: { err: null, fee: 500_000 },
+    transaction: {
+      message: {
+        accountKeys: [{ pubkey: realCoSigner, signer: true }],
+        instructions: [{ programId: "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4" }],
+      },
+    },
+  });
+  assert.equal(unrelated.walletInTx, false);
+  assert.deepEqual(unrelated.coSigners, []);
+  assert.match(unrelated.errorReason ?? "", /did not participate/i);
+
+  const failed = solana.parseSolanaExecutionFromTx(sig, wallet, {
+    meta: { err: { InstructionError: [0, "Custom"] }, fee: 500_000 },
+    transaction: {
+      message: {
+        accountKeys: [{ pubkey: wallet, signer: true }],
+        instructions: [],
+      },
+    },
+  });
+  assert.match(failed.errorReason ?? "", /failed on-chain/i);
+
+  const keeperFill = solana.parseSolanaExecutionFromTx(sig, wallet, {
+    meta: { err: null, fee: 500_000 },
+    transaction: {
+      message: {
+        accountKeys: [
+          { pubkey: realCoSigner, signer: true },
+          { pubkey: wallet, signer: false },
+        ],
+        instructions: [],
+      },
+    },
+  });
+  assert.equal(keeperFill.walletRole, "account_only");
+  assert.deepEqual(keeperFill.coSigners, []);
+
+  const unknownSummary = solana.summarizeSolanaExecutionFingerprint([
+    unrelated,
+    failed,
+    keeperFill,
+  ]);
+  assert.equal(unknownSummary.inspectedCount, 1);
+  assert.equal(unknownSummary.signerTxCount, 0);
+  assert.equal(unknownSummary.accountOnlyCount, 1);
+  assert.equal(unknownSummary.copyCompetitionTier, "unknown");
+});
+
+test("inspectSolanaAccount parses Token-2022 extensions (verified_present, verified_none, unknown)", async () => {
+  const prevFetch = globalThis.fetch;
+  const mint = "Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8";
+  try {
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            value: {
+              owner: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+              executable: false,
+              data: {
+                parsed: {
+                  type: "mint",
+                  info: {
+                    mintAuthority: "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
+                    freezeAuthority: null,
+                    extensions: [
+                      {
+                        extension: "transferFeeConfig",
+                        state: { newerTransferFee: { transferFeeBasisPoints: 150 } },
+                      },
+                      {
+                        extension: "permanentDelegate",
+                        state: { delegate: "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq" },
+                      },
+                      { extension: "pausableConfig", state: {} },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    const present = await solana.inspectSolanaAccount(mint);
+    assert.equal(present.tokenExtensions?.status, "verified_present");
+    assert.equal(present.tokenExtensions?.transferFeeBps, 150);
+    assert.equal(present.tokenExtensions?.permanentDelegate, true);
+    assert.equal(present.tokenExtensions?.pausable, true);
+
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            value: {
+              owner: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+              executable: false,
+              data: {
+                parsed: {
+                  type: "mint",
+                  info: { mintAuthority: null, freezeAuthority: null, extensions: [] },
+                },
+              },
+            },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    const none = await solana.inspectSolanaAccount(mint);
+    assert.equal(none.tokenExtensions?.status, "verified_none");
+
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            value: {
+              owner: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+              executable: false,
+              data: {
+                parsed: {
+                  type: "mint",
+                  info: { mintAuthority: null, freezeAuthority: null },
+                },
+              },
+            },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    const unk = await solana.inspectSolanaAccount(mint);
+    assert.equal(unk.tokenExtensions?.status, "unknown");
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
 });

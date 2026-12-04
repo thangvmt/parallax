@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { isCoinGeckoConfigured } from "@/lib/coingecko";
 import {
+  acquireAuditSlot,
   checkRateLimit,
   checkSameOriginRequest,
   forbiddenOriginResponse,
@@ -34,11 +35,15 @@ export async function GET(request: NextRequest) {
   }
 
   const rawTxs = request.nextUrl.searchParams.get("txs")?.trim() ?? "";
-  const txs = rawTxs
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .slice(0, 3);
+  const txs = Array.from(
+    new Set(
+      rawTxs
+        .split(",")
+        .slice(0, 10)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 3);
 
   if (txs.length === 0 || txs.some((tx) => !isValidSolanaSignature(tx))) {
     return noStoreJson(
@@ -47,35 +52,49 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const startedAt = Date.now();
-  const deadlineMs = startedAt + 9_000;
-  const results = await Promise.all(
-    txs.map((tx) => inspectSolanaExecutionTransaction(tx, wallet, deadlineMs))
-  );
-  const latencyMs = Date.now() - startedAt;
-  const summary = summarizeSolanaExecutionFingerprint(results);
+  const releaseSlot = acquireAuditSlot();
+  if (!releaseSlot) {
+    const resp = noStoreJson(
+      { error: "RPC inspection capacity reached. Please retry in a few seconds." },
+      503
+    );
+    resp.headers.set("Retry-After", "3");
+    return resp;
+  }
 
-  return noStoreJson(
-    {
-      wallet,
-      summary,
-      results,
-      xray: {
-        label: `Solana RPC Execution Fingerprint (${txs.length} tx${txs.length === 1 ? "" : "s"})`,
-        endpoint:
-          "Solana RPC getTransaction (Jito Tip, Priority Fee & DEX Programs)",
-        latencyMs,
-        fetchedAt: new Date().toISOString(),
-        docsUrl: "https://solana.com/docs/rpc/http/gettransaction",
-        ok: summary.inspectedCount > 0,
-        note:
-          summary.inspectedCount > 0
-            ? `${summary.inspectedCount}/${results.length} txs parsed · ${summary.jitoTxCount} Jito · ${summary.dexPrograms.join(", ") || "No DEX tags"}`
-            : "No RPC execution metadata returned",
+  try {
+    const startedAt = Date.now();
+    const deadlineMs = startedAt + 9_000;
+    const results = await Promise.all(
+      txs.map((tx) => inspectSolanaExecutionTransaction(tx, wallet, deadlineMs))
+    );
+    const latencyMs = Date.now() - startedAt;
+    const summary = summarizeSolanaExecutionFingerprint(results);
+
+    return noStoreJson(
+      {
+        wallet,
+        summary,
+        results,
+        xray: {
+          label: `Solana RPC Execution Fingerprint (${txs.length} tx${txs.length === 1 ? "" : "s"})`,
+          endpoint:
+            "Solana RPC getTransaction (Jito Tip, Priority Fee & DEX Programs)",
+          latencyMs,
+          fetchedAt: new Date().toISOString(),
+          docsUrl: "https://solana.com/docs/rpc/http/gettransaction",
+          ok: summary.inspectedCount > 0,
+          note:
+            summary.inspectedCount > 0
+              ? `${summary.inspectedCount}/${results.length} txs verified · ${summary.jitoTxCount} Jito · ${summary.dexPrograms.join(", ") || "No DEX tags"}`
+              : "No verified RPC execution metadata returned",
+        },
+        mode: isCoinGeckoConfigured() ? "live" : "demo",
+        demoMode: !isCoinGeckoConfigured(),
       },
-      mode: isCoinGeckoConfigured() ? "live" : "demo",
-      demoMode: !isCoinGeckoConfigured(),
-    },
-    200
-  );
+      200
+    );
+  } finally {
+    releaseSlot();
+  }
 }

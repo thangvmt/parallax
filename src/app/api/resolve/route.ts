@@ -32,8 +32,10 @@ interface ResolveResult {
   kind: "token" | "wallet";
   degraded: boolean;
   resolvedAddress?: string;
+  resolvedAt?: string;
   emptyAccount?: boolean;
   programRejected?: boolean;
+  unsupportedDomainReason?: "off_curve_owner" | "non_wallet_target" | null;
 }
 
 function isValidSharedResolveResult(value: unknown): value is ResolveResult {
@@ -43,15 +45,17 @@ function isValidSharedResolveResult(value: unknown): value is ResolveResult {
     (v.kind === "token" || v.kind === "wallet") &&
     v.degraded === false &&
     (v.resolvedAddress === undefined ||
-      isValidSolanaAddress(v.resolvedAddress)) &&
+      (typeof v.resolvedAddress === "string" &&
+        isValidSolanaAddress(v.resolvedAddress))) &&
     !v.emptyAccount &&
-    !v.programRejected
+    !v.programRejected &&
+    !v.unsupportedDomainReason
   );
 }
 
 const resolveCache = new CoalescedCache<ResolveResult>(500, {
-  sharedNamespace: "resolve:v2",
-  sharedTtlSec: 300,
+  sharedNamespace: "resolve:v3",
+  sharedTtlSec: 120,
   validateShared: isValidSharedResolveResult,
 });
 
@@ -83,13 +87,24 @@ export async function GET(request: NextRequest) {
     }
 
     const snsResult = await resolveCache.getOrRun(`sns:${solDomain}`, async () => {
-      const deadlineMs = Date.now() + 6_000;
+      const deadlineMs = Date.now() + 7_000;
       const resolved = await resolveSolDomainToAddress(solDomain, deadlineMs);
       if (resolved.rpcErrored) {
         return {
           cacheable: false,
           ttlMs: 0,
           value: { kind: "wallet" as const, degraded: true },
+        };
+      }
+      if (resolved.unsupportedReason === "off_curve_owner") {
+        return {
+          cacheable: false,
+          ttlMs: 0,
+          value: {
+            kind: "wallet" as const,
+            degraded: false,
+            unsupportedDomainReason: "off_curve_owner" as const,
+          },
         };
       }
       if (resolved.notFound || !resolved.resolvedAddress) {
@@ -103,13 +118,38 @@ export async function GET(request: NextRequest) {
           },
         };
       }
+
+      const ownerCheck = await inspectSolanaAccount(
+        resolved.resolvedAddress,
+        Math.min(deadlineMs, Date.now() + 3_000)
+      );
+      if (ownerCheck.rpcErrored) {
+        return {
+          cacheable: false,
+          ttlMs: 0,
+          value: { kind: "wallet" as const, degraded: true },
+        };
+      }
+      if (ownerCheck.kind === "mint" || ownerCheck.kind === "program") {
+        return {
+          cacheable: false,
+          ttlMs: 0,
+          value: {
+            kind: "wallet" as const,
+            degraded: false,
+            unsupportedDomainReason: "non_wallet_target" as const,
+          },
+        };
+      }
+
       return {
         cacheable: true,
-        ttlMs: 300_000,
+        ttlMs: 120_000,
         value: {
           kind: "wallet" as const,
           degraded: false,
           resolvedAddress: resolved.resolvedAddress,
+          resolvedAt: resolved.resolvedAt ?? new Date().toISOString(),
         },
       };
     });
@@ -122,6 +162,26 @@ export async function GET(request: NextRequest) {
           demoMode: false,
         },
         503
+      );
+    }
+    if (snsResult.unsupportedDomainReason === "off_curve_owner") {
+      return noStoreJson(
+        {
+          error: `Unsupported .sol domain ('${solDomain}'): owner is an off-curve PDA (likely NFT-wrapped or program-owned). Only classic un-wrapped .sol registry owners are supported; paste the underlying Base58 wallet address.`,
+          mode: "live",
+          demoMode: false,
+        },
+        422
+      );
+    }
+    if (snsResult.unsupportedDomainReason === "non_wallet_target") {
+      return noStoreJson(
+        {
+          error: `Unsupported .sol domain ('${solDomain}'): registry owner resolves to a token mint or executable program, not a trader wallet.`,
+          mode: "live",
+          demoMode: false,
+        },
+        422
       );
     }
     if (snsResult.emptyAccount || !snsResult.resolvedAddress) {
@@ -139,12 +199,14 @@ export async function GET(request: NextRequest) {
       NextResponse.json({
         address: snsResult.resolvedAddress,
         resolvedFromDomain: solDomain,
+        resolvedAt: snsResult.resolvedAt ?? new Date().toISOString(),
+        resolutionScope: "classic_registry_owner",
         kind: "wallet",
         mode: "live",
         demoMode: false,
       }),
-      300,
-      600
+      60,
+      120
     );
   }
 

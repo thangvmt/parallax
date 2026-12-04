@@ -64,7 +64,7 @@ function isValidSharedWalletPayload(value: unknown): value is CachedWalletPayloa
 }
 
 const walletCache = new CoalescedCache<CachedWalletPayload>(150, {
-  sharedNamespace: "wallet:v2",
+  sharedNamespace: "wallet:v3",
   sharedTtlSec: 120,
   validateShared: isValidSharedWalletPayload,
 });
@@ -125,7 +125,7 @@ export async function GET(request: NextRequest) {
     return noStoreJson(
       {
         error:
-          "Running in Zero-Key Demo Mode (2 sample wallets available offline: STONK #6 Human Whale and FOMO App Relayer). Add COINGECKO_API_KEY to .env.local to replay any arbitrary Solana wallet live.",
+          "Running in Zero-Key Demo Mode (3 sample wallets available offline: STONK #10, STONK #6 Human Whale, and FOMO App Relayer). Add COINGECKO_API_KEY to .env.local to replay any arbitrary Solana wallet live.",
         mode: "demo",
         demoMode: true,
       },

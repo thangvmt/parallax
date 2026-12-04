@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { PublicKey } from "@solana/web3.js";
+import { CoalescedCache } from "./rate-limit";
 
 const DEFAULT_SOLANA_RPC = "https://api.mainnet-beta.solana.com";
 const SYSTEM_PROGRAM_ID = "11111111111111111111111111111111";
@@ -14,10 +15,15 @@ const SNS_PROGRAM_ID_STR = "namesLPneVptA9Z5rqUDD9tMTWEJwofgaYwp8cawRkX";
 const SNS_PROGRAM_ID = new PublicKey(SNS_PROGRAM_ID_STR);
 const SOL_TLD_STR = "58PwtjSDuFHuUkYjH9BYnnQKHfwo9reZhC2zMJv9JPkx";
 const SOL_TLD_AUTHORITY = new PublicKey(SOL_TLD_STR);
-const SOL_DOMAIN_RE = /^[a-z0-9][a-z0-9-]{0,62}\.sol$/i;
+const SOL_DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.sol$/i;
 
 const COMPUTE_BUDGET_PROGRAM_ID =
   "ComputeBudget111111111111111111111111111111";
+const JUPITER_V6_PROGRAM_ID = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
+const JUPITER_ATTESTATION_SIGNER =
+  "sighWH8KaiT7QhtV4w29ReVF8kG6D5yG3EQP1KYyGVF";
+const HIGH_JITO_TIP_LAMPORTS = 3_000_000;
+const ELEVATED_PRIORITY_FEE_LAMPORTS = 1_000_000;
 
 const JITO_TIP_ACCOUNTS = new Set([
   "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5",
@@ -49,12 +55,24 @@ const SOLANA_DEX_PROGRAMS: Record<string, string> = {
   DF1ow4tspfHX9JwWJsAb9epbkA8hmpSEAtxXy1V27QBH: "DFlow",
 };
 
+export interface Token2022ExtensionsSummary {
+  status: "verified_present" | "verified_none" | "unknown";
+  transferFeeBps: number | null;
+  permanentDelegate: boolean;
+  transferHook: boolean;
+  pausable: boolean;
+  defaultAccountStateFrozen: boolean;
+  scaledUiAmount: boolean;
+  names: string[];
+}
+
 export interface SolanaAccountInspection {
   kind: "mint" | "wallet" | "program" | "empty" | "unknown";
   tokenProgramId?: string;
   executable?: boolean;
   mintAuthorityPresent?: boolean;
   freezeAuthorityPresent?: boolean;
+  tokenExtensions?: Token2022ExtensionsSummary;
   rpcErrored: boolean;
 }
 
@@ -62,6 +80,7 @@ export interface RelayerUnmaskResult {
   txHash: string;
   realSigner: string | null;
   coSigners: string[];
+  attestationSigners?: string[];
   relayerInTx: boolean;
   feePayer: string | null;
   blockTime: number | null;
@@ -147,6 +166,100 @@ export function shortenAddress(address: string, head = 4, tail = 4): string {
   return `${address.slice(0, head)}...${address.slice(-tail)}`;
 }
 
+function parseToken2022Extensions(
+  rawExtensions: unknown
+): Token2022ExtensionsSummary {
+  if (!Array.isArray(rawExtensions)) {
+    return {
+      status: "unknown",
+      transferFeeBps: null,
+      permanentDelegate: false,
+      transferHook: false,
+      pausable: false,
+      defaultAccountStateFrozen: false,
+      scaledUiAmount: false,
+      names: [],
+    };
+  }
+
+  let transferFeeBps: number | null = null;
+  let permanentDelegate = false;
+  let transferHook = false;
+  let pausable = false;
+  let defaultAccountStateFrozen = false;
+  let scaledUiAmount = false;
+  const names: string[] = [];
+
+  for (const item of rawExtensions) {
+    if (!item || typeof item !== "object") continue;
+    const extObj = item as {
+      extension?: unknown;
+      state?: Record<string, unknown>;
+    };
+    const extName =
+      typeof extObj.extension === "string" ? extObj.extension.trim() : "";
+    if (!extName) continue;
+    if (names.length < 8 && !names.includes(extName)) {
+      names.push(extName);
+    }
+    const st =
+      extObj.state && typeof extObj.state === "object" ? extObj.state : {};
+
+    if (extName === "transferFeeConfig") {
+      const newer = st.newerTransferFee as
+        | { transferFeeBasisPoints?: unknown }
+        | undefined;
+      const older = st.olderTransferFee as
+        | { transferFeeBasisPoints?: unknown }
+        | undefined;
+      const rawBps =
+        typeof newer?.transferFeeBasisPoints === "number"
+          ? newer.transferFeeBasisPoints
+          : typeof older?.transferFeeBasisPoints === "number"
+            ? older.transferFeeBasisPoints
+            : null;
+      if (
+        rawBps !== null &&
+        Number.isFinite(rawBps) &&
+        rawBps >= 0 &&
+        rawBps <= 10_000
+      ) {
+        transferFeeBps = Math.round(rawBps);
+      }
+    } else if (extName === "permanentDelegate") {
+      if (typeof st.delegate === "string" && st.delegate.trim().length > 0) {
+        permanentDelegate = true;
+      }
+    } else if (extName === "transferHook") {
+      if (typeof st.programId === "string" && st.programId.trim().length > 0) {
+        transferHook = true;
+      }
+    } else if (extName === "pausableConfig" || extName === "pausable") {
+      pausable = true;
+    } else if (extName === "defaultAccountState") {
+      if (
+        typeof st.accountState === "string" &&
+        st.accountState.toLowerCase() === "frozen"
+      ) {
+        defaultAccountStateFrozen = true;
+      }
+    } else if (extName === "scaledUiAmountConfig") {
+      scaledUiAmount = true;
+    }
+  }
+
+  return {
+    status: names.length > 0 ? "verified_present" : "verified_none",
+    transferFeeBps,
+    permanentDelegate,
+    transferHook,
+    pausable,
+    defaultAccountStateFrozen,
+    scaledUiAmount,
+    names,
+  };
+}
+
 export async function inspectSolanaAccount(
   address: string,
   deadlineMs?: number
@@ -199,6 +312,7 @@ export async function inspectSolanaAccount(
               info?: {
                 mintAuthority?: string | null;
                 freezeAuthority?: string | null;
+                extensions?: unknown[];
               };
             };
           };
@@ -232,6 +346,9 @@ export async function inspectSolanaAccount(
         tokenProgramId: info.owner,
         mintAuthorityPresent: Boolean(parsedInfo?.mintAuthority),
         freezeAuthorityPresent: Boolean(parsedInfo?.freezeAuthority),
+        ...(info.owner === TOKEN_2022_PROGRAM_ID
+          ? { tokenExtensions: parseToken2022Extensions(parsedInfo?.extensions) }
+          : {}),
         rpcErrored: false,
       };
     }
@@ -406,6 +523,211 @@ export function isValidSolanaSignature(input: string): boolean {
   return BASE58_SIG_REGEX.test(trimmed);
 }
 
+function createConfirmedTxCache() {
+  return new CoalescedCache<{
+    tx: RawTransactionShape | null;
+    rpcErrored: boolean;
+    errorReason: string | null;
+  }>(300);
+}
+
+let confirmedTxCache = createConfirmedTxCache();
+
+export function resetSolanaTxCacheForTests() {
+  confirmedTxCache = createConfirmedTxCache();
+}
+
+function sanitizeRpcErrorReason(code?: number, httpStatus?: number): string {
+  if (httpStatus === 429 || code === -32005 || code === 429) {
+    return "RPC rate-limited (429) — retry shortly";
+  }
+  if (httpStatus !== undefined) {
+    return `Solana RPC HTTP ${httpStatus}`;
+  }
+  if (typeof code === "number" && Number.isFinite(code)) {
+    return `Solana RPC error (${code})`;
+  }
+  return "Solana RPC error response";
+}
+
+function resolveAccountKeysWithLoaded(tx: RawTransactionShape): Array<{
+  pubkey?: string;
+  signer?: boolean;
+}> {
+  const rawKeys = Array.isArray(tx.transaction?.message?.accountKeys)
+    ? tx.transaction.message.accountKeys
+    : [];
+  const baseKeys = rawKeys.map((k) =>
+    typeof k === "string" ? { pubkey: k, signer: false } : k
+  );
+  const preBalances = Array.isArray(tx.meta?.preBalances)
+    ? tx.meta.preBalances
+    : null;
+  const loaded = tx.meta?.loadedAddresses;
+  const writable = Array.isArray(loaded?.writable) ? loaded.writable : [];
+  const readonly = Array.isArray(loaded?.readonly) ? loaded.readonly : [];
+  if (
+    preBalances &&
+    (writable.length > 0 || readonly.length > 0) &&
+    baseKeys.length < preBalances.length &&
+    baseKeys.length + writable.length + readonly.length === preBalances.length
+  ) {
+    return [
+      ...baseKeys,
+      ...writable.map((pubkey) => ({ pubkey, signer: false })),
+      ...readonly.map((pubkey) => ({ pubkey, signer: false })),
+    ];
+  }
+  return baseKeys;
+}
+
+async function fetchConfirmedTransactionRaw(
+  txHash: string,
+  deadlineMs?: number
+): Promise<{
+  tx: RawTransactionShape | null;
+  rpcErrored: boolean;
+  errorReason: string | null;
+}> {
+  const cleanHash = txHash.trim();
+  let rpcUrl: string;
+  try {
+    rpcUrl = validateSolanaRpcUrl(
+      process.env.SOLANA_RPC_URL?.trim() || DEFAULT_SOLANA_RPC
+    );
+  } catch {
+    return {
+      tx: null,
+      rpcErrored: true,
+      errorReason: "Invalid SOLANA_RPC_URL configuration",
+    };
+  }
+
+  return confirmedTxCache.getOrRun(cleanHash, async () => {
+    const remainingMs =
+      deadlineMs !== undefined ? deadlineMs - Date.now() : 4_000;
+    if (remainingMs < 500) {
+      return {
+        cacheable: false,
+        ttlMs: 0,
+        value: {
+          tx: null,
+          rpcErrored: true,
+          errorReason: "Request latency budget exceeded",
+        },
+      };
+    }
+
+    try {
+      const res = await fetch(rpcUrl, {
+        method: "POST",
+        redirect: "error",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getTransaction",
+          params: [
+            cleanHash,
+            {
+              encoding: "jsonParsed",
+              maxSupportedTransactionVersion: 1,
+              commitment: "confirmed",
+            },
+          ],
+        }),
+        signal: AbortSignal.timeout(Math.min(4_000, remainingMs)),
+      });
+
+      if (!res.ok) {
+        return {
+          cacheable: false,
+          ttlMs: 0,
+          value: {
+            tx: null,
+            rpcErrored: true,
+            errorReason: sanitizeRpcErrorReason(undefined, res.status),
+          },
+        };
+      }
+
+      const json = (await res.json()) as {
+        error?: { code?: number; message?: string } | unknown;
+        result?: RawTransactionShape | null;
+      };
+
+      if (!json || typeof json !== "object" || json.error || !("result" in json)) {
+        const errObj =
+          json && typeof json.error === "object" && json.error
+            ? (json.error as { code?: number })
+            : null;
+        return {
+          cacheable: false,
+          ttlMs: 0,
+          value: {
+            tx: null,
+            rpcErrored: true,
+            errorReason: sanitizeRpcErrorReason(errObj?.code),
+          },
+        };
+      }
+
+      const tx = json.result ?? null;
+      if (!tx) {
+        return {
+          cacheable: false,
+          ttlMs: 0,
+          value: {
+            tx: null,
+            rpcErrored: false,
+            errorReason: "Transaction not found on RPC",
+          },
+        };
+      }
+
+      const hasStructure =
+        Boolean(tx.meta && typeof tx.meta === "object") &&
+        Array.isArray(tx.transaction?.message?.accountKeys) &&
+        tx.transaction.message.accountKeys.length > 0;
+      if (!hasStructure) {
+        return {
+          cacheable: false,
+          ttlMs: 0,
+          value: {
+            tx: null,
+            rpcErrored: false,
+            errorReason: "Incomplete Solana transaction payload",
+          },
+        };
+      }
+
+      return {
+        cacheable: true,
+        ttlMs: 600_000,
+        value: {
+          tx,
+          rpcErrored: false,
+          errorReason: null,
+        },
+      };
+    } catch (err) {
+      return {
+        cacheable: false,
+        ttlMs: 0,
+        value: {
+          tx: null,
+          rpcErrored: true,
+          errorReason:
+            err instanceof Error && err.name === "TimeoutError"
+              ? "Solana RPC request timed out"
+              : "Solana RPC connection error",
+        },
+      };
+    }
+  });
+}
+
 export async function unmaskRelayerTransaction(
   txHash: string,
   relayerAddress: string,
@@ -416,6 +738,7 @@ export async function unmaskRelayerTransaction(
       txHash,
       realSigner: null,
       coSigners: [],
+      attestationSigners: [],
       relayerInTx: false,
       feePayer: null,
       blockTime: null,
@@ -424,198 +747,96 @@ export async function unmaskRelayerTransaction(
     };
   }
 
-  let rpcUrl: string;
-  try {
-    rpcUrl = validateSolanaRpcUrl(
-      process.env.SOLANA_RPC_URL?.trim() || DEFAULT_SOLANA_RPC
-    );
-  } catch {
+  const fetched = await fetchConfirmedTransactionRaw(txHash, deadlineMs);
+  if (!fetched.tx || fetched.rpcErrored || fetched.errorReason) {
     return {
       txHash,
       realSigner: null,
       coSigners: [],
+      attestationSigners: [],
       relayerInTx: false,
       feePayer: null,
       blockTime: null,
-      rpcErrored: true,
-      errorReason: "Invalid SOLANA_RPC_URL configuration",
+      rpcErrored: fetched.rpcErrored,
+      errorReason: fetched.errorReason ?? "Transaction not found on RPC",
     };
   }
 
-  const execRpc = async (timeoutMs: number) =>
-    fetch(rpcUrl, {
-      method: "POST",
-      redirect: "error",
-      cache: "no-store",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "getTransaction",
-        params: [
-          txHash.trim(),
-          {
-            encoding: "jsonParsed",
-            maxSupportedTransactionVersion: 1,
-            commitment: "confirmed",
-          },
-        ],
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-
-  const remainingMs =
-    deadlineMs !== undefined ? deadlineMs - Date.now() : 4_000;
-  if (remainingMs < 500) {
+  const tx = fetched.tx;
+  if (tx.meta?.err !== null && tx.meta?.err !== undefined) {
     return {
       txHash,
       realSigner: null,
       coSigners: [],
+      attestationSigners: [],
       relayerInTx: false,
       feePayer: null,
-      blockTime: null,
-      rpcErrored: true,
-      errorReason: "Request latency budget exceeded",
+      blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
+      rpcErrored: false,
+      errorReason: "Transaction failed on-chain",
     };
   }
 
-  try {
-    let res = await execRpc(Math.min(4_000, remainingMs));
-    if (res.status === 429) {
-      const afterDelayRemaining =
-        deadlineMs !== undefined ? deadlineMs - Date.now() : 4_000;
-      if (afterDelayRemaining >= 2_500) {
-        await new Promise((resolve) => setTimeout(resolve, 350));
-        res = await execRpc(Math.min(3_500, deadlineMs ? deadlineMs - Date.now() : 3_500));
-      }
-    }
-
-    if (!res.ok) {
-      return {
-        txHash,
-        realSigner: null,
-        coSigners: [],
-        relayerInTx: false,
-        feePayer: null,
-        blockTime: null,
-        rpcErrored: true,
-        errorReason:
-          res.status === 429
-            ? "RPC rate-limited (429)"
-            : `RPC HTTP ${res.status}`,
-      };
-    }
-
-    const json = (await res.json()) as {
-      error?: { code?: number; message?: string } | unknown;
-      result?: {
-        blockTime?: number | null;
-        transaction?: {
-          message?: {
-            accountKeys?: Array<
-              | {
-                  pubkey?: string;
-                  signer?: boolean;
-                }
-              | string
-            >;
-          };
-        };
-      } | null;
-    };
-
-    if (!json || typeof json !== "object" || json.error || !("result" in json)) {
-      const errObj =
-        json && typeof json.error === "object" && json.error
-          ? (json.error as { code?: number; message?: string })
-          : null;
-      return {
-        txHash,
-        realSigner: null,
-        coSigners: [],
-        relayerInTx: false,
-        feePayer: null,
-        blockTime: null,
-        rpcErrored: true,
-        errorReason:
-          typeof errObj?.message === "string"
-            ? errObj.message.slice(0, 120)
-            : "Solana RPC error response",
-      };
-    }
-
-    const tx = json.result;
-    if (!tx) {
-      return {
-        txHash,
-        realSigner: null,
-        coSigners: [],
-        relayerInTx: false,
-        feePayer: null,
-        blockTime: null,
-        rpcErrored: false,
-        errorReason: "Transaction not found on RPC",
-      };
-    }
-
-    const rawKeys = Array.isArray(tx.transaction?.message?.accountKeys)
-      ? tx.transaction.message.accountKeys
-      : [];
-    const accountKeys = rawKeys.map((k) =>
-      typeof k === "string" ? { pubkey: k, signer: false } : k
-    );
-    const feePayer =
-      typeof accountKeys[0]?.pubkey === "string" ? accountKeys[0].pubkey : null;
-    const relayerInTx = accountKeys.some((k) => k?.pubkey === relayerAddress);
-    if (!relayerInTx) {
-      return {
-        txHash,
-        realSigner: null,
-        coSigners: [],
-        relayerInTx: false,
-        feePayer,
-        blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
-        rpcErrored: false,
-        errorReason: "Relayer address did not participate in this transaction",
-      };
-    }
-
-    const coSigners = accountKeys
-      .filter(
-        (k) =>
-          Boolean(k?.signer) &&
-          typeof k?.pubkey === "string" &&
-          k.pubkey !== relayerAddress &&
-          isValidSolanaAddress(k.pubkey)
-      )
-      .map((k) => k.pubkey as string)
-      .filter((addr, idx, arr) => arr.indexOf(addr) === idx);
-
+  const accountKeys = resolveAccountKeysWithLoaded(tx);
+  const feePayer =
+    typeof accountKeys[0]?.pubkey === "string" ? accountKeys[0].pubkey : null;
+  const relayerInTx = accountKeys.some((k) => k?.pubkey === relayerAddress);
+  if (!relayerInTx) {
     return {
       txHash,
-      realSigner: coSigners[0] ?? null,
-      coSigners,
-      relayerInTx: true,
+      realSigner: null,
+      coSigners: [],
+      attestationSigners: [],
+      relayerInTx: false,
       feePayer,
       blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
       rpcErrored: false,
-      errorReason: null,
-    };
-  } catch (err) {
-    return {
-      txHash,
-      realSigner: null,
-      coSigners: [],
-      relayerInTx: false,
-      feePayer: null,
-      blockTime: null,
-      rpcErrored: true,
-      errorReason:
-        err instanceof Error && err.name === "TimeoutError"
-          ? "Solana RPC request timed out"
-          : "Solana RPC connection error",
+      errorReason: "Relayer address did not participate in this transaction",
     };
   }
+
+  const outerIxs = Array.isArray(tx.transaction?.message?.instructions)
+    ? tx.transaction.message.instructions
+    : [];
+  const innerIxs = Array.isArray(tx.meta?.innerInstructions)
+    ? tx.meta.innerInstructions.flatMap((grp) =>
+        Array.isArray(grp?.instructions) ? grp.instructions : []
+      )
+    : [];
+  const allIxs = [...outerIxs, ...innerIxs];
+  const jupiterInvoked = allIxs.some(
+    (ix) => ix?.programId === JUPITER_V6_PROGRAM_ID
+  );
+
+  const allOtherSigners = accountKeys
+    .filter(
+      (k) =>
+        Boolean(k?.signer) &&
+        typeof k?.pubkey === "string" &&
+        k.pubkey !== relayerAddress &&
+        isValidSolanaAddress(k.pubkey)
+    )
+    .map((k) => k.pubkey as string)
+    .filter((addr, idx, arr) => arr.indexOf(addr) === idx);
+
+  const attestationSigners = allOtherSigners.filter(
+    (addr) => jupiterInvoked && addr === JUPITER_ATTESTATION_SIGNER
+  );
+  const coSigners = allOtherSigners.filter(
+    (addr) => !attestationSigners.includes(addr)
+  );
+
+  return {
+    txHash,
+    realSigner: coSigners[0] ?? null,
+    coSigners,
+    attestationSigners,
+    relayerInTx: true,
+    feePayer,
+    blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
+    rpcErrored: false,
+    errorReason: null,
+  };
 }
 
 export async function getSolanaAccountKind(
@@ -633,22 +854,28 @@ export interface SolDomainResolutionResult {
   pda: string | null;
   resolvedAddress: string | null;
   notFound: boolean;
+  unsupportedReason: "off_curve_owner" | null;
   rpcErrored: boolean;
   latencyMs: number;
+  resolvedAt: string | null;
 }
 
 export interface SolanaTxExecutionRow {
   txHash: string;
   blockTime: number | null;
   feePayer: string | null;
+  feePayerSponsor: string | null;
   walletInTx: boolean;
+  walletRole: "fee_payer" | "signer" | "account_only" | "absent";
   coSigners: string[];
+  routerAttestationSigners: string[];
   totalFeeLamports: number | null;
   baseFeeLamports: number;
   priorityFeeLamports: number | null;
   computeUnitsConsumed: number | null;
   effectiveMicroLamportsPerCu: number | null;
   jitoTipLamports: number;
+  jitoTipSource: "parsed_transfer" | "balance_delta" | "none";
   usesJitoTip: boolean;
   usesComputeBudgetIx: boolean;
   usesToken2022: boolean;
@@ -659,21 +886,31 @@ export interface SolanaTxExecutionRow {
 
 export interface SolanaExecutionSummary {
   inspectedCount: number;
+  signerTxCount: number;
+  accountOnlyCount: number;
   erroredCount: number;
   jitoTxCount: number;
+  avgJitoTipLamports: number | null;
+  maxJitoTipLamports: number | null;
   avgJitoTipSol: number | null;
   maxJitoTipSol: number | null;
+  avgPriorityFeeLamports: number | null;
+  maxPriorityFeeLamports: number | null;
   avgPriorityFeeSol: number | null;
   maxPriorityFeeSol: number | null;
   avgTotalFeeSol: number | null;
   medianMicroLamportsPerCu: number | null;
+  jitoTipSourceSummary: "parsed_transfer" | "balance_delta" | "mixed" | "none";
   dexPrograms: string[];
   coSigners: string[];
+  routerAttestationSigners: string[];
+  feePayerSponsors: string[];
   usesToken2022: boolean;
   copyCompetitionTier:
-    | "jito_priority"
+    | "high_jito_tip"
+    | "jito_mev_protect"
     | "elevated_fee"
-    | "standard_retail"
+    | "no_jito_observed"
     | "unknown";
   recommendation: string;
 }
@@ -738,8 +975,10 @@ export async function resolveSolDomainToAddress(
       pda: null,
       resolvedAddress: null,
       notFound: true,
+      unsupportedReason: null,
       rpcErrored: false,
       latencyMs: 0,
+      resolvedAt: null,
     };
   }
 
@@ -755,8 +994,10 @@ export async function resolveSolDomainToAddress(
       pda: null,
       resolvedAddress: null,
       notFound: true,
+      unsupportedReason: null,
       rpcErrored: false,
       latencyMs: Date.now() - startedAt,
+      resolvedAt: null,
     };
   }
 
@@ -771,8 +1012,10 @@ export async function resolveSolDomainToAddress(
       pda,
       resolvedAddress: null,
       notFound: false,
+      unsupportedReason: null,
       rpcErrored: true,
       latencyMs: Date.now() - startedAt,
+      resolvedAt: null,
     };
   }
 
@@ -784,8 +1027,10 @@ export async function resolveSolDomainToAddress(
       pda,
       resolvedAddress: null,
       notFound: false,
+      unsupportedReason: null,
       rpcErrored: true,
       latencyMs: Date.now() - startedAt,
+      resolvedAt: null,
     };
   }
 
@@ -809,8 +1054,10 @@ export async function resolveSolDomainToAddress(
         pda,
         resolvedAddress: null,
         notFound: false,
+        unsupportedReason: null,
         rpcErrored: true,
         latencyMs: Date.now() - startedAt,
+        resolvedAt: null,
       };
     }
 
@@ -829,8 +1076,10 @@ export async function resolveSolDomainToAddress(
         pda,
         resolvedAddress: null,
         notFound: false,
+        unsupportedReason: null,
         rpcErrored: true,
         latencyMs: Date.now() - startedAt,
+        resolvedAt: null,
       };
     }
 
@@ -841,8 +1090,10 @@ export async function resolveSolDomainToAddress(
         pda,
         resolvedAddress: null,
         notFound: true,
+        unsupportedReason: null,
         rpcErrored: false,
         latencyMs: Date.now() - startedAt,
+        resolvedAt: null,
       };
     }
 
@@ -853,18 +1104,53 @@ export async function resolveSolDomainToAddress(
       : typeof val.data === "string"
         ? val.data
         : "";
-    const resolvedAddress = parseSnsAccountOwner(
+    const rawOwner = parseSnsAccountOwner(
       base64Data,
       typeof val.owner === "string" ? val.owner : ""
     );
 
+    if (!rawOwner) {
+      return {
+        domain,
+        pda,
+        resolvedAddress: null,
+        notFound: true,
+        unsupportedReason: null,
+        rpcErrored: false,
+        latencyMs: Date.now() - startedAt,
+        resolvedAt: null,
+      };
+    }
+
+    let onCurve = false;
+    try {
+      onCurve = PublicKey.isOnCurve(new PublicKey(rawOwner).toBytes());
+    } catch {
+      onCurve = false;
+    }
+
+    if (!onCurve) {
+      return {
+        domain,
+        pda,
+        resolvedAddress: null,
+        notFound: false,
+        unsupportedReason: "off_curve_owner",
+        rpcErrored: false,
+        latencyMs: Date.now() - startedAt,
+        resolvedAt: null,
+      };
+    }
+
     return {
       domain,
       pda,
-      resolvedAddress,
-      notFound: !resolvedAddress,
+      resolvedAddress: rawOwner,
+      notFound: false,
+      unsupportedReason: null,
       rpcErrored: false,
       latencyMs: Date.now() - startedAt,
+      resolvedAt: new Date().toISOString(),
     };
   } catch {
     return {
@@ -872,8 +1158,10 @@ export async function resolveSolDomainToAddress(
       pda,
       resolvedAddress: null,
       notFound: false,
+      unsupportedReason: null,
       rpcErrored: true,
       latencyMs: Date.now() - startedAt,
+      resolvedAt: null,
     };
   }
 }
@@ -893,15 +1181,21 @@ interface RawParsedInstruction {
 interface RawTransactionShape {
   blockTime?: number | null;
   meta?: {
+    err?: unknown;
     fee?: number;
     preBalances?: number[];
     postBalances?: number[];
     computeUnitsConsumed?: number;
+    loadedAddresses?: {
+      writable?: string[];
+      readonly?: string[];
+    };
     innerInstructions?: Array<{
       instructions?: RawParsedInstruction[];
     }>;
   } | null;
   transaction?: {
+    signatures?: string[];
     message?: {
       accountKeys?: Array<
         | {
@@ -915,6 +1209,38 @@ interface RawTransactionShape {
   } | null;
 }
 
+function emptyExecutionRow(
+  txHash: string,
+  rpcErrored: boolean,
+  errorReason: string | null,
+  blockTime: number | null = null,
+  feePayer: string | null = null
+): SolanaTxExecutionRow {
+  return {
+    txHash,
+    blockTime,
+    feePayer,
+    feePayerSponsor: null,
+    walletInTx: false,
+    walletRole: "absent",
+    coSigners: [],
+    routerAttestationSigners: [],
+    totalFeeLamports: null,
+    baseFeeLamports: 5_000,
+    priorityFeeLamports: null,
+    computeUnitsConsumed: null,
+    effectiveMicroLamportsPerCu: null,
+    jitoTipLamports: 0,
+    jitoTipSource: "none",
+    usesJitoTip: false,
+    usesComputeBudgetIx: false,
+    usesToken2022: false,
+    dexPrograms: [],
+    rpcErrored,
+    errorReason,
+  };
+}
+
 export function parseSolanaExecutionFromTx(
   txHash: string,
   targetWallet: string,
@@ -924,51 +1250,87 @@ export function parseSolanaExecutionFromTx(
     ? rawTx
     : null) as RawTransactionShape | null;
   if (!tx) {
-    return {
-      txHash,
-      blockTime: null,
-      feePayer: null,
-      walletInTx: false,
-      coSigners: [],
-      totalFeeLamports: null,
-      baseFeeLamports: 5_000,
-      priorityFeeLamports: null,
-      computeUnitsConsumed: null,
-      effectiveMicroLamportsPerCu: null,
-      jitoTipLamports: 0,
-      usesJitoTip: false,
-      usesComputeBudgetIx: false,
-      usesToken2022: false,
-      dexPrograms: [],
-      rpcErrored: false,
-      errorReason: "Transaction not found on RPC",
-    };
+    return emptyExecutionRow(txHash, false, "Transaction not found on RPC");
   }
 
-  const rawKeys = Array.isArray(tx.transaction?.message?.accountKeys)
-    ? tx.transaction.message.accountKeys
-    : [];
-  const accountKeys = rawKeys.map((k) =>
-    typeof k === "string" ? { pubkey: k, signer: false } : k
-  );
+  const rawKeys = tx.transaction?.message?.accountKeys;
+  if (!tx.meta || typeof tx.meta !== "object" || !Array.isArray(rawKeys) || rawKeys.length === 0) {
+    return emptyExecutionRow(txHash, false, "Incomplete Solana transaction payload");
+  }
+
+  const blockTime = typeof tx.blockTime === "number" ? tx.blockTime : null;
+  if (tx.meta.err !== null && tx.meta.err !== undefined) {
+    return emptyExecutionRow(
+      txHash,
+      false,
+      "Transaction failed on-chain",
+      blockTime
+    );
+  }
+
+  const accountKeys = resolveAccountKeysWithLoaded(tx);
   const feePayer =
     typeof accountKeys[0]?.pubkey === "string" ? accountKeys[0].pubkey : null;
+
+  const walletInTx = accountKeys.some((k) => k?.pubkey === targetWallet);
+  if (!walletInTx) {
+    return emptyExecutionRow(
+      txHash,
+      false,
+      "Target wallet did not participate in this transaction",
+      blockTime,
+      feePayer
+    );
+  }
 
   const signerAddresses = accountKeys
     .filter((k) => Boolean(k?.signer) && typeof k?.pubkey === "string")
     .map((k) => k.pubkey as string)
     .filter((addr, idx, arr) => arr.indexOf(addr) === idx);
-  const signerCount = Math.max(1, signerAddresses.length);
+  const sigArrayLen = Array.isArray(tx.transaction?.signatures)
+    ? tx.transaction.signatures.length
+    : 0;
+  const signerCount = Math.max(signerAddresses.length, sigArrayLen, 1);
   const baseFeeLamports = signerCount * 5_000;
 
-  const coSigners = signerAddresses.filter(
-    (addr) => addr !== targetWallet && isValidSolanaAddress(addr)
-  );
-  const walletInTx = accountKeys.some((k) => k?.pubkey === targetWallet);
+  const walletIsSigner = signerAddresses.includes(targetWallet);
+  const walletRole: SolanaTxExecutionRow["walletRole"] =
+    feePayer === targetWallet && walletIsSigner
+      ? "fee_payer"
+      : walletIsSigner
+        ? "signer"
+        : "account_only";
 
-  const meta = tx.meta ?? null;
+  const outerIxs = Array.isArray(tx.transaction?.message?.instructions)
+    ? tx.transaction.message.instructions
+    : [];
+  const innerIxs = Array.isArray(tx.meta.innerInstructions)
+    ? tx.meta.innerInstructions.flatMap((grp) =>
+        Array.isArray(grp?.instructions) ? grp.instructions : []
+      )
+    : [];
+  const allIxs = [...outerIxs, ...innerIxs];
+  const jupiterInvoked = allIxs.some(
+    (ix) => ix?.programId === JUPITER_V6_PROGRAM_ID
+  );
+
+  const otherSigners = walletIsSigner
+    ? signerAddresses.filter(
+        (addr) => addr !== targetWallet && isValidSolanaAddress(addr)
+      )
+    : [];
+  const routerAttestationSigners = otherSigners.filter(
+    (addr) => jupiterInvoked && addr === JUPITER_ATTESTATION_SIGNER
+  );
+  const coSigners = otherSigners.filter(
+    (addr) => !routerAttestationSigners.includes(addr)
+  );
+  const feePayerSponsor =
+    walletIsSigner && feePayer && feePayer !== targetWallet ? feePayer : null;
+
+  const meta = tx.meta;
   const totalFeeLamports =
-    typeof meta?.fee === "number" && Number.isFinite(meta.fee) && meta.fee >= 0
+    typeof meta.fee === "number" && Number.isFinite(meta.fee) && meta.fee >= 0
       ? meta.fee
       : null;
   const priorityFeeLamports =
@@ -976,7 +1338,7 @@ export function parseSolanaExecutionFromTx(
       ? Math.max(0, totalFeeLamports - baseFeeLamports)
       : null;
   const computeUnitsConsumed =
-    typeof meta?.computeUnitsConsumed === "number" &&
+    typeof meta.computeUnitsConsumed === "number" &&
     Number.isFinite(meta.computeUnitsConsumed) &&
     meta.computeUnitsConsumed > 0
       ? meta.computeUnitsConsumed
@@ -989,54 +1351,54 @@ export function parseSolanaExecutionFromTx(
       ? Math.round((priorityFeeLamports * 1_000_000) / computeUnitsConsumed)
       : null;
 
-  const outerIxs = Array.isArray(tx.transaction?.message?.instructions)
-    ? tx.transaction.message.instructions
-    : [];
-  const innerIxs = Array.isArray(meta?.innerInstructions)
-    ? meta.innerInstructions.flatMap((grp) =>
-        Array.isArray(grp?.instructions) ? grp.instructions : []
-      )
-    : [];
-  const allIxs = [...outerIxs, ...innerIxs];
+  let parsedTransferTip = 0;
+  for (const ix of allIxs) {
+    if (
+      (ix?.programId === SYSTEM_PROGRAM_ID || ix?.program === "system") &&
+      ix?.parsed?.type === "transfer" &&
+      typeof ix.parsed.info?.destination === "string" &&
+      JITO_TIP_ACCOUNTS.has(ix.parsed.info.destination) &&
+      typeof ix.parsed.info?.lamports === "number" &&
+      Number.isFinite(ix.parsed.info.lamports) &&
+      ix.parsed.info.lamports > 0
+    ) {
+      parsedTransferTip += ix.parsed.info.lamports;
+    }
+  }
 
-  let jitoTipLamports = 0;
-  const preBalances = Array.isArray(meta?.preBalances) ? meta.preBalances : null;
-  const postBalances = Array.isArray(meta?.postBalances)
+  let balanceDeltaTip = 0;
+  const preBalances = Array.isArray(meta.preBalances) ? meta.preBalances : null;
+  const postBalances = Array.isArray(meta.postBalances)
     ? meta.postBalances
     : null;
   if (
     preBalances &&
     postBalances &&
-    preBalances.length === postBalances.length
+    preBalances.length === postBalances.length &&
+    accountKeys.length === preBalances.length
   ) {
     accountKeys.forEach((k, idx) => {
       if (typeof k?.pubkey === "string" && JITO_TIP_ACCOUNTS.has(k.pubkey)) {
         const pre = preBalances[idx];
         const post = postBalances[idx];
         if (typeof pre === "number" && typeof post === "number" && post > pre) {
-          jitoTipLamports += post - pre;
+          balanceDeltaTip += post - pre;
         }
       }
     });
-  } else {
-    for (const ix of allIxs) {
-      if (
-        (ix?.programId === SYSTEM_PROGRAM_ID || ix?.program === "system") &&
-        ix?.parsed?.type === "transfer" &&
-        typeof ix.parsed.info?.destination === "string" &&
-        JITO_TIP_ACCOUNTS.has(ix.parsed.info.destination) &&
-        typeof ix.parsed.info?.lamports === "number" &&
-        ix.parsed.info.lamports > 0
-      ) {
-        jitoTipLamports += ix.parsed.info.lamports;
-      }
-    }
   }
 
+  const jitoTipLamports =
+    parsedTransferTip > 0 ? parsedTransferTip : balanceDeltaTip;
+  const jitoTipSource: SolanaTxExecutionRow["jitoTipSource"] =
+    parsedTransferTip > 0
+      ? "parsed_transfer"
+      : balanceDeltaTip > 0
+        ? "balance_delta"
+        : "none";
+
   let usesComputeBudgetIx = false;
-  let usesToken2022 = accountKeys.some(
-    (k) => k?.pubkey === TOKEN_2022_PROGRAM_ID
-  );
+  let usesToken2022 = false;
   const dexSeen = new Set<string>();
   const dexPrograms: string[] = [];
 
@@ -1058,16 +1420,20 @@ export function parseSolanaExecutionFromTx(
 
   return {
     txHash,
-    blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
+    blockTime,
     feePayer,
-    walletInTx,
+    feePayerSponsor,
+    walletInTx: true,
+    walletRole,
     coSigners,
+    routerAttestationSigners,
     totalFeeLamports,
     baseFeeLamports,
     priorityFeeLamports,
     computeUnitsConsumed,
     effectiveMicroLamportsPerCu,
     jitoTipLamports,
+    jitoTipSource,
     usesJitoTip: jitoTipLamports > 0,
     usesComputeBudgetIx,
     usesToken2022,
@@ -1083,197 +1449,23 @@ export async function inspectSolanaExecutionTransaction(
   deadlineMs?: number
 ): Promise<SolanaTxExecutionRow> {
   if (!isValidSolanaSignature(txHash) || !isValidSolanaAddress(walletAddress)) {
-    return {
+    return emptyExecutionRow(
       txHash,
-      blockTime: null,
-      feePayer: null,
-      walletInTx: false,
-      coSigners: [],
-      totalFeeLamports: null,
-      baseFeeLamports: 5_000,
-      priorityFeeLamports: null,
-      computeUnitsConsumed: null,
-      effectiveMicroLamportsPerCu: null,
-      jitoTipLamports: 0,
-      usesJitoTip: false,
-      usesComputeBudgetIx: false,
-      usesToken2022: false,
-      dexPrograms: [],
-      rpcErrored: false,
-      errorReason: "Invalid transaction signature or wallet address",
-    };
-  }
-
-  let rpcUrl: string;
-  try {
-    rpcUrl = validateSolanaRpcUrl(
-      process.env.SOLANA_RPC_URL?.trim() || DEFAULT_SOLANA_RPC
+      false,
+      "Invalid transaction signature or wallet address"
     );
-  } catch {
-    return {
-      txHash,
-      blockTime: null,
-      feePayer: null,
-      walletInTx: false,
-      coSigners: [],
-      totalFeeLamports: null,
-      baseFeeLamports: 5_000,
-      priorityFeeLamports: null,
-      computeUnitsConsumed: null,
-      effectiveMicroLamportsPerCu: null,
-      jitoTipLamports: 0,
-      usesJitoTip: false,
-      usesComputeBudgetIx: false,
-      usesToken2022: false,
-      dexPrograms: [],
-      rpcErrored: true,
-      errorReason: "Invalid SOLANA_RPC_URL configuration",
-    };
   }
 
-  const execRpc = async (timeoutMs: number) =>
-    fetch(rpcUrl, {
-      method: "POST",
-      redirect: "error",
-      cache: "no-store",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "getTransaction",
-        params: [
-          txHash.trim(),
-          {
-            encoding: "jsonParsed",
-            maxSupportedTransactionVersion: 1,
-            commitment: "confirmed",
-          },
-        ],
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-
-  const remainingMs =
-    deadlineMs !== undefined ? deadlineMs - Date.now() : 4_000;
-  if (remainingMs < 500) {
-    return {
+  const fetched = await fetchConfirmedTransactionRaw(txHash, deadlineMs);
+  if (!fetched.tx || fetched.rpcErrored || fetched.errorReason) {
+    return emptyExecutionRow(
       txHash,
-      blockTime: null,
-      feePayer: null,
-      walletInTx: false,
-      coSigners: [],
-      totalFeeLamports: null,
-      baseFeeLamports: 5_000,
-      priorityFeeLamports: null,
-      computeUnitsConsumed: null,
-      effectiveMicroLamportsPerCu: null,
-      jitoTipLamports: 0,
-      usesJitoTip: false,
-      usesComputeBudgetIx: false,
-      usesToken2022: false,
-      dexPrograms: [],
-      rpcErrored: true,
-      errorReason: "Request latency budget exceeded",
-    };
+      fetched.rpcErrored,
+      fetched.errorReason ?? "Transaction not found on RPC"
+    );
   }
 
-  try {
-    let res = await execRpc(Math.min(4_000, remainingMs));
-    if (res.status === 429) {
-      const afterDelayRemaining =
-        deadlineMs !== undefined ? deadlineMs - Date.now() : 4_000;
-      if (afterDelayRemaining >= 2_500) {
-        await new Promise((resolve) => setTimeout(resolve, 350));
-        res = await execRpc(
-          Math.min(3_500, deadlineMs ? deadlineMs - Date.now() : 3_500)
-        );
-      }
-    }
-
-    if (!res.ok) {
-      return {
-        txHash,
-        blockTime: null,
-        feePayer: null,
-        walletInTx: false,
-        coSigners: [],
-        totalFeeLamports: null,
-        baseFeeLamports: 5_000,
-        priorityFeeLamports: null,
-        computeUnitsConsumed: null,
-        effectiveMicroLamportsPerCu: null,
-        jitoTipLamports: 0,
-        usesJitoTip: false,
-        usesComputeBudgetIx: false,
-        usesToken2022: false,
-        dexPrograms: [],
-        rpcErrored: true,
-        errorReason:
-          res.status === 429
-            ? "RPC rate-limited (429)"
-            : `RPC HTTP ${res.status}`,
-      };
-    }
-
-    const json = (await res.json()) as {
-      error?: { code?: number; message?: string } | unknown;
-      result?: RawTransactionShape | null;
-    };
-
-    if (!json || typeof json !== "object" || json.error || !("result" in json)) {
-      const errObj =
-        json && typeof json.error === "object" && json.error
-          ? (json.error as { code?: number; message?: string })
-          : null;
-      return {
-        txHash,
-        blockTime: null,
-        feePayer: null,
-        walletInTx: false,
-        coSigners: [],
-        totalFeeLamports: null,
-        baseFeeLamports: 5_000,
-        priorityFeeLamports: null,
-        computeUnitsConsumed: null,
-        effectiveMicroLamportsPerCu: null,
-        jitoTipLamports: 0,
-        usesJitoTip: false,
-        usesComputeBudgetIx: false,
-        usesToken2022: false,
-        dexPrograms: [],
-        rpcErrored: true,
-        errorReason:
-          typeof errObj?.message === "string"
-            ? errObj.message.slice(0, 120)
-            : "Solana RPC error response",
-      };
-    }
-
-    return parseSolanaExecutionFromTx(txHash, walletAddress, json.result ?? null);
-  } catch (err) {
-    return {
-      txHash,
-      blockTime: null,
-      feePayer: null,
-      walletInTx: false,
-      coSigners: [],
-      totalFeeLamports: null,
-      baseFeeLamports: 5_000,
-      priorityFeeLamports: null,
-      computeUnitsConsumed: null,
-      effectiveMicroLamportsPerCu: null,
-      jitoTipLamports: 0,
-      usesJitoTip: false,
-      usesComputeBudgetIx: false,
-      usesToken2022: false,
-      dexPrograms: [],
-      rpcErrored: true,
-      errorReason:
-        err instanceof Error && err.name === "TimeoutError"
-          ? "Solana RPC request timed out"
-          : "Solana RPC connection error",
-    };
-  }
+  return parseSolanaExecutionFromTx(txHash, walletAddress, fetched.tx);
 }
 
 function lamportsToSol(lamports: number): number {
@@ -1283,34 +1475,52 @@ function lamportsToSol(lamports: number): number {
 export function summarizeSolanaExecutionFingerprint(
   rows: SolanaTxExecutionRow[]
 ): SolanaExecutionSummary {
-  const validRows = rows.filter((r) => !r.rpcErrored && !r.errorReason);
+  const validRows = rows.filter(
+    (r) => !r.rpcErrored && !r.errorReason && r.walletInTx
+  );
   const erroredCount = rows.length - validRows.length;
+  const signerRows = validRows.filter((r) => r.walletRole !== "account_only");
+  const accountOnlyCount = validRows.length - signerRows.length;
 
-  const jitoRows = validRows.filter((r) => r.usesJitoTip && r.jitoTipLamports > 0);
-  const avgJitoTipSol =
+  const jitoRows = signerRows.filter(
+    (r) => r.usesJitoTip && r.jitoTipLamports > 0
+  );
+  const avgJitoTipLamports =
     jitoRows.length > 0
-      ? lamportsToSol(
+      ? Math.round(
           jitoRows.reduce((s, r) => s + r.jitoTipLamports, 0) / jitoRows.length
         )
       : null;
-  const maxJitoTipSol =
+  const maxJitoTipLamports =
     jitoRows.length > 0
-      ? lamportsToSol(Math.max(...jitoRows.map((r) => r.jitoTipLamports)))
+      ? Math.max(...jitoRows.map((r) => r.jitoTipLamports))
       : null;
+  const avgJitoTipSol =
+    avgJitoTipLamports !== null ? lamportsToSol(avgJitoTipLamports) : null;
+  const maxJitoTipSol =
+    maxJitoTipLamports !== null ? lamportsToSol(maxJitoTipLamports) : null;
 
-  const priorityVals = validRows
+  const priorityVals = signerRows
     .map((r) => r.priorityFeeLamports)
     .filter((v): v is number => v !== null && Number.isFinite(v));
-  const avgPriorityFeeSol =
+  const avgPriorityFeeLamports =
     priorityVals.length > 0
-      ? lamportsToSol(
+      ? Math.round(
           priorityVals.reduce((s, v) => s + v, 0) / priorityVals.length
         )
       : null;
+  const maxPriorityFeeLamports =
+    priorityVals.length > 0 ? Math.max(...priorityVals) : null;
+  const avgPriorityFeeSol =
+    avgPriorityFeeLamports !== null
+      ? lamportsToSol(avgPriorityFeeLamports)
+      : null;
   const maxPriorityFeeSol =
-    priorityVals.length > 0 ? lamportsToSol(Math.max(...priorityVals)) : null;
+    maxPriorityFeeLamports !== null
+      ? lamportsToSol(maxPriorityFeeLamports)
+      : null;
 
-  const totalFeeVals = validRows
+  const totalFeeVals = signerRows
     .map((r) => r.totalFeeLamports)
     .filter((v): v is number => v !== null && Number.isFinite(v));
   const avgTotalFeeSol =
@@ -1320,7 +1530,7 @@ export function summarizeSolanaExecutionFingerprint(
         )
       : null;
 
-  const cuPriceVals = validRows
+  const cuPriceVals = signerRows
     .map((r) => r.effectiveMicroLamportsPerCu)
     .filter((v): v is number => v !== null && Number.isFinite(v) && v > 0)
     .sort((a, b) => a - b);
@@ -1333,10 +1543,22 @@ export function summarizeSolanaExecutionFingerprint(
         : Math.round((cuPriceVals[mid - 1] + cuPriceVals[mid]) / 2);
   }
 
+  const jitoSources = new Set(jitoRows.map((r) => r.jitoTipSource));
+  const jitoTipSourceSummary: SolanaExecutionSummary["jitoTipSourceSummary"] =
+    jitoRows.length === 0
+      ? "none"
+      : jitoSources.size > 1
+        ? "mixed"
+        : (jitoRows[0]?.jitoTipSource ?? "none");
+
   const dexSet = new Set<string>();
   const dexPrograms: string[] = [];
   const coSignerSet = new Set<string>();
   const coSigners: string[] = [];
+  const attSet = new Set<string>();
+  const routerAttestationSigners: string[] = [];
+  const sponsorSet = new Set<string>();
+  const feePayerSponsors: string[] = [];
   let usesToken2022 = false;
 
   for (const row of validRows) {
@@ -1353,45 +1575,70 @@ export function summarizeSolanaExecutionFingerprint(
         coSigners.push(cs);
       }
     }
+    for (const att of row.routerAttestationSigners) {
+      if (!dexSeenHelper(attSet, att)) {
+        routerAttestationSigners.push(att);
+      }
+    }
+    if (row.feePayerSponsor && !dexSeenHelper(sponsorSet, row.feePayerSponsor)) {
+      feePayerSponsors.push(row.feePayerSponsor);
+    }
   }
 
   let copyCompetitionTier: SolanaExecutionSummary["copyCompetitionTier"] =
     "unknown";
-  if (validRows.length > 0) {
-    if (jitoRows.length > 0) {
-      copyCompetitionTier = "jito_priority";
+  if (signerRows.length > 0 && (jitoRows.length > 0 || priorityVals.length > 0)) {
+    if (jitoRows.length > 0 && maxJitoTipLamports !== null) {
+      copyCompetitionTier =
+        maxJitoTipLamports >= HIGH_JITO_TIP_LAMPORTS
+          ? "high_jito_tip"
+          : "jito_mev_protect";
     } else if (
-      (maxPriorityFeeSol !== null && maxPriorityFeeSol >= 0.001) ||
-      (medianMicroLamportsPerCu !== null && medianMicroLamportsPerCu >= 250_000)
+      maxPriorityFeeLamports !== null &&
+      maxPriorityFeeLamports >= ELEVATED_PRIORITY_FEE_LAMPORTS
     ) {
       copyCompetitionTier = "elevated_fee";
     } else {
-      copyCompetitionTier = "standard_retail";
+      copyCompetitionTier = "no_jito_observed";
     }
   }
 
   let recommendation =
-    "Solana RPC transaction data was unavailable for these signatures.";
-  if (copyCompetitionTier === "jito_priority") {
-    recommendation = `Detected Jito MEV tips (${jitoRows.length}/${validRows.length} txs, avg ${avgJitoTipSol} SOL) plus ${avgPriorityFeeSol ?? 0} SOL priority fee. Standard RPC polling without Jito/fast priority lags behind target slot inclusion.`;
+    accountOnlyCount > 0 && signerRows.length === 0
+      ? `Observed ${accountOnlyCount} transaction(s) where this wallet appeared as a non-signing account (keeper/delegated fill); execution fee tier is unknown.`
+      : "Verified Solana RPC execution fee evidence was unavailable for these signatures.";
+
+  if (copyCompetitionTier === "high_jito_tip") {
+    recommendation = `High Jito tip observed (${jitoRows.length}/${signerRows.length} signed txs, max ${maxJitoTipSol} SOL; ${jitoTipSourceSummary === "balance_delta" ? "net balance delta" : "parsed transfer"}). Keep copy-bot MEV protection active and cap total fees relative to your copy size. Non-Jito routers (0slot/Nozomi/bloXroute) are not checked.`;
+  } else if (copyCompetitionTier === "jito_mev_protect") {
+    recommendation = `Small Jito tip observed (${jitoRows.length}/${signerRows.length} signed txs, avg ${avgJitoTipSol} SOL / ${avgJitoTipLamports?.toLocaleString("en-US")} lamports). Consistent with MEV-protect routing; small 1–3 tx sample cannot confirm slot race intensity, and non-Jito routers (0slot/Nozomi/bloXroute) are not checked.`;
   } else if (copyCompetitionTier === "elevated_fee") {
-    recommendation = `Target uses elevated Solana priority fees (avg ${avgPriorityFeeSol ?? 0} SOL, max ${maxPriorityFeeSol ?? 0} SOL). Match >= ${maxPriorityFeeSol ?? 0.001} SOL priority fee in copy settings to reduce slot drift.`;
-  } else if (copyCompetitionTier === "standard_retail") {
-    recommendation = `No Jito tips observed across ${validRows.length} sampled tx(s); average priority fee is ${avgPriorityFeeSol ?? 0} SOL (${medianMicroLamportsPerCu !== null ? `${medianMicroLamportsPerCu.toLocaleString("en-US")} uLamports/CU` : "standard compute"}). Standard retail copy fees can compete on slot pace.`;
+    recommendation = `Elevated Solana priority fee observed (avg ${avgPriorityFeeSol} SOL, max ${maxPriorityFeeSol} SOL across ${signerRows.length} signed txs). Non-Jito landing routers (0slot/Nozomi/bloXroute) are not checked; cap priority fees relative to your copy size.`;
+  } else if (copyCompetitionTier === "no_jito_observed") {
+    recommendation = `No Jito tip observed across ${signerRows.length} sampled signed tx(s); estimated priority fee averaged ${avgPriorityFeeSol} SOL${medianMicroLamportsPerCu !== null ? ` (${medianMicroLamportsPerCu.toLocaleString("en-US")} eff. uLam/consumed CU)` : ""}. Other landing services (0slot, Nozomi, bloXroute) are not checked — absence of Jito does not guarantee retail fees can match slot pace.`;
   }
 
   return {
     inspectedCount: validRows.length,
+    signerTxCount: signerRows.length,
+    accountOnlyCount,
     erroredCount,
     jitoTxCount: jitoRows.length,
+    avgJitoTipLamports,
+    maxJitoTipLamports,
     avgJitoTipSol,
     maxJitoTipSol,
+    avgPriorityFeeLamports,
+    maxPriorityFeeLamports,
     avgPriorityFeeSol,
     maxPriorityFeeSol,
     avgTotalFeeSol,
     medianMicroLamportsPerCu,
+    jitoTipSourceSummary,
     dexPrograms,
     coSigners,
+    routerAttestationSigners,
+    feePayerSponsors,
     usesToken2022,
     copyCompetitionTier,
     recommendation,

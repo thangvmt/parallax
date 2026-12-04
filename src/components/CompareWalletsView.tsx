@@ -348,6 +348,58 @@ async function fetchWalletCompareSlots(
   return { nextResults, mergedXray };
 }
 
+async function resolveCompareSlots(
+  slots: Array<{ addr: string; idx: number }>,
+  signal: AbortSignal
+): Promise<{
+  resolvedSlots: Array<{ addr: string; idx: number }>;
+}> {
+  const hasDomain = slots.some((s) => isValidSolDomain(s.addr));
+  if (!hasDomain) {
+    return { resolvedSlots: slots };
+  }
+
+  const resolvedSlots = await Promise.all(
+    slots.map(async (item) => {
+      if (!isValidSolDomain(item.addr)) {
+        return item;
+      }
+      const res = await fetch(
+        `/api/resolve?address=${encodeURIComponent(item.addr)}`,
+        { signal }
+      );
+      let json: { address?: string; error?: string } | null = null;
+      try {
+        json = (await res.json()) as { address?: string; error?: string };
+      } catch {
+        json = null;
+      }
+      if (
+        !res.ok ||
+        !json?.address ||
+        !isBase58String(json.address, 32, 44)
+      ) {
+        throw new Error(
+          json?.error || `Could not resolve ${item.addr} (${res.status}).`
+        );
+      }
+      return { ...item, addr: json.address };
+    })
+  );
+
+  const seen = new Set<string>();
+  for (const item of resolvedSlots) {
+    if (seen.has(item.addr)) {
+      throw new Error(
+        `Duplicate resolved wallet (${shortAddr(item.addr)}). Enter 2 to 3 distinct Solana wallets.`
+      );
+    }
+    seen.add(item.addr);
+  }
+
+  return { resolvedSlots };
+}
+
 function parseAutoRunSlotsKey(
   slotsKey: string
 ): Array<{ addr: string; idx: number }> {
@@ -397,16 +449,22 @@ export function CompareWalletsView({
         audit: initialSnapshots![slot.addr].audit,
       }))
     : [];
+  const initialHasDomain = initialCheck.validSlots.some((s) =>
+    isValidSolDomain(s.addr)
+  );
+  const demoDomainBlockedOnMount = demoMode && initialHasDomain;
   const shouldAutoRunOnMount =
     !canHydrateSnapshotOnMount &&
+    !demoDomainBlockedOnMount &&
     runNonce > 0 &&
     initialCheck.error === null &&
     initialCheck.validSlots.length >= 2;
   const autoRunSlotsKey = shouldAutoRunOnMount
     ? initialCheck.validSlots.map((s) => `${s.idx}:${s.addr}`).join(",")
     : "";
-  const initialValidationMessage =
-    requestedAddresses.filter((a) => a.trim().length > 0).length === 1
+  const initialValidationMessage = demoDomainBlockedOnMount
+    ? "Cannot resolve .sol domains in offline Demo Mode. Enter Base58 wallet addresses or enable live mode."
+    : requestedAddresses.filter((a) => a.trim().length > 0).length === 1
       ? "1 wallet prefilled below — add at least 1 more Solana wallet or click Load Showdown to compare."
       : initialCheck.error;
 
@@ -510,6 +568,11 @@ export function CompareWalletsView({
         abortRef.current?.abort();
         setLoading(false);
         setIsShowingSnapshot(false);
+        setSlotResults([]);
+        setActiveAddresses([]);
+        callbacksRef.current.onSyncCompareUrl([]);
+        callbacksRef.current.onSyncQueue([]);
+        callbacksRef.current.onUpdateXray([]);
         setValidationError(
           "Cannot resolve .sol domains in offline Demo Mode. Enter Base58 wallet addresses or enable live mode."
         );
@@ -527,48 +590,25 @@ export function CompareWalletsView({
       let resolvedSlots = check.validSlots;
       if (hasDomainSlot) {
         try {
-          resolvedSlots = await Promise.all(
-            check.validSlots.map(async (item) => {
-              if (!isValidSolDomain(item.addr)) {
-                return item;
-              }
-              const res = await fetch(
-                `/api/resolve?address=${encodeURIComponent(item.addr)}`,
-                { signal: controller.signal }
-              );
-              const json = (await res.json()) as {
-                address?: string;
-                error?: string;
-              };
-              if (!res.ok || !json.address || !isBase58String(json.address, 32, 44)) {
-                throw new Error(
-                  json.error || `Could not resolve ${item.addr}.`
-                );
-              }
-              return { ...item, addr: json.address };
-            })
+          const out = await resolveCompareSlots(
+            check.validSlots,
+            controller.signal
           );
+          resolvedSlots = out.resolvedSlots;
         } catch (err) {
           if (controller.signal.aborted) return;
           setLoading(false);
+          setSlotResults([]);
+          setActiveAddresses([]);
+          callbacksRef.current.onSyncCompareUrl([]);
+          callbacksRef.current.onSyncQueue([]);
+          callbacksRef.current.onUpdateXray([]);
           setValidationError(
             err instanceof Error ? err.message : "Failed to resolve .sol domain."
           );
           return;
         }
         if (controller.signal.aborted) return;
-
-        const resolvedSeen = new Set<string>();
-        for (const item of resolvedSlots) {
-          if (resolvedSeen.has(item.addr)) {
-            setLoading(false);
-            setValidationError(
-              `Duplicate resolved wallet (${shortAddr(item.addr)}). Enter 2 to 3 distinct Solana wallets.`
-            );
-            return;
-          }
-          resolvedSeen.add(item.addr);
-        }
 
         const nextInputs = [...normalized] as [string, string, string];
         for (const item of resolvedSlots) {
@@ -616,13 +656,54 @@ export function CompareWalletsView({
       return;
     }
 
+    const hasDomainSlot = autoSlots.some((s) => isValidSolDomain(s.addr));
     let cancelled = false;
     const controller = new AbortController();
     abortRef.current = controller;
 
     void (async () => {
+      if (hasDomainSlot && demoMode) {
+        await Promise.resolve();
+        if (cancelled) return;
+        setLoading(false);
+        setSlotResults([]);
+        setActiveAddresses([]);
+        callbacksRef.current.onSyncCompareUrl([]);
+        callbacksRef.current.onSyncQueue([]);
+        callbacksRef.current.onUpdateXray([]);
+        setValidationError(
+          "Cannot resolve .sol domains in offline Demo Mode. Enter Base58 wallet addresses or enable live mode."
+        );
+        return;
+      }
+      let resolvedSlots = autoSlots;
+      if (hasDomainSlot) {
+        try {
+          const out = await resolveCompareSlots(autoSlots, controller.signal);
+          resolvedSlots = out.resolvedSlots;
+        } catch (err) {
+          if (cancelled || controller.signal.aborted) return;
+          setLoading(false);
+          setSlotResults([]);
+          setActiveAddresses([]);
+          callbacksRef.current.onSyncCompareUrl([]);
+          callbacksRef.current.onSyncQueue([]);
+          callbacksRef.current.onUpdateXray([]);
+          setValidationError(
+            err instanceof Error ? err.message : "Failed to resolve .sol domain."
+          );
+          return;
+        }
+        if (cancelled || controller.signal.aborted) return;
+        const resolvedAddrs = resolvedSlots.map((s) => s.addr);
+        setInputs(toThreeInputs(resolvedAddrs));
+        setActiveAddresses(resolvedAddrs);
+        callbacksRef.current.onSyncCompareUrl(resolvedAddrs);
+        callbacksRef.current.onSyncQueue(resolvedAddrs);
+      }
+
       const { nextResults, mergedXray } = await fetchWalletCompareSlots(
-        autoSlots,
+        resolvedSlots,
         (addr) => callbacksRef.current.getCachedWallet(addr),
         (addr, data) => callbacksRef.current.onCacheWallet(addr, data),
         controller.signal
@@ -649,7 +730,7 @@ export function CompareWalletsView({
       cancelled = true;
       controller.abort();
     };
-  }, [autoRunSlotsKey]);
+  }, [autoRunSlotsKey, demoMode]);
 
   const okSlots = useMemo(
     () =>
@@ -914,7 +995,11 @@ export function CompareWalletsView({
                       setInputs(next);
                       setValidationError(null);
                     }}
-                    placeholder={`Paste Solana ${meta.label.toLowerCase()} or .sol domain...`}
+                    placeholder={
+                      demoMode
+                        ? `Paste Solana ${meta.label.toLowerCase()}...`
+                        : `Paste Solana ${meta.label.toLowerCase()} or .sol domain...`
+                    }
                     className="w-full bg-transparent font-mono text-xs text-[#181C2E] placeholder:text-slate-400 focus:outline-none"
                   />
                 </div>
@@ -1614,7 +1699,8 @@ export function CompareWalletsView({
                     const poolFlow = derivePoolFlowSummary(audit);
                     const capacity = evaluateCopySizeCapacity(
                       copySizeUsd,
-                      poolFlow.medianCandleVolumeUsd
+                      poolFlow.medianCandleVolumeUsd,
+                      poolFlow.sampleCount
                     );
                     const isLowest =
                       minMeasuredDragBps !== null &&
@@ -1695,22 +1781,24 @@ export function CompareWalletsView({
                                 className="inline-flex rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700"
                                 title={capacity.headline}
                               >
-                                1m flow {formatCompactUsd(capacity.medianCandleVolumeUsd)}/min · Size &gt; 1m flow
+                                {capacity.medianCandleVolumeUsd === 0
+                                  ? "1m vol: $0/min (0 external flow)"
+                                  : `1m vol ${formatCompactUsd(capacity.medianCandleVolumeUsd)}/min · High participation (${capacity.shareOf1mVolPct}%)`}
                               </div>
                             ) : capacity.status === "tight" ? (
                               <div
                                 className="inline-flex rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800"
                                 title={capacity.headline}
                               >
-                                1m flow {formatCompactUsd(capacity.medianCandleVolumeUsd)}/min · ~{Math.round(capacity.shareOf1mVolPct ?? 0)}% of 1m
+                                1m vol {formatCompactUsd(capacity.medianCandleVolumeUsd)}/min · ~{Math.round(capacity.shareOf1mVolPct ?? 0)}% of 1m
                               </div>
                             ) : capacity.status === "ok" ? (
                               <div className="font-mono text-[10px] text-slate-400">
-                                1m flow: {formatCompactUsd(capacity.medianCandleVolumeUsd)}/min
+                                1m vol (ex-wallet): {formatCompactUsd(capacity.medianCandleVolumeUsd)}/min
                               </div>
                             ) : (
                               <div className="font-mono text-[10px] text-slate-400">
-                                1m flow: N/A
+                                1m vol: N/A
                               </div>
                             )}
                           </div>

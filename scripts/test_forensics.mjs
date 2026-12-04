@@ -2599,26 +2599,44 @@ test("poolFlow1m & evaluateCopySizeCapacity warn when copy size exceeds 1m pool 
   });
 
   assert.equal(res.poolFlow1m?.sampleCount, 3);
-  assert.equal(res.poolFlow1m?.minCandleVolumeUsd, 900);
-  assert.equal(res.poolFlow1m?.medianCandleVolumeUsd, 1300);
+  assert.equal(res.poolFlow1m?.excludesWalletTrade, true);
+  assert.equal(res.poolFlow1m?.minCandleVolumeUsd, 200);
+  assert.equal(res.poolFlow1m?.medianCandleVolumeUsd, 500);
 
-  const okCap = evaluateCopySizeCapacity(100, res.poolFlow1m?.medianCandleVolumeUsd);
+  const okCap = evaluateCopySizeCapacity(25, res.poolFlow1m?.medianCandleVolumeUsd, res.poolFlow1m?.sampleCount);
   assert.equal(okCap.status, "ok");
+  assert.match(okCap.headline, /ex-wallet/i);
 
-  const tightCap = evaluateCopySizeCapacity(250, res.poolFlow1m?.medianCandleVolumeUsd);
+  const tightCap = evaluateCopySizeCapacity(100, res.poolFlow1m?.medianCandleVolumeUsd, res.poolFlow1m?.sampleCount);
   assert.equal(tightCap.status, "tight");
 
-  const exceedsCap = evaluateCopySizeCapacity(1000, res.poolFlow1m?.medianCandleVolumeUsd);
+  const exceedsCap = evaluateCopySizeCapacity(1000, res.poolFlow1m?.medianCandleVolumeUsd, res.poolFlow1m?.sampleCount);
   assert.equal(exceedsCap.status, "exceeds");
-  assert.ok(exceedsCap.shareOf1mVolPct && exceedsCap.shareOf1mVolPct > 70);
+  assert.ok(exceedsCap.shareOf1mVolPct && exceedsCap.shareOf1mVolPct >= 100);
+  assert.match(exceedsCap.headline, /High participation/i);
+
+  // Zero external 1m flow (target was 100% of sampled candle) flags exceeds when sampleCount > 0
+  const zeroExtCap = evaluateCopySizeCapacity(1000, 0, 1);
+  assert.equal(zeroExtCap.status, "exceeds");
+  assert.equal(zeroExtCap.shareOf1mVolPct, 100);
 
   assert.equal(evaluateCopySizeCapacity(1000, null).status, "unavailable");
   assert.equal(evaluateCopySizeCapacity(1000, 0).status, "unavailable");
 
-  // Backward-compat: legacy audit without poolFlow1m derives it from replays
-  const legacyClone = { ...res };
-  delete legacyClone.poolFlow1m;
-  assert.equal(derivePoolFlowSummary(legacyClone).medianCandleVolumeUsd, 1300);
+  // Backward-compat: legacy audit without excludesWalletTrade recomputes ex-wallet from replays
+  const legacyClone = {
+    ...res,
+    poolFlow1m: { medianCandleVolumeUsd: 1300, minCandleVolumeUsd: 900, sampleCount: 3 },
+  };
+  assert.equal(derivePoolFlowSummary(legacyClone).medianCandleVolumeUsd, 500);
+  assert.equal(derivePoolFlowSummary(legacyClone).excludesWalletTrade, true);
+
+  assert.deepEqual(
+    parseCompareAddressesParam(" toly.sol , TOLY.SOL , GZet "),
+    ["toly.sol", "GZet"]
+  );
+  assert.equal(forensics.isValidSolDomain("toly.sol"), true);
+  assert.equal(forensics.isValidSolDomain("foo-.sol"), false);
 });
 
 test("Buy Entry vs Sell Exit split separates side medians and falls back cleanly", () => {
@@ -2881,4 +2899,128 @@ test("computeCrossPoolSpread handles base/quote orientation, filters dust LPs, a
   );
   assert.equal(single.status, "single_pool");
   assert.equal(single.spreadPct, null);
+});
+
+test("May B(c): Copyability Score & verdict remain invariant and make zero RPC/fetch calls", async () => {
+  const wallet = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
+  const pool = "PoolBcTest1111111111111111111111111111111111";
+  const tokenMint = "TokenBc11111111111111111111111111111111111111";
+  const solMint = "So11111111111111111111111111111111111111112";
+  const t0 = 1796255400;
+
+  const sampleParams = {
+    walletAddress: wallet,
+    walletPnl: {
+      data: {
+        id: wallet,
+        type: "wallet_pnl",
+        attributes: {
+          wallet_address: wallet,
+          total_realized_pnl_usd: "12000",
+          total_unrealized_pnl_usd: "500",
+          total_tokens: 2,
+          networks: [{ network: "solana", realized_pnl_usd: "12000", unrealized_pnl_usd: "500", tokens: 2 }],
+          token_stats: [
+            {
+              network: "solana",
+              address: tokenMint,
+              name: "TokenBC",
+              symbol: "TBC",
+              decimals: 6,
+              realized_pnl_usd: "12000",
+              unrealized_pnl_usd: "500",
+              average_buy_price_usd: "0.10",
+              average_sell_price_usd: "0.15",
+              total_buy_count: 1,
+              total_sell_count: 1,
+              total_buy_token_amount: "10000",
+              total_sell_token_amount: "10000",
+              total_buy_usd: "1000",
+              total_sell_usd: "1500",
+            },
+          ],
+        },
+      },
+    },
+    walletTrades: {
+      data: [
+        {
+          id: "bc-buy-1",
+          type: "trade",
+          attributes: {
+            pool_address: pool,
+            pool_dex: "meteora",
+            block_number: 100,
+            block_timestamp: new Date((t0 + 10) * 1000).toISOString(),
+            tx_hash: "txBcBuy11111111111111111111111111111111111111111111111111111111",
+            tx_from_address: wallet,
+            kind: "buy",
+            from_token_address: solMint,
+            to_token_address: tokenMint,
+            from_token_amount: "10",
+            to_token_amount: "10000",
+            price_from_in_usd: "100",
+            price_to_in_usd: "0.10",
+            volume_in_usd: "1000",
+            is_anomalous: false,
+          },
+        },
+        {
+          id: "bc-sell-1",
+          type: "trade",
+          attributes: {
+            pool_address: pool,
+            pool_dex: "meteora",
+            block_number: 130,
+            block_timestamp: new Date((t0 + 1800) * 1000).toISOString(),
+            tx_hash: "txBcSell1111111111111111111111111111111111111111111111111111111",
+            tx_from_address: wallet,
+            kind: "sell",
+            from_token_address: tokenMint,
+            to_token_address: solMint,
+            from_token_amount: "10000",
+            to_token_amount: "15",
+            price_from_in_usd: "0.15",
+            price_to_in_usd: "100",
+            volume_in_usd: "1500",
+            is_anomalous: false,
+          },
+        },
+      ],
+    },
+    walletTransfers: { data: [] },
+    walletBalances: null,
+    ohlcvByPool: {
+      [pool]: {
+        candlesByTimestamp: new Map([
+          [t0, [t0, 0.1, 0.102, 0.099, 0.1, 10000]],
+          [t0 + 60, [t0 + 60, 0.1, 0.105, 0.1, 0.103, 12000]],
+          [t0 + 180, [t0 + 180, 0.103, 0.108, 0.102, 0.106, 15000]],
+          [t0 + 1800, [t0 + 1800, 0.15, 0.151, 0.149, 0.15, 8000]],
+        ]),
+        ohlcvError: null,
+      },
+    },
+    fetchedAt: "2026-12-05T00:00:00.000Z",
+  };
+
+  const baseline = simulateWalletCopyLatency(sampleParams);
+  assert.equal(typeof baseline.copyabilityScore, "number");
+  assert.ok(baseline.verdictLabel.length > 0);
+
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    throw new Error("Solana RPC unavailable");
+  };
+  try {
+    const withoutRpc = simulateWalletCopyLatency(sampleParams);
+    assert.equal(fetchCalls, 0);
+    assert.equal(withoutRpc.copyabilityScore, baseline.copyabilityScore);
+    assert.equal(withoutRpc.verdictLabel, baseline.verdictLabel);
+    assert.deepEqual(withoutRpc.preCopyChecks, baseline.preCopyChecks);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

@@ -14,9 +14,11 @@ import type {
 import {
   type ClassifiedTrader,
   KNOWN_AUTOMATED_BOTS,
+  KNOWN_MANAGED_SOLANA_MINTS,
   KNOWN_SOLANA_RELAYERS,
   type KnownOperatorInfo,
   type SearchTokenItem,
+  type Token2022ExtensionsSummary,
   type TokenAuditResult,
   type TokenCohortTag,
   type TraderCategory,
@@ -824,6 +826,33 @@ export function getDemoTokenAudit(
     degraded: !rpcBals,
   });
 
+  const managedMeta = KNOWN_MANAGED_SOLANA_MINTS[match.tokenAddress];
+  const snapshotTokenStandard: "spl-token" | "token-2022" | null =
+    managedMeta?.assetClass === "tokenized_equity"
+      ? "token-2022"
+      : match.tokenAddress === "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx"
+        ? "spl-token"
+        : null;
+  const snapshotTokenExtensions: Token2022ExtensionsSummary | null =
+    managedMeta?.assetClass === "tokenized_equity"
+      ? {
+          status: "verified_present",
+          transferFeeBps: null,
+          permanentDelegate: true,
+          transferHook: true,
+          pausable: true,
+          defaultAccountStateFrozen: false,
+          scaledUiAmount: true,
+          names: [
+            "permanentDelegate",
+            "pausableConfig",
+            "transferHook",
+            "defaultAccountState",
+            "scaledUiAmountConfig",
+          ],
+        }
+      : null;
+
   const audit: TokenAuditResult = {
     tokenAddress: match.tokenAddress,
     symbol: match.symbol.replace(/^\$+/, "") || match.symbol,
@@ -848,6 +877,8 @@ export function getDemoTokenAudit(
       poolAddress: match.poolAddress,
       poolName: `${match.symbol} / SOL`,
       dexId: match.dex,
+      tokenProgramStandard: snapshotTokenStandard,
+      tokenExtensions: snapshotTokenExtensions,
     },
     headlinePnlUsd: match.headlinePnlUsd,
     humanCopyablePnlUsd: realHumanPnlUsd,

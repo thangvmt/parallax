@@ -250,6 +250,48 @@ export function TokenAuditView({
                       SPL Token
                     </span>
                   ) : null}
+                  {audit.safety.tokenExtensions?.status === "verified_present" ? (
+                    <>
+                      {audit.safety.tokenExtensions.transferFeeBps !== null ? (
+                        <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                          Transfer Fee {(audit.safety.tokenExtensions.transferFeeBps / 100).toFixed(2)}%
+                        </span>
+                      ) : null}
+                      {audit.safety.tokenExtensions.permanentDelegate ? (
+                        <span
+                          title="Issuer/delegate can transfer or burn tokens from holder accounts"
+                          className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800"
+                        >
+                          Permanent Delegate
+                        </span>
+                      ) : null}
+                      {audit.safety.tokenExtensions.pausable ? (
+                        <span
+                          title="Issuer can pause token transfers on-chain"
+                          className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800"
+                        >
+                          Pausable
+                        </span>
+                      ) : null}
+                      {audit.safety.tokenExtensions.transferHook ? (
+                        <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                          Transfer Hook
+                        </span>
+                      ) : null}
+                      {audit.safety.tokenExtensions.scaledUiAmount ? (
+                        <span
+                          title="UI balance scales dynamically (e.g. corporate splits/dividends)"
+                          className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700"
+                        >
+                          Scaled UI
+                        </span>
+                      ) : null}
+                    </>
+                  ) : audit.safety.tokenExtensions?.status === "verified_none" ? (
+                    <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                      0 Active Extensions
+                    </span>
+                  ) : null}
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-500">
                     {fetchedLabel}
                   </span>
@@ -376,13 +418,13 @@ export function TokenAuditView({
                   }`}
                 >
                   {audit.poolSpread.status === "wide"
-                    ? "Wide Spread"
+                    ? "Wide Dispersion"
                     : audit.poolSpread.status === "moderate"
                       ? "Moderate Gap"
-                      : "Tight Spread"}
+                      : "Tight Dispersion"}
                 </span>
                 <span className="font-bold text-[#181C2E]">
-                  Cross-pool spread: {audit.poolSpread.spreadPct.toFixed(2)}% (
+                  Indexed pool price dispersion: {audit.poolSpread.spreadPct.toFixed(2)}% (
                   {audit.poolSpread.activePoolCount} active pools)
                 </span>
               </div>
@@ -394,6 +436,9 @@ export function TokenAuditView({
                 {audit.poolSpread.priciestPool.dexId}){" "}
                 {formatTokenPriceUsd(audit.poolSpread.priciestPool.priceUsd)}
               </span>
+              <div className="w-full text-[10px] text-slate-500">
+                Reference spot quotes across indexed pools only — excludes order size, fees, price impact, and simultaneous freshness.
+              </div>
             </div>
           ) : null}
 
@@ -401,10 +446,7 @@ export function TokenAuditView({
           audit.humanCount === 0 &&
           audit.totalTradersAnalyzed > 0 ? (
             <div className="rounded-xl border border-indigo-200 bg-[#EEF0FF]/70 px-3.5 py-2 text-[11px] font-medium text-[#181C2E]">
-              <strong>On-Chain Equity Note:</strong> Top-20 volume in tokenized
-              stocks is MM/arbitrage-dominated — use Cross-Pool Spread, LP depth,
-              and Verified Equity mint status for direct execution rather than
-              copy-trading Top 20.
+              <strong>On-Chain Equity Note:</strong> Regulated Token-2022 stock wrapper — issuer retains pause, freeze, and permanent-delegate controls, and UI balances can scale on splits/dividends. Top-20 pool volume is MM/arbitrage-dominated rather than copy-tradeable humans.
             </div>
           ) : null}
         </div>

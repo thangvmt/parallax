@@ -34,6 +34,7 @@ import {
   formatCompactUsd,
   formatTicker,
   formatTokenPriceUsd,
+  isBase58String,
   resolvePresetSideStats,
   summarizeUniqueTradeReplays,
 } from "@/lib/forensics";
@@ -43,6 +44,7 @@ interface WalletAuditViewProps {
   audit: WalletAuditResult;
   demoMode: boolean;
   resolvedDomainLabel?: string | null;
+  resolvedDomainAt?: string | null;
   onSelectToken: (tokenAddress: string) => void;
   onSelectWallet: (walletAddress: string) => void;
   onAppendXray?: (trace: ApiXrayTrace) => void;
@@ -56,14 +58,18 @@ interface SolanaTxExecutionRow {
   txHash: string;
   blockTime: number | null;
   feePayer: string | null;
+  feePayerSponsor: string | null;
   walletInTx: boolean;
+  walletRole: "fee_payer" | "signer" | "account_only" | "absent";
   coSigners: string[];
+  routerAttestationSigners: string[];
   totalFeeLamports: number | null;
   baseFeeLamports: number;
   priorityFeeLamports: number | null;
   computeUnitsConsumed: number | null;
   effectiveMicroLamportsPerCu: number | null;
   jitoTipLamports: number;
+  jitoTipSource: "parsed_transfer" | "balance_delta" | "none";
   usesJitoTip: boolean;
   usesComputeBudgetIx: boolean;
   usesToken2022: boolean;
@@ -74,23 +80,43 @@ interface SolanaTxExecutionRow {
 
 interface SolanaExecutionSummary {
   inspectedCount: number;
+  signerTxCount: number;
+  accountOnlyCount: number;
   erroredCount: number;
   jitoTxCount: number;
+  avgJitoTipLamports: number | null;
+  maxJitoTipLamports: number | null;
   avgJitoTipSol: number | null;
   maxJitoTipSol: number | null;
+  avgPriorityFeeLamports: number | null;
+  maxPriorityFeeLamports: number | null;
   avgPriorityFeeSol: number | null;
   maxPriorityFeeSol: number | null;
   avgTotalFeeSol: number | null;
   medianMicroLamportsPerCu: number | null;
+  jitoTipSourceSummary: "parsed_transfer" | "balance_delta" | "mixed" | "none";
   dexPrograms: string[];
   coSigners: string[];
+  routerAttestationSigners: string[];
+  feePayerSponsors: string[];
   usesToken2022: boolean;
   copyCompetitionTier:
-    | "jito_priority"
+    | "high_jito_tip"
+    | "jito_mev_protect"
     | "elevated_fee"
-    | "standard_retail"
+    | "no_jito_observed"
     | "unknown";
   recommendation: string;
+}
+
+function formatLamportsSol(lamports: number | null | undefined): string {
+  if (typeof lamports !== "number" || !Number.isFinite(lamports)) return "N/A";
+  if (lamports === 0) return "0 SOL";
+  const solStr = `${(lamports / 1_000_000_000).toFixed(6)} SOL`;
+  if (lamports < 10_000) {
+    return `${solStr} (${lamports.toLocaleString("en-US")} lam)`;
+  }
+  return solStr;
 }
 
 interface UnmaskRow {
@@ -151,6 +177,7 @@ export function WalletAuditView({
   audit,
   demoMode,
   resolvedDomainLabel = null,
+  resolvedDomainAt = null,
   onSelectToken,
   onSelectWallet,
   onAppendXray,
@@ -243,8 +270,13 @@ export function WalletAuditView({
   );
   const poolFlow = useMemo(() => derivePoolFlowSummary(audit), [audit]);
   const copyCapacity = useMemo(
-    () => evaluateCopySizeCapacity(copySizeUsd, poolFlow.medianCandleVolumeUsd),
-    [copySizeUsd, poolFlow.medianCandleVolumeUsd]
+    () =>
+      evaluateCopySizeCapacity(
+        copySizeUsd,
+        poolFlow.medianCandleVolumeUsd,
+        poolFlow.sampleCount
+      ),
+    [copySizeUsd, poolFlow.medianCandleVolumeUsd, poolFlow.sampleCount]
   );
 
   const activeDragBps =
@@ -343,7 +375,9 @@ export function WalletAuditView({
 
   const relayerTxHashes = audit.replays
     .map((r) => r.txHash)
-    .filter((h, idx, arr) => Boolean(h) && arr.indexOf(h) === idx)
+    .filter(
+      (h, idx, arr) => isBase58String(h, 64, 96) && arr.indexOf(h) === idx
+    )
     .slice(0, 3);
 
   async function handleCopyWallet() {
@@ -492,7 +526,10 @@ export function WalletAuditView({
                   {audit.walletAddress.slice(-6)}
                 </h2>
                 {resolvedDomainLabel ? (
-                  <span className="rounded-full border border-[#818CF8]/40 bg-[#4F5BFF]/25 px-2 py-0.5 font-mono text-[10px] font-bold text-[#C7CEEC]">
+                  <span
+                    title={`Registry owner · classic .sol${resolvedDomainAt ? ` (resolved ${resolvedDomainAt.slice(11, 16)} UTC)` : ""}`}
+                    className="rounded-full border border-[#818CF8]/40 bg-[#4F5BFF]/25 px-2 py-0.5 font-mono text-[10px] font-bold text-[#C7CEEC]"
+                  >
                     SNS: {resolvedDomainLabel}
                   </span>
                 ) : null}
@@ -819,26 +856,29 @@ export function WalletAuditView({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span
                       className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
-                        execSummary.copyCompetitionTier === "jito_priority"
+                        execSummary.copyCompetitionTier === "high_jito_tip"
                           ? "border-rose-400/40 bg-rose-500/20 text-rose-200"
-                          : execSummary.copyCompetitionTier === "elevated_fee"
+                          : execSummary.copyCompetitionTier === "jito_mev_protect" ||
+                              execSummary.copyCompetitionTier === "elevated_fee"
                             ? "border-amber-400/40 bg-amber-500/20 text-amber-200"
-                            : execSummary.copyCompetitionTier === "standard_retail"
+                            : execSummary.copyCompetitionTier === "no_jito_observed"
                               ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-200"
                               : "border-white/20 bg-white/10 text-slate-300"
                       }`}
                     >
-                      {execSummary.copyCompetitionTier === "jito_priority"
-                        ? "Jito MEV Priority"
-                        : execSummary.copyCompetitionTier === "elevated_fee"
-                          ? "Elevated Priority Fee"
-                          : execSummary.copyCompetitionTier === "standard_retail"
-                            ? "Standard Retail Fee"
-                            : "RPC Unavailable"}
+                      {execSummary.copyCompetitionTier === "high_jito_tip"
+                        ? "High Jito Tip"
+                        : execSummary.copyCompetitionTier === "jito_mev_protect"
+                          ? "Jito MEV Protect"
+                          : execSummary.copyCompetitionTier === "elevated_fee"
+                            ? "Elevated Priority Fee"
+                            : execSummary.copyCompetitionTier === "no_jito_observed"
+                              ? "No Jito Tip Observed"
+                              : "Unclassified / Partial"}
                     </span>
                     {execSummary.usesToken2022 ? (
                       <span className="rounded-full border border-amber-400/40 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
-                        Token-2022
+                        Token-2022 Swap
                       </span>
                     ) : null}
                     {execSummary.dexPrograms.map((dex) => (
@@ -851,41 +891,42 @@ export function WalletAuditView({
                     ))}
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 rounded-xl bg-black/25 p-2.5 text-[11px]">
-                    <div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-xl bg-black/25 p-2.5 text-[11px]">
+                    <div className="min-w-0">
                       <span className="text-slate-400 block">Avg Priority Fee</span>
-                      <span className="font-mono font-bold text-white">
-                        {execSummary.avgPriorityFeeSol !== null
-                          ? `${execSummary.avgPriorityFeeSol} SOL`
-                          : "N/A"}
+                      <span className="font-mono font-bold text-white break-words">
+                        {formatLamportsSol(execSummary.avgPriorityFeeLamports)}
                       </span>
                       {execSummary.medianMicroLamportsPerCu !== null ? (
                         <span className="block font-mono text-[10px] text-slate-400">
                           {execSummary.medianMicroLamportsPerCu.toLocaleString("en-US")}{" "}
-                          uLam/CU
+                          eff. uLam/consumed CU
                         </span>
                       ) : null}
                     </div>
-                    <div>
-                      <span className="text-slate-400 block">Jito MEV Tips</span>
+                    <div className="min-w-0">
+                      <span className="text-slate-400 block">Jito Tips (3-tx sample)</span>
                       <span className="font-mono font-bold text-white">
-                        {execSummary.jitoTxCount}/{execSummary.inspectedCount} txs
+                        {execSummary.jitoTxCount}/{execSummary.signerTxCount} signed txs
                       </span>
-                      {execSummary.avgJitoTipSol !== null ? (
-                        <span className="block font-mono text-[10px] text-rose-300">
-                          avg {execSummary.avgJitoTipSol} SOL
+                      {execSummary.avgJitoTipLamports !== null ? (
+                        <span className="block font-mono text-[10px] text-amber-200 break-words">
+                          avg {formatLamportsSol(execSummary.avgJitoTipLamports)}
                         </span>
                       ) : null}
                     </div>
-                    <div>
-                      <span className="text-slate-400 block">Co-Signers</span>
+                    <div className="min-w-0">
+                      <span className="text-slate-400 block">Signer Roles</span>
                       <span className="font-mono font-bold text-white">
-                        {execSummary.coSigners.length}
+                        {execSummary.coSigners.length} co-signer{execSummary.coSigners.length === 1 ? "" : "s"}
                       </span>
-                      {execSummary.coSigners.length > 0 ? (
+                      {execSummary.routerAttestationSigners.length > 0 ? (
                         <span className="block font-mono text-[10px] text-slate-400">
-                          {execSummary.coSigners[0].slice(0, 4)}...
-                          {execSummary.coSigners[0].slice(-4)}
+                          +{execSummary.routerAttestationSigners.length} router attest
+                        </span>
+                      ) : execSummary.accountOnlyCount > 0 ? (
+                        <span className="block font-mono text-[10px] text-slate-400">
+                          {execSummary.accountOnlyCount} account-only tx
                         </span>
                       ) : null}
                     </div>
@@ -895,33 +936,75 @@ export function WalletAuditView({
                     {execSummary.recommendation}
                   </p>
 
-                  {execSummary.coSigners.length > 0 ? (
+                  {!audit.knownOperator?.canUnmaskRelayer &&
+                  (execSummary.feePayerSponsors.length > 0 ||
+                    execSummary.routerAttestationSigners.length > 0 ||
+                    execSummary.coSigners.length > 0) ? (
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      <span className="text-slate-400 font-semibold">
-                        Detected Co-Signers:
-                      </span>
-                      {execSummary.coSigners.slice(0, 3).map((cs) =>
-                        !demoMode ? (
-                          <button
-                            key={cs}
-                            type="button"
-                            onClick={() => onSelectWallet(cs)}
-                            className="rounded bg-[#4F5BFF]/30 border border-[#818CF8]/40 px-2 py-0.5 font-mono text-[10px] font-bold text-white hover:bg-[#4F5BFF] transition"
-                          >
-                            {cs.slice(0, 4)}...{cs.slice(-4)}
-                          </button>
-                        ) : (
+                      {execSummary.feePayerSponsors.slice(0, 2).map((fp) => {
+                        const fpUrl = buildSolscanAccountUrl(fp);
+                        return fpUrl ? (
                           <a
-                            key={cs}
-                            href={buildSolscanAccountUrl(cs) ?? "#"}
+                            key={`fp-${fp}`}
+                            href={fpUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="rounded bg-white/10 px-2 py-0.5 font-mono text-[10px] text-indigo-300 hover:underline"
+                            className="rounded border border-amber-400/30 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] text-amber-200 hover:underline"
                           >
-                            {cs.slice(0, 4)}...{cs.slice(-4)}
+                            Fee Payer: {fp.slice(0, 4)}...{fp.slice(-4)}
                           </a>
-                        )
-                      )}
+                        ) : (
+                          <span
+                            key={`fp-${fp}`}
+                            className="rounded border border-amber-400/30 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] text-amber-200"
+                          >
+                            Fee Payer: {fp.slice(0, 4)}...{fp.slice(-4)}
+                          </span>
+                        );
+                      })}
+                      {execSummary.routerAttestationSigners.slice(0, 2).map((att) => {
+                        const attUrl = buildSolscanAccountUrl(att);
+                        return attUrl ? (
+                          <a
+                            key={`att-${att}`}
+                            href={attUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Router attestation signer (e.g. Jupiter RouteWithAttestation) — not a copyable trader wallet"
+                            className="rounded bg-white/10 px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:underline"
+                          >
+                            Router Attest: {att.slice(0, 4)}...{att.slice(-4)}
+                          </a>
+                        ) : (
+                          <span
+                            key={`att-${att}`}
+                            className="rounded bg-white/10 px-2 py-0.5 font-mono text-[10px] text-slate-300"
+                          >
+                            Router Attest: {att.slice(0, 4)}...{att.slice(-4)}
+                          </span>
+                        );
+                      })}
+                      {execSummary.coSigners.slice(0, 3).map((cs) => {
+                        const csUrl = buildSolscanAccountUrl(cs);
+                        return csUrl ? (
+                          <a
+                            key={`cs-${cs}`}
+                            href={csUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded border border-[#818CF8]/40 bg-[#4F5BFF]/20 px-2 py-0.5 font-mono text-[10px] text-indigo-200 hover:underline"
+                          >
+                            Co-Signer: {cs.slice(0, 4)}...{cs.slice(-4)}
+                          </a>
+                        ) : (
+                          <span
+                            key={`cs-${cs}`}
+                            className="rounded border border-[#818CF8]/40 bg-[#4F5BFF]/20 px-2 py-0.5 font-mono text-[10px] text-indigo-200"
+                          >
+                            Co-Signer: {cs.slice(0, 4)}...{cs.slice(-4)}
+                          </span>
+                        );
+                      })}
                     </div>
                   ) : null}
 
@@ -959,8 +1042,12 @@ export function WalletAuditView({
                             <span className="font-sans text-[10px] text-slate-400">
                               {row.errorReason}
                             </span>
+                          ) : row.walletRole === "account_only" ? (
+                            <span className="font-sans text-[10px] text-amber-200">
+                              Account present (keeper/non-signer)
+                            </span>
                           ) : (
-                            <div className="flex items-center gap-2 text-[10px]">
+                            <div className="flex flex-wrap items-center gap-2 text-[10px]">
                               <span className="text-slate-200">
                                 Prio:{" "}
                                 {row.priorityFeeLamports !== null
@@ -968,10 +1055,14 @@ export function WalletAuditView({
                                   : "N/A"}
                               </span>
                               {row.usesJitoTip ? (
-                                <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-bold text-rose-200">
-                                  Jito{" "}
-                                  {(row.jitoTipLamports / 1_000_000_000).toFixed(5)}{" "}
-                                  SOL
+                                <span
+                                  className={`rounded px-1.5 py-0.5 font-bold ${
+                                    row.jitoTipLamports >= 3_000_000
+                                      ? "bg-rose-500/20 text-rose-200"
+                                      : "bg-amber-500/20 text-amber-200"
+                                  }`}
+                                >
+                                  Jito {(row.jitoTipLamports / 1_000_000_000).toFixed(6)} SOL
                                 </span>
                               ) : (
                                 <span className="text-slate-400">No Jito</span>
@@ -985,7 +1076,14 @@ export function WalletAuditView({
                 </div>
               ) : (
                 <p className="text-[11px] text-slate-300">
-                  Inspects Solana <code className="font-mono">getTransaction</code> across up to 3 recent swaps for Jito MEV tips, ComputeBudget priority fees, DEX routers, and Token-2022 usage (0 CoinGecko calls).
+                  {demoMode
+                    ? "Runs a live read-only Solana RPC lookup on click (0 CoinGecko calls) across up to 3 swaps for Jito tips, priority fees, DEX routers & Token-2022 usage."
+                    : "Inspects Solana "}
+                  {!demoMode ? (
+                    <>
+                      <code className="font-mono">getTransaction</code> across up to 3 recent swaps for Jito tips, ComputeBudget priority fees, DEX routers, and Token-2022 usage (0 CoinGecko calls).
+                    </>
+                  ) : null}
                 </p>
               )}
             </div>
@@ -1058,7 +1156,7 @@ export function WalletAuditView({
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-[11px] tabular-nums">
               <span className="font-semibold text-slate-600">
-                Typical 1m pool flow:{" "}
+                Sampled 1m vol (ex-wallet):{" "}
                 <span className="font-mono font-bold text-[#181C2E]">
                   {poolFlow.medianCandleVolumeUsd !== null
                     ? `${formatCompactUsd(poolFlow.medianCandleVolumeUsd)}/min`
@@ -1067,15 +1165,17 @@ export function WalletAuditView({
               </span>
               {copyCapacity.status === "exceeds" ? (
                 <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 font-bold text-rose-700">
-                  Size {copyCapacity.shareOf1mVolPct}% of 1m flow · linear cost understates impact
+                  {copyCapacity.medianCandleVolumeUsd === 0
+                    ? "High participation · 0 external 1m vol"
+                    : `High participation (${copyCapacity.shareOf1mVolPct}% of 1m vol) · linear drag understates impact`}
                 </span>
               ) : copyCapacity.status === "tight" ? (
                 <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-bold text-amber-800">
-                  ~{Math.round(copyCapacity.shareOf1mVolPct ?? 0)}% of 1m flow · watch slippage
+                  ~{Math.round(copyCapacity.shareOf1mVolPct ?? 0)}% of 1m vol · watch slippage
                 </span>
               ) : copyCapacity.status === "ok" ? (
                 <span className="font-semibold text-emerald-700">
-                  Within 1m flow ({copyCapacity.shareOf1mVolPct}%)
+                  Within 1m vol ({copyCapacity.shareOf1mVolPct}%)
                 </span>
               ) : (
                 <span className="text-slate-400">Volume guard unavailable</span>
@@ -1539,8 +1639,8 @@ export function WalletAuditView({
                   {copyCapacity.status === "exceeds" || copyCapacity.status === "tight" ? (
                     <span className="font-sans text-[10px] font-bold text-amber-700">
                       {copyCapacity.status === "exceeds"
-                        ? "Size > 1m flow"
-                        : "Thin 1m flow"}
+                        ? "High participation (1m vol)"
+                        : "Thin 1m vol"}
                     </span>
                   ) : null}
                 </div>

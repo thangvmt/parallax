@@ -53,6 +53,17 @@ export interface ClassifiedTrader {
   realizedMultiple: number | null;
 }
 
+export interface Token2022ExtensionsSummary {
+  status: "verified_present" | "verified_none" | "unknown";
+  transferFeeBps: number | null;
+  permanentDelegate: boolean;
+  transferHook: boolean;
+  pausable: boolean;
+  defaultAccountStateFrozen: boolean;
+  scaledUiAmount: boolean;
+  names: string[];
+}
+
 export interface TokenSafetySummary {
   gtScore: number | null;
   gtVerified: boolean;
@@ -68,6 +79,7 @@ export interface TokenSafetySummary {
   poolName: string | null;
   dexId: string | null;
   tokenProgramStandard?: "spl-token" | "token-2022" | null;
+  tokenExtensions?: Token2022ExtensionsSummary | null;
 }
 
 export type PreBuyCheckStatus = "pass" | "warn" | "fail" | "unavailable";
@@ -728,6 +740,7 @@ export interface PoolFlowSummary {
   medianCandleVolumeUsd: number | null;
   minCandleVolumeUsd: number | null;
   sampleCount: number;
+  excludesWalletTrade?: boolean;
 }
 
 export type CopySizeCapacityStatus = "ok" | "tight" | "exceeds" | "unavailable";
@@ -978,7 +991,7 @@ export function isBase58String(
   );
 }
 
-const SOL_DOMAIN_LABEL_RE = /^[a-z0-9][a-z0-9-]{0,62}\.sol$/i;
+const SOL_DOMAIN_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.sol$/i;
 
 export function isValidSolDomain(input: string): boolean {
   return SOL_DOMAIN_LABEL_RE.test(input.trim());
@@ -2314,6 +2327,7 @@ export function summarizeTokenAudit(params: {
     mintAuthorityPresent?: boolean;
     freezeAuthorityPresent?: boolean;
     tokenProgramId?: string;
+    tokenExtensions?: Token2022ExtensionsSummary | null;
   };
   rpcBalancesByOwner?: Record<string, number> | null;
   totalLiquidityUsd?: number | null;
@@ -2558,6 +2572,7 @@ export function summarizeTokenAudit(params: {
               "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
             ? "spl-token"
             : null,
+      tokenExtensions: params.rpcMintCheck?.tokenExtensions ?? null,
     },
     headlinePnlUsd,
     humanCopyablePnlUsd,
@@ -2910,7 +2925,16 @@ function summarizePoolFlowFromReplays(
         Number.isFinite(r.candleVolumeUsd) &&
         r.candleVolumeUsd > 0
     )
-    .map((r) => r.candleVolumeUsd as number)
+    .map((r) => {
+      const candleVol = r.candleVolumeUsd as number;
+      const ownVol =
+        typeof r.volumeUsd === "number" &&
+        Number.isFinite(r.volumeUsd) &&
+        r.volumeUsd > 0
+          ? r.volumeUsd
+          : 0;
+      return Math.max(0, candleVol - ownVol);
+    })
     .sort((a, b) => a - b);
 
   if (volumes.length === 0) {
@@ -2918,6 +2942,7 @@ function summarizePoolFlowFromReplays(
       medianCandleVolumeUsd: null,
       minCandleVolumeUsd: null,
       sampleCount: 0,
+      excludesWalletTrade: true,
     };
   }
 
@@ -2931,40 +2956,53 @@ function summarizePoolFlowFromReplays(
     medianCandleVolumeUsd: Math.round(rawMedian * 100) / 100,
     minCandleVolumeUsd: Math.round(volumes[0] * 100) / 100,
     sampleCount: volumes.length,
+    excludesWalletTrade: true,
   };
 }
 
 /**
- * Returns the 1m pool USD volume summary for a wallet audit, falling back to
- * deduplicated replay candle volumes for backward compatibility with older snapshots.
+ * Returns the 1m pool USD volume summary (ex-wallet trade) for a wallet audit,
+ * recomputing from deduplicated replays when older snapshots included the wallet's own swap.
  */
 export function derivePoolFlowSummary(audit: WalletAuditResult): PoolFlowSummary {
-  if (audit.poolFlow1m) {
+  if (audit.poolFlow1m && audit.poolFlow1m.excludesWalletTrade === true) {
     return audit.poolFlow1m;
   }
   return summarizePoolFlowFromReplays(deduplicateReplaysByTx(audit.replays));
 }
 
 /**
- * Evaluates a user's reference copy size against the median 1m USD pool volume
+ * Evaluates a user's reference copy size against the median 1m external USD pool volume
  * observed on the wallet's aligned swaps (participation warning, not AMM simulation).
  */
 export function evaluateCopySizeCapacity(
   copySizeUsd: number,
-  medianCandleVolumeUsd: number | null | undefined
+  medianCandleVolumeUsd: number | null | undefined,
+  sampleCount?: number
 ): CopySizeCapacityAssessment {
   if (
     !Number.isFinite(copySizeUsd) ||
     copySizeUsd <= 0 ||
     typeof medianCandleVolumeUsd !== "number" ||
     !Number.isFinite(medianCandleVolumeUsd) ||
-    medianCandleVolumeUsd <= 0
+    medianCandleVolumeUsd < 0 ||
+    (medianCandleVolumeUsd === 0 && !(typeof sampleCount === "number" && sampleCount > 0))
   ) {
     return {
       status: "unavailable",
       shareOf1mVolPct: null,
       medianCandleVolumeUsd: null,
       headline: "1m pool flow unavailable",
+    };
+  }
+
+  if (medianCandleVolumeUsd === 0) {
+    return {
+      status: "exceeds",
+      shareOf1mVolPct: 100,
+      medianCandleVolumeUsd: 0,
+      headline:
+        "High participation: target was ~100% of sampled 1m vol (0 external flow)",
     };
   }
 
@@ -2976,7 +3014,7 @@ export function evaluateCopySizeCapacity(
       status: "exceeds",
       shareOf1mVolPct,
       medianCandleVolumeUsd,
-      headline: `Exceeds typical 1m flow (${formatCompactUsd(medianCandleVolumeUsd)}/min) — linear cost understates impact`,
+      headline: `High participation: ${shareOf1mVolPct}% of sampled 1m vol ex-wallet (${formatCompactUsd(medianCandleVolumeUsd)}/min) — linear drag understates impact`,
     };
   }
 
@@ -2985,7 +3023,7 @@ export function evaluateCopySizeCapacity(
       status: "tight",
       shareOf1mVolPct,
       medianCandleVolumeUsd,
-      headline: `~${Math.round(shareOf1mVolPct)}% of typical 1m flow (${formatCompactUsd(medianCandleVolumeUsd)}/min) — watch slippage`,
+      headline: `~${Math.round(shareOf1mVolPct)}% of sampled 1m vol ex-wallet (${formatCompactUsd(medianCandleVolumeUsd)}/min) — watch slippage`,
     };
   }
 
@@ -2993,7 +3031,7 @@ export function evaluateCopySizeCapacity(
     status: "ok",
     shareOf1mVolPct,
     medianCandleVolumeUsd,
-    headline: `Within 1m flow (${formatCompactUsd(medianCandleVolumeUsd)}/min)`,
+    headline: `Within 1m vol ex-wallet (${formatCompactUsd(medianCandleVolumeUsd)}/min)`,
   };
 }
 
@@ -4382,9 +4420,10 @@ export function parseCompareAddressesParam(
   const out: string[] = [];
   for (const part of raw.split(",")) {
     const trimmed = part.trim();
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    out.push(trimmed);
+    const dedupKey = isValidSolDomain(trimmed) ? trimmed.toLowerCase() : trimmed;
+    if (!trimmed || seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    out.push(isValidSolDomain(trimmed) ? trimmed.toLowerCase() : trimmed);
     if (out.length >= maxCount) break;
   }
   return out;
