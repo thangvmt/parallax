@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   CheckCircle2,
   Loader2,
@@ -159,143 +160,146 @@ export function WalletConnectButton({
         </button>
       )}
 
-      {modalOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="wallet-connect-title"
-          onClick={() => setModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2
-                  id="wallet-connect-title"
-                  className="text-lg font-extrabold text-[#181C2E]"
-                >
-                  Check Your Solana Wallet
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Instant Copyability &amp; Delay Drag self-check for your own address.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                aria-label="Close wallet connect modal"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="rounded-2xl border border-emerald-200 bg-[#F2FCF6] px-4 py-3 text-xs text-emerald-900 flex items-start gap-2.5">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5" />
-              <span>
-                <strong>Read-Only Connection:</strong> Reads your public Solana
-                address only. Never requests signatures, approvals, or
-                transactions.
-              </span>
-            </div>
-
-            {wallets.length > 0 ? (
-              <div className="space-y-2">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Detected Browser Wallets ({wallets.length})
-                </div>
-                {wallets.map((w) => {
-                  const busy = connectingId === w.id;
-                  return (
-                    <button
-                      key={w.id}
-                      type="button"
-                      disabled={Boolean(connectingId)}
-                      onClick={() => void handleSelectWallet(w)}
-                      className="w-full flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-left hover:border-[#4F5BFF] hover:bg-[#EEF0FF]/50 disabled:opacity-60 transition"
-                    >
-                      <div className="flex items-center gap-3">
-                        {w.iconDataUrl ? (
-                          /* eslint-disable-next-line @next/next/no-img-element */
-                          <img
-                            src={w.iconDataUrl}
-                            alt={w.name}
-                            className="h-7 w-7 rounded-lg border border-slate-200 bg-white object-contain"
-                          />
-                        ) : (
-                          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EEF0FF] text-[#4F5BFF]">
-                            <Wallet className="h-4 w-4" />
-                          </div>
-                        )}
-                        <div>
-                          <div className="text-sm font-extrabold text-[#181C2E]">
-                            {w.name}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            Read public address (no signature)
-                          </div>
-                        </div>
-                      </div>
-                      {busy ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-[#4F5BFF]" />
-                      ) : (
-                        <CheckCircle2 className="h-4 w-4 text-slate-300" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-                No browser wallet extension detected (Phantom, Solflare, or
-                Backpack). You can still link any Solana public address read-only
-                below.
-              </div>
-            )}
-
-            <form
-              onSubmit={handleManualLink}
-              className="border-t border-slate-100 pt-3.5 space-y-2"
+      {modalOpen && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-xs overflow-y-auto"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="wallet-connect-title"
+              onClick={() => setModalOpen(false)}
             >
-              <label
-                htmlFor="manual-readonly-wallet"
-                className="block text-[11px] font-bold uppercase tracking-wider text-slate-500"
+              <div
+                className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4 my-auto"
+                onClick={(e) => e.stopPropagation()}
               >
-                Or paste a public Solana address (Read-Only)
-              </label>
-              <div className="flex gap-2">
-                <input
-                  id="manual-readonly-wallet"
-                  type="text"
-                  value={manualAddress}
-                  onChange={(e) => {
-                    setManualAddress(e.target.value);
-                    setConnectError(null);
-                  }}
-                  placeholder="Paste Solana public key..."
-                  className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-[#181C2E] placeholder:text-slate-400 focus:border-[#4F5BFF] focus:bg-white focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={!manualAddress.trim()}
-                  className="rounded-xl bg-[#4F5BFF] px-4 py-2 text-xs font-bold text-white hover:bg-[#3E4AE8] disabled:opacity-50 transition"
-                >
-                  Link &amp; Audit
-                </button>
-              </div>
-            </form>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2
+                      id="wallet-connect-title"
+                      className="text-lg font-extrabold text-[#181C2E]"
+                    >
+                      Check Your Solana Wallet
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Instant Copyability &amp; Delay Drag self-check for your own address.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setModalOpen(false)}
+                    aria-label="Close wallet connect modal"
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
 
-            {connectError ? (
-              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700">
-                {connectError}
-              </p>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+                <div className="rounded-2xl border border-emerald-200 bg-[#F2FCF6] px-4 py-3 text-xs text-emerald-900 flex items-start gap-2.5">
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5" />
+                  <span>
+                    <strong>Read-Only Connection:</strong> Reads your public Solana
+                    address only. Never requests signatures, approvals, or
+                    transactions.
+                  </span>
+                </div>
+
+                {wallets.length > 0 ? (
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Detected Browser Wallets ({wallets.length})
+                    </div>
+                    {wallets.map((w) => {
+                      const busy = connectingId === w.id;
+                      return (
+                        <button
+                          key={w.id}
+                          type="button"
+                          disabled={Boolean(connectingId)}
+                          onClick={() => void handleSelectWallet(w)}
+                          className="w-full flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-left hover:border-[#4F5BFF] hover:bg-[#EEF0FF]/50 disabled:opacity-60 transition"
+                        >
+                          <div className="flex items-center gap-3">
+                            {w.iconDataUrl ? (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                src={w.iconDataUrl}
+                                alt={w.name}
+                                className="h-7 w-7 rounded-lg border border-slate-200 bg-white object-contain"
+                              />
+                            ) : (
+                              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EEF0FF] text-[#4F5BFF]">
+                                <Wallet className="h-4 w-4" />
+                              </div>
+                            )}
+                            <div>
+                              <div className="text-sm font-extrabold text-[#181C2E]">
+                                {w.name}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                Read public address (no signature)
+                              </div>
+                            </div>
+                          </div>
+                          {busy ? (
+                            <Loader2 className="h-4 w-4 animate-spin text-[#4F5BFF]" />
+                          ) : (
+                            <CheckCircle2 className="h-4 w-4 text-slate-300" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+                    No browser wallet extension detected (Phantom, Solflare, or
+                    Backpack). You can still link any Solana public address read-only
+                    below.
+                  </div>
+                )}
+
+                <form
+                  onSubmit={handleManualLink}
+                  className="border-t border-slate-100 pt-3.5 space-y-2"
+                >
+                  <label
+                    htmlFor="manual-readonly-wallet"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-slate-500"
+                  >
+                    Or paste a public Solana address (Read-Only)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="manual-readonly-wallet"
+                      type="text"
+                      value={manualAddress}
+                      onChange={(e) => {
+                        setManualAddress(e.target.value);
+                        setConnectError(null);
+                      }}
+                      placeholder="Paste Solana public key..."
+                      className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-[#181C2E] placeholder:text-slate-400 focus:border-[#4F5BFF] focus:bg-white focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!manualAddress.trim()}
+                      className="rounded-xl bg-[#4F5BFF] px-4 py-2 text-xs font-bold text-white hover:bg-[#3E4AE8] disabled:opacity-50 transition"
+                    >
+                      Link &amp; Audit
+                    </button>
+                  </div>
+                </form>
+
+                {connectError ? (
+                  <p className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700">
+                    {connectError}
+                  </p>
+                ) : null}
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
     </>
   );
 }
