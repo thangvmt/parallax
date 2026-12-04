@@ -3599,3 +3599,216 @@ export function simulateWalletCopyLatency(params: {
     replays,
   };
 }
+
+/**
+ * Parses a comma-separated `?compare=` URL query parameter into distinct trimmed
+ * values, capped at `maxCount` (default 3). Preserves invalid strings so the UI
+ * can show explicit per-slot validation feedback instead of silently dropping them.
+ */
+export function parseCompareAddressesParam(
+  raw: string | null | undefined,
+  maxCount = 3
+): string[] {
+  if (!raw || typeof raw !== "string") {
+    return [];
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+    if (out.length >= maxCount) break;
+  }
+  return out;
+}
+
+export interface WalletCompareEntry {
+  walletAddress: string;
+  rank: number;
+  eligibleWinner: boolean;
+  copyabilityScore: number | null;
+  verdictTone: WalletAuditResult["verdictTone"];
+  verdictLabel: string;
+  selectedDelayDragBps: number | null;
+  selectedDelayDragPct: number | null;
+  worstTradeDragBps: number | null;
+  worstTradeSymbol: string | null;
+  exTop1PnlUsd: number | null;
+  realizedPnlUsd: number | null;
+  uniqueMeasuredTxCount: number;
+  uniqueRecentTxCount: number;
+  disqualifyReason: string | null;
+}
+
+export interface WalletCompareRanking {
+  delaySec: LatencyPresetSeconds;
+  winnerAddress: string | null;
+  winnerReason: string;
+  entries: WalletCompareEntry[];
+}
+
+function formatDelayPresetLabel(delaySec: LatencyPresetSeconds): string {
+  return LATENCY_PRESETS.find((p) => p.delaySec === delaySec)?.label ?? `+${delaySec}s`;
+}
+
+function getCompareToneRank(tone: WalletAuditResult["verdictTone"]): number {
+  switch (tone) {
+    case "green":
+      return 3;
+    case "amber":
+      return 2;
+    case "neutral":
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+/**
+ * Ranks 2-3 audited Solana wallets head-to-head for manual copy-trading at
+ * `delaySec`. Fail-closed: automated operators, shared relayers, unverified
+ * neutral wallets, and red (<45) wallets are never crowned as a winner.
+ */
+export function rankComparedWallets(
+  audits: WalletAuditResult[],
+  delaySec: LatencyPresetSeconds = 30
+): WalletCompareRanking {
+  const deduped: WalletAuditResult[] = [];
+  const seen = new Set<string>();
+  for (const audit of audits) {
+    if (!audit?.walletAddress || seen.has(audit.walletAddress)) continue;
+    seen.add(audit.walletAddress);
+    deduped.push(audit);
+  }
+
+  const rawEntries: WalletCompareEntry[] = deduped.map((audit) => {
+    const preset = audit.latencyPresets.find((p) => p.delaySec === delaySec);
+    const replaySummary = summarizeUniqueTradeReplays(audit.replays, delaySec);
+    const eligibleWinner =
+      audit.copyabilityScore !== null &&
+      audit.copyabilityScore >= 45 &&
+      audit.verdictTone !== "red" &&
+      audit.verdictTone !== "neutral" &&
+      !audit.knownOperator;
+
+    let disqualifyReason: string | null = null;
+    if (audit.knownOperator) {
+      disqualifyReason =
+        audit.knownOperator.kind === "app_relayer"
+          ? "Shared app relayer (not 1 human wallet)"
+          : "Automated / HFT bot operator";
+    } else if (audit.copyabilityScore === null || audit.verdictTone === "neutral") {
+      disqualifyReason = "Insufficient verified swap/PnL coverage";
+    } else if (audit.verdictTone === "red" || audit.copyabilityScore < 45) {
+      disqualifyReason = "Uncopyable / high-risk verdict (<45/100)";
+    }
+
+    return {
+      walletAddress: audit.walletAddress,
+      rank: 0,
+      eligibleWinner,
+      copyabilityScore: audit.copyabilityScore,
+      verdictTone: audit.verdictTone,
+      verdictLabel: audit.verdictLabel,
+      selectedDelayDragBps: preset?.avgDragBps ?? null,
+      selectedDelayDragPct: preset?.dragPct ?? null,
+      worstTradeDragBps: replaySummary.worst?.dragBps ?? null,
+      worstTradeSymbol: replaySummary.worst?.tokenSymbol ?? null,
+      exTop1PnlUsd: audit.exTop1.realizedPnlExTop1Usd,
+      realizedPnlUsd: audit.lifetime.realizedPnlUsd,
+      uniqueMeasuredTxCount: audit.uniqueMeasuredTxCount,
+      uniqueRecentTxCount: audit.uniqueRecentTxCount,
+      disqualifyReason,
+    };
+  });
+
+  rawEntries.sort((a, b) => {
+    if (a.eligibleWinner !== b.eligibleWinner) {
+      return a.eligibleWinner ? -1 : 1;
+    }
+    const toneDiff =
+      getCompareToneRank(b.verdictTone) - getCompareToneRank(a.verdictTone);
+    if (toneDiff !== 0) return toneDiff;
+
+    const scoreA = a.copyabilityScore ?? -1;
+    const scoreB = b.copyabilityScore ?? -1;
+    if (scoreB !== scoreA) return scoreB - scoreA;
+
+    const dragA = a.selectedDelayDragBps ?? Number.POSITIVE_INFINITY;
+    const dragB = b.selectedDelayDragBps ?? Number.POSITIVE_INFINITY;
+    if (dragA !== dragB) return dragA - dragB;
+
+    const exTopA = a.exTop1PnlUsd ?? Number.NEGATIVE_INFINITY;
+    const exTopB = b.exTop1PnlUsd ?? Number.NEGATIVE_INFINITY;
+    if (exTopB !== exTopA) return exTopB - exTopA;
+
+    const pnlA = a.realizedPnlUsd ?? Number.NEGATIVE_INFINITY;
+    const pnlB = b.realizedPnlUsd ?? Number.NEGATIVE_INFINITY;
+    if (pnlB !== pnlA) return pnlB - pnlA;
+
+    return a.walletAddress.localeCompare(b.walletAddress);
+  });
+
+  const entries = rawEntries.map((entry, idx) => ({
+    ...entry,
+    rank: idx + 1,
+  }));
+
+  const delayLabel = formatDelayPresetLabel(delaySec);
+  if (entries.length === 0) {
+    return {
+      delaySec,
+      winnerAddress: null,
+      winnerReason: "Add 2 to 3 Solana wallets to compare head-to-head.",
+      entries,
+    };
+  }
+
+  const top = entries[0];
+  if (!top.eligibleWinner) {
+    return {
+      delaySec,
+      winnerAddress: null,
+      winnerReason:
+        "No clean copyable winner in this set. Every compared wallet is flagged high-risk, automated, or lacks verified data.",
+      entries,
+    };
+  }
+
+  let winnerReason: string;
+  if (entries.length === 1) {
+    winnerReason = `Cleanest wallet in this comparison with ${top.copyabilityScore}/100 (${top.verdictLabel}).`;
+  } else if (!entries[1].eligibleWinner) {
+    winnerReason = `Only clean copyable candidate (${top.copyabilityScore}/100 ${top.verdictLabel}); other compared wallet(s) disqualified (${entries[1].disqualifyReason}).`;
+  } else {
+    const runner = entries[1];
+    const parts = [
+      `Highest Copyability (${top.copyabilityScore} vs ${runner.copyabilityScore}/100, ${top.verdictLabel})`,
+    ];
+    if (
+      top.selectedDelayDragPct !== null &&
+      runner.selectedDelayDragPct !== null
+    ) {
+      parts.push(
+        `-${top.selectedDelayDragPct.toFixed(2)}% vs -${runner.selectedDelayDragPct.toFixed(2)}% drag at ${delayLabel}`
+      );
+    } else if (top.selectedDelayDragPct !== null) {
+      parts.push(
+        `measured -${top.selectedDelayDragPct.toFixed(2)}% drag at ${delayLabel}`
+      );
+    }
+    if (top.verdictTone === "green" && runner.verdictTone === "amber") {
+      parts.push("verified green cadence over amber caution");
+    }
+    winnerReason = `${parts.join("; ")}.`;
+  }
+
+  return {
+    delaySec,
+    winnerAddress: top.walletAddress,
+    winnerReason,
+    entries,
+  };
+}

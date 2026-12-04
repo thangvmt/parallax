@@ -37,6 +37,8 @@ interface TokenAuditViewProps {
   demoWalletAddresses: Set<string>;
   onSelectToken?: (tokenAddress: string) => void;
   onSelectWallet: (walletAddress: string) => void;
+  compareQueue?: string[];
+  onToggleCompare?: (walletAddress: string) => void;
 }
 
 type FilterTab = "HUMAN" | "ALL" | "BOTS" | "DUMPERS";
@@ -108,6 +110,8 @@ export function TokenAuditView({
   demoWalletAddresses,
   onSelectToken,
   onSelectWallet,
+  compareQueue = [],
+  onToggleCompare,
 }: TokenAuditViewProps) {
   const [filter, setFilter] = useState<FilterTab>(
     audit.humanCount > 0 ? "HUMAN" : "ALL"
@@ -670,13 +674,40 @@ export function TokenAuditView({
                       </td>
                       <td className="py-3.5 pl-3 pr-6 text-right">
                         {canReplay ? (
-                          <button
-                            type="button"
-                            onClick={() => onSelectWallet(trader.address)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#EEF0FF] px-3 py-1.5 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
-                          >
-                            Check Wallet <ArrowRight className="h-3 w-3" />
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {onToggleCompare ? (
+                              (() => {
+                                const inCompare = compareQueue.includes(trader.address);
+                                return (
+                                  <button
+                                    type="button"
+                                    disabled={!inCompare && compareQueue.length >= 3}
+                                    onClick={() => onToggleCompare(trader.address)}
+                                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition disabled:opacity-40 ${
+                                      inCompare
+                                        ? "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                                        : "border-slate-200 bg-white text-slate-600 hover:border-[#4F5BFF] hover:text-[#4F5BFF]"
+                                    }`}
+                                  >
+                                    {inCompare ? (
+                                      <>
+                                        <Check className="h-3 w-3" /> Added
+                                      </>
+                                    ) : (
+                                      "+ Compare"
+                                    )}
+                                  </button>
+                                );
+                              })()
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() => onSelectWallet(trader.address)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#EEF0FF] px-3 py-1.5 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
+                            >
+                              Check Wallet <ArrowRight className="h-3 w-3" />
+                            </button>
+                          </div>
                         ) : (
                           <span
                             title="Live API key required for unindexed wallets"

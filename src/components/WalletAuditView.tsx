@@ -12,6 +12,7 @@ import {
   ExternalLink,
   HelpCircle,
   Loader2,
+  Scale,
   ShieldAlert,
   TrendingUp,
   UserSearch,
@@ -39,6 +40,10 @@ interface WalletAuditViewProps {
   onSelectToken: (tokenAddress: string) => void;
   onSelectWallet: (walletAddress: string) => void;
   onAppendXray?: (trace: ApiXrayTrace) => void;
+  isInCompare?: boolean;
+  compareCount?: number;
+  onToggleCompare?: (walletAddress: string) => void;
+  onOpenCompare?: () => void;
 }
 
 interface UnmaskRow {
@@ -101,6 +106,10 @@ export function WalletAuditView({
   onSelectToken,
   onSelectWallet,
   onAppendXray,
+  isInCompare = false,
+  compareCount = 0,
+  onToggleCompare,
+  onOpenCompare,
 }: WalletAuditViewProps) {
   const [selectedDelaySec, setSelectedDelaySec] =
     useState<LatencyPresetSeconds>(30);
@@ -305,20 +314,45 @@ export function WalletAuditView({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                void exportWalletReceiptPng(
-                  audit,
-                  selectedDelaySec,
-                  demoMode ? "demo" : "live"
+            <div className="flex flex-wrap items-center gap-2">
+              {onToggleCompare ? (
+                isInCompare ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenCompare?.()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#3E4AE8] transition"
+                  >
+                    <Scale className="h-3.5 w-3.5" />
+                    In Compare ({compareCount}) &rarr;
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={compareCount >= 3}
+                    onClick={() => onToggleCompare(audit.walletAddress)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/20 disabled:opacity-40 transition"
+                  >
+                    <Scale className="h-3.5 w-3.5" />
+                    + Compare
+                  </button>
                 )
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/20 transition"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export PNG
-            </button>
+              ) : null}
+
+              <button
+                type="button"
+                onClick={() =>
+                  void exportWalletReceiptPng(
+                    audit,
+                    selectedDelaySec,
+                    demoMode ? "demo" : "live"
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/20 transition"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export PNG
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

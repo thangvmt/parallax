@@ -8,11 +8,13 @@ import {
   Layers,
   Loader2,
   Radar,
+  Scale,
   Search,
   ShieldCheck,
   Sparkles,
   Users,
   Wallet,
+  X,
 } from "lucide-react";
 import type { ApiXrayTrace } from "@/lib/coingecko-types";
 import {
@@ -22,18 +24,21 @@ import {
   formatCompactUsd,
   formatTicker,
   isBase58String,
+  parseCompareAddressesParam,
   sanitizeImageUrl,
 } from "@/lib/forensics";
 import type { RealityIndexSummary } from "@/lib/reality-index";
 import type { TrendingPoolToken } from "@/app/api/trending/route";
 import { ApiXrayDrawer } from "./ApiXrayDrawer";
 import { CleanWalletsView } from "./CleanWalletsView";
+import { CompareWalletsView } from "./CompareWalletsView";
 import { RealityIndexView } from "./RealityIndexView";
 import { TokenAuditView } from "./TokenAuditView";
 import { WalletAuditView } from "./WalletAuditView";
 
 const FEATURED_STONK_TOKEN = "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx";
 const FEATURED_HUMAN_WALLET = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
+const FEATURED_HUMAN_TOP10_WALLET = "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk";
 const FEATURED_RELAYER_WALLET = "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51";
 const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/i;
 
@@ -43,7 +48,7 @@ interface ParallaxAppProps {
   initialTokenAudit?: { audit: TokenAuditResult; xray: ApiXrayTrace[] } | null;
 }
 
-type ActiveTab = "token" | "wallet" | "watchlist" | "log";
+type ActiveTab = "token" | "wallet" | "compare" | "watchlist" | "log";
 
 export function ParallaxApp({
   initialIndex,
@@ -52,9 +57,16 @@ export function ParallaxApp({
 }: ParallaxAppProps) {
   const searchParams = useSearchParams();
 
+  const initialCompareRaw = searchParams.get("compare");
+  const initialCompareAddrs = useMemo(
+    () => parseCompareAddressesParam(initialCompareRaw),
+    [initialCompareRaw]
+  );
   const initialWallet = searchParams.get("wallet")?.trim() || "";
   const initialToken = searchParams.get("token")?.trim() || "";
-  const hasUrlTarget = Boolean(initialWallet || initialToken);
+  const hasUrlTarget = Boolean(
+    initialCompareAddrs.length > 0 || initialWallet || initialToken
+  );
   const initialAuditKind: "token" | "wallet" = initialWallet
     ? "wallet"
     : "token";
@@ -62,7 +74,11 @@ export function ParallaxApp({
     initialWallet || initialToken || FEATURED_STONK_TOKEN;
 
   const [tab, setTab] = useState<ActiveTab>(
-    initialWallet ? "wallet" : "token"
+    initialCompareAddrs.length > 0
+      ? "compare"
+      : initialWallet
+        ? "wallet"
+        : "token"
   );
   const [inputAddress, setInputAddress] = useState<string>(
     initialWallet || initialToken || ""
@@ -80,8 +96,18 @@ export function ParallaxApp({
   );
   const [xrayOpen, setXrayOpen] = useState(false);
   const [demoMode, setDemoMode] = useState(initialServerMode === "demo");
-  const [loading, setLoading] = useState(hasUrlTarget || !initialTokenAudit);
+  const [loading, setLoading] = useState(
+    initialCompareAddrs.length > 0
+      ? false
+      : hasUrlTarget || !initialTokenAudit
+  );
   const [error, setError] = useState<string | null>(null);
+  const [compareQueue, setCompareQueue] = useState<string[]>(initialCompareAddrs);
+  const [compareRequested, setCompareRequested] =
+    useState<string[]>(initialCompareAddrs);
+  const [compareRunNonce, setCompareRunNonce] = useState<number>(
+    initialCompareAddrs.length > 0 ? 1 : 0
+  );
   const [searchResults, setSearchResults] = useState<SearchTokenItem[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
@@ -93,6 +119,24 @@ export function ParallaxApp({
   const searchAbortRef = useRef<AbortController | null>(null);
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
   const mountedRef = useRef(false);
+  const walletCacheRef = useRef(
+    new Map<string, { audit: WalletAuditResult; xray: ApiXrayTrace[] }>()
+  );
+
+  const getCachedWallet = useCallback(
+    (address: string) => walletCacheRef.current.get(address),
+    []
+  );
+
+  const cacheWalletResult = useCallback(
+    (
+      address: string,
+      data: { audit: WalletAuditResult; xray: ApiXrayTrace[] }
+    ) => {
+      walletCacheRef.current.set(address, data);
+    },
+    []
+  );
 
   const demoWalletAddresses = useMemo(() => {
     const set = new Set<string>();
@@ -105,17 +149,53 @@ export function ParallaxApp({
   }, [initialIndex.cleanHumanWallets]);
 
   const syncUrlQuery = useCallback(
-    (kind: "token" | "wallet" | null, value?: string) => {
+    (kind: "token" | "wallet" | "compare" | null, value?: string) => {
       if (typeof window === "undefined") return;
       const url = new URL(window.location.href);
       url.searchParams.delete("token");
       url.searchParams.delete("wallet");
+      url.searchParams.delete("compare");
       if (kind && value) {
         url.searchParams.set(kind, value);
       }
       window.history.replaceState(null, "", `${url.pathname}${url.search}`);
     },
     []
+  );
+
+  const toggleCompareWallet = useCallback((address: string) => {
+    setCompareQueue((prev) => {
+      if (prev.includes(address)) {
+        return prev.filter((item) => item !== address);
+      }
+      if (prev.length >= 3) {
+        return prev;
+      }
+      return [...prev, address];
+    });
+  }, []);
+
+  const openCompareWith = useCallback(
+    (addresses: string[]) => {
+      activeAbortRef.current?.abort();
+      setLoading(false);
+      setError(null);
+      setSearchOpen(false);
+      setSearchHint(null);
+      const clean = addresses.filter((a) => a.trim().length > 0).slice(0, 3);
+      if (clean.length > 0) {
+        setCompareQueue(clean);
+      }
+      setCompareRequested(clean);
+      setCompareRunNonce((n) => n + 1);
+      setTab("compare");
+      if (clean.length >= 2) {
+        syncUrlQuery("compare", clean.join(","));
+      } else {
+        syncUrlQuery(null);
+      }
+    },
+    [syncUrlQuery]
   );
 
   const applyModeFromResponse = useCallback(
@@ -136,16 +216,30 @@ export function ParallaxApp({
       pushUrl = true
     ) => {
       activeAbortRef.current?.abort();
+      setError(null);
+      setSearchOpen(false);
+      setSearchHint(null);
+      setTab(targetMode);
+      setInputAddress(address);
+
+      if (targetMode === "wallet") {
+        const cached = walletCacheRef.current.get(address);
+        if (cached) {
+          setLoading(false);
+          setWalletAudit(cached.audit);
+          setXrayTraces(cached.xray);
+          if (pushUrl) {
+            syncUrlQuery("wallet", address);
+          }
+          return;
+        }
+      }
+
       const controller = new AbortController();
       activeAbortRef.current = controller;
 
       setLoading(true);
-      setError(null);
-      setSearchOpen(false);
-      setSearchHint(null);
       setXrayTraces([]);
-      setTab(targetMode);
-      setInputAddress(address);
       if (targetMode === "token") {
         setTokenAudit(null);
         setTokenIsSnapshot(false);
@@ -177,12 +271,15 @@ export function ParallaxApp({
               `Failed to check Solana ${targetMode === "wallet" ? "wallet" : "token"}.`
           );
         }
+        const nextXray = json.xray ?? [];
         if (targetMode === "wallet") {
-          setWalletAudit(json.audit as WalletAuditResult);
+          const wAudit = json.audit as WalletAuditResult;
+          walletCacheRef.current.set(address, { audit: wAudit, xray: nextXray });
+          setWalletAudit(wAudit);
         } else {
           setTokenAudit(json.audit as TokenAuditResult);
         }
-        setXrayTraces(json.xray ?? []);
+        setXrayTraces(nextXray);
       } catch (err) {
         if (controller.signal.aborted) return;
         setXrayTraces([]);
@@ -206,6 +303,10 @@ export function ParallaxApp({
         setTab(nextTab);
         return;
       }
+      if (nextTab === "compare") {
+        openCompareWith(compareQueue);
+        return;
+      }
       if (nextTab === "token") {
         setError(null);
         setTab("token");
@@ -224,7 +325,7 @@ export function ParallaxApp({
         syncUrlQuery("wallet", walletAudit.walletAddress);
       }
     },
-    [executeAudit, loading, syncUrlQuery, tokenAudit, walletAudit]
+    [compareQueue, executeAudit, loading, openCompareWith, syncUrlQuery, tokenAudit, walletAudit]
   );
 
   // Sync live vs demo mode and load live Trending Solana strip on mount
@@ -264,6 +365,10 @@ export function ParallaxApp({
     if (mountedRef.current) return;
     mountedRef.current = true;
 
+    if (initialCompareAddrs.length > 0) {
+      return;
+    }
+
     if (!hasUrlTarget && initialTokenAudit) {
       return;
     }
@@ -291,13 +396,19 @@ export function ParallaxApp({
         if (!res.ok || !json.audit) {
           throw new Error(json.error || "Failed to load Solana check.");
         }
+        const nextXray = json.xray ?? [];
         if (initialAuditKind === "wallet") {
-          setWalletAudit(json.audit as WalletAuditResult);
+          const wAudit = json.audit as WalletAuditResult;
+          walletCacheRef.current.set(initialTargetAddress, {
+            audit: wAudit,
+            xray: nextXray,
+          });
+          setWalletAudit(wAudit);
         } else {
           setTokenAudit(json.audit as TokenAuditResult);
           setTokenIsSnapshot(Boolean(json.demoMode || json.mode === "demo"));
         }
-        setXrayTraces(json.xray ?? []);
+        setXrayTraces(nextXray);
       } catch (err) {
         if (!cancelled && !controller.signal.aborted) {
           setXrayTraces([]);
@@ -318,6 +429,7 @@ export function ParallaxApp({
     applyModeFromResponse,
     hasUrlTarget,
     initialAuditKind,
+    initialCompareAddrs.length,
     initialTargetAddress,
     initialTokenAudit,
   ]);
@@ -813,7 +925,7 @@ export function ParallaxApp({
             ) : null}
 
             {/* Wallet Quick Try + Navigation Tabs */}
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">
                   <Sparkles className="h-3.5 w-3.5 text-[#4F5BFF]" /> Try wallet:
@@ -831,6 +943,24 @@ export function ParallaxApp({
                   className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-bold text-rose-800 hover:bg-rose-600 hover:text-white transition"
                 >
                   FOMO Relayer (Unmask)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openCompareWith(
+                      demoMode
+                        ? [FEATURED_HUMAN_WALLET, FEATURED_RELAYER_WALLET]
+                        : [
+                            FEATURED_HUMAN_TOP10_WALLET,
+                            FEATURED_HUMAN_WALLET,
+                            FEATURED_RELAYER_WALLET,
+                          ]
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-[#EEF0FF] px-3 py-1 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
+                >
+                  <Scale className="h-3 w-3" />
+                  {demoMode ? "Compare 2 Wallets" : "Compare 3 Wallets"}
                 </button>
               </div>
 
@@ -861,6 +991,20 @@ export function ParallaxApp({
                 </button>
                 <button
                   type="button"
+                  onClick={() => switchTab("compare")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                    tab === "compare"
+                      ? "bg-[#181C2E] text-white"
+                      : "text-slate-600 hover:text-[#181C2E]"
+                  }`}
+                >
+                  <Scale className="h-3.5 w-3.5" />
+                  {compareQueue.length > 0
+                    ? `Compare (${compareQueue.length})`
+                    : "Compare"}
+                </button>
+                <button
+                  type="button"
                   onClick={() => switchTab("watchlist")}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
                     tab === "watchlist"
@@ -886,6 +1030,49 @@ export function ParallaxApp({
               </div>
             </div>
           </section>
+
+          {/* Queued Compare Selection Strip */}
+          {compareQueue.length > 0 && tab !== "compare" ? (
+            <div className="ceramic-card rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 border border-indigo-200/80 bg-[#FAFBFF]">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1 font-bold text-[#4F5BFF]">
+                  <Scale className="h-3.5 w-3.5" /> Compare Queue ({compareQueue.length}/3):
+                </span>
+                {compareQueue.map((addr) => (
+                  <span
+                    key={addr}
+                    className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-white px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#181C2E]"
+                  >
+                    {addr.slice(0, 5)}...{addr.slice(-4)}
+                    <button
+                      type="button"
+                      onClick={() => toggleCompareWallet(addr)}
+                      aria-label={`Remove ${addr} from compare queue`}
+                      className="text-slate-400 hover:text-rose-600"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCompareQueue([])}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 px-2 py-1"
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openCompareWith(compareQueue)}
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#4F5BFF] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#3E4AE8] transition"
+                >
+                  Compare Selected ({compareQueue.length}/3) &rarr;
+                </button>
+              </div>
+            </div>
+          ) : null}
 
           {/* Active Workspace (strictly hides stale results whenever error != null) */}
           {loading ? (
@@ -925,6 +1112,23 @@ export function ParallaxApp({
                 </button>
               </div>
             </div>
+          ) : tab === "compare" ? (
+            <CompareWalletsView
+              key={compareRunNonce}
+              demoMode={demoMode}
+              requestedAddresses={compareRequested}
+              runNonce={compareRunNonce}
+              getCachedWallet={getCachedWallet}
+              onCacheWallet={cacheWalletResult}
+              onSyncCompareUrl={(addrs) =>
+                addrs.length >= 2
+                  ? syncUrlQuery("compare", addrs.join(","))
+                  : syncUrlQuery(null)
+              }
+              onUpdateXray={(traces) => setXrayTraces(traces)}
+              onInspectWallet={(addr) => void executeAudit("wallet", addr)}
+              onSyncQueue={(addrs) => setCompareQueue(addrs)}
+            />
           ) : tab === "watchlist" ? (
             <CleanWalletsView
               summary={initialIndex}
@@ -932,6 +1136,8 @@ export function ParallaxApp({
               onSelectToken={(addr) => void executeAudit("token", addr)}
               onSelectWallet={(addr) => void executeAudit("wallet", addr)}
               onOpenScanLog={() => switchTab("log")}
+              compareQueue={compareQueue}
+              onToggleCompare={toggleCompareWallet}
             />
           ) : tab === "log" ? (
             <RealityIndexView
@@ -953,6 +1159,8 @@ export function ParallaxApp({
               demoWalletAddresses={demoWalletAddresses}
               onSelectToken={(mint) => void executeAudit("token", mint)}
               onSelectWallet={(addr) => void executeAudit("wallet", addr)}
+              compareQueue={compareQueue}
+              onToggleCompare={toggleCompareWallet}
             />
           ) : tab === "wallet" && walletAudit ? (
             <WalletAuditView
@@ -964,6 +1172,10 @@ export function ParallaxApp({
               onAppendXray={(trace) =>
                 setXrayTraces((prev) => [trace, ...prev])
               }
+              isInCompare={compareQueue.includes(walletAudit.walletAddress)}
+              compareCount={compareQueue.length}
+              onToggleCompare={toggleCompareWallet}
+              onOpenCompare={() => openCompareWith(compareQueue)}
             />
           ) : (
             <div className="ceramic-card rounded-[22px] p-10 text-center space-y-3">

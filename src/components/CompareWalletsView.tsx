@@ -1,0 +1,1607 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  HelpCircle,
+  Loader2,
+  Scale,
+  Share2,
+  Sparkles,
+  Trophy,
+  X,
+  XCircle,
+} from "lucide-react";
+import type { ApiXrayTrace } from "@/lib/coingecko-types";
+import {
+  type LatencyPresetSeconds,
+  type PreBuyCheckStatus,
+  type WalletAuditResult,
+  buildGmgnWalletUrl,
+  buildSolscanAccountUrl,
+  formatCompactUsd,
+  formatTicker,
+  isBase58String,
+  rankComparedWallets,
+} from "@/lib/forensics";
+
+const LIVE_SHOWDOWN_WALLETS = [
+  "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk",
+  "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
+  "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51",
+];
+
+const DEMO_SHOWDOWN_WALLETS = [
+  "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
+  "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51",
+];
+
+const SLOT_COLORS = [
+  {
+    stroke: "#10B981",
+    bg: "bg-emerald-500",
+    lightBg: "bg-emerald-50",
+    text: "text-emerald-700",
+    border: "border-emerald-200",
+    label: "Wallet A",
+  },
+  {
+    stroke: "#4F5BFF",
+    bg: "bg-[#4F5BFF]",
+    lightBg: "bg-[#EEF0FF]",
+    text: "text-[#4F5BFF]",
+    border: "border-indigo-200",
+    label: "Wallet B",
+  },
+  {
+    stroke: "#E11D48",
+    bg: "bg-rose-500",
+    lightBg: "bg-rose-50",
+    text: "text-rose-700",
+    border: "border-rose-200",
+    label: "Wallet C",
+  },
+] as const;
+
+const DELAY_OPTIONS: LatencyPresetSeconds[] = [10, 30, 60, 180];
+const COPY_SIZE_OPTIONS = [500, 1000, 5000];
+const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/i;
+
+interface CompareSlotResult {
+  address: string;
+  slotIndex: number;
+  status: "ok" | "error";
+  audit?: WalletAuditResult;
+  error?: string;
+}
+
+interface CompareWalletsViewProps {
+  demoMode: boolean;
+  requestedAddresses: string[];
+  runNonce: number;
+  getCachedWallet: (
+    address: string
+  ) => { audit: WalletAuditResult; xray: ApiXrayTrace[] } | undefined;
+  onCacheWallet: (
+    address: string,
+    data: { audit: WalletAuditResult; xray: ApiXrayTrace[] }
+  ) => void;
+  onSyncCompareUrl: (addresses: string[]) => void;
+  onUpdateXray: (traces: ApiXrayTrace[]) => void;
+  onInspectWallet: (address: string) => void;
+  onSyncQueue: (addresses: string[]) => void;
+}
+
+function shortAddr(address: string): string {
+  if (address.length <= 12) return address;
+  return `${address.slice(0, 5)}...${address.slice(-4)}`;
+}
+
+function formatDelayLabel(delaySec: LatencyPresetSeconds): string {
+  return delaySec === 180 ? "+3m" : `+${delaySec}s`;
+}
+
+function formatDragDollarCost(copySizeUsd: number, dragBps: number | null): string {
+  if (dragBps === null || !Number.isFinite(dragBps)) return "-";
+  const cost = (copySizeUsd * dragBps) / 10_000;
+  if (cost >= 10) return `-$${Math.round(cost).toLocaleString("en-US")}`;
+  return `-$${cost.toFixed(2)}`;
+}
+
+function checkStatusBadge(status: PreBuyCheckStatus) {
+  switch (status) {
+    case "pass":
+      return {
+        cls: "bg-emerald-50 text-emerald-700 border-emerald-200",
+        label: "PASS",
+        Icon: CheckCircle2,
+      };
+    case "fail":
+      return {
+        cls: "bg-rose-50 text-rose-700 border-rose-200",
+        label: "FLAG",
+        Icon: XCircle,
+      };
+    case "warn":
+      return {
+        cls: "bg-amber-50 text-amber-700 border-amber-200",
+        label: "WARN",
+        Icon: AlertTriangle,
+      };
+    default:
+      return {
+        cls: "bg-slate-100 text-slate-600 border-slate-200",
+        label: "N/A",
+        Icon: HelpCircle,
+      };
+  }
+}
+
+function verdictPillClass(tone: WalletAuditResult["verdictTone"]): string {
+  switch (tone) {
+    case "green":
+      return "bg-emerald-50 text-emerald-700 border-emerald-200";
+    case "amber":
+      return "bg-amber-50 text-amber-700 border-amber-200";
+    case "red":
+      return "bg-rose-50 text-rose-700 border-rose-200";
+    default:
+      return "bg-slate-100 text-slate-600 border-slate-200";
+  }
+}
+
+function toThreeInputs(addresses: string[]): [string, string, string] {
+  return [addresses[0] ?? "", addresses[1] ?? "", addresses[2] ?? ""];
+}
+
+function validateCompareInputs(rawInputs: string[]): {
+  error: string | null;
+  validSlots: Array<{ addr: string; idx: number }>;
+} {
+  const nonEmptySlots = [rawInputs[0] ?? "", rawInputs[1] ?? "", rawInputs[2] ?? ""]
+    .map((val, idx) => ({ addr: val.trim(), idx }))
+    .filter((item) => item.addr.length > 0);
+
+  if (nonEmptySlots.length === 0) {
+    return { error: null, validSlots: [] };
+  }
+
+  for (const item of nonEmptySlots) {
+    const slotName = SLOT_COLORS[item.idx]?.label ?? `Wallet ${item.idx + 1}`;
+    if (EVM_ADDRESS_RE.test(item.addr)) {
+      return {
+        error: `${slotName} is an EVM (0x) address. Parallax compares Solana wallets only.`,
+        validSlots: [],
+      };
+    }
+    if (!isBase58String(item.addr, 32, 44)) {
+      return {
+        error: `${slotName} is not a valid Solana wallet address.`,
+        validSlots: [],
+      };
+    }
+  }
+
+  const seen = new Set<string>();
+  for (const item of nonEmptySlots) {
+    if (seen.has(item.addr)) {
+      return {
+        error: `Duplicate wallet detected (${shortAddr(item.addr)}). Enter 2 to 3 distinct Solana wallets.`,
+        validSlots: [],
+      };
+    }
+    seen.add(item.addr);
+  }
+
+  if (nonEmptySlots.length < 2) {
+    return {
+      error: "Enter at least 2 distinct Solana wallet addresses to compare.",
+      validSlots: [],
+    };
+  }
+
+  return { error: null, validSlots: nonEmptySlots };
+}
+
+async function fetchWalletCompareSlots(
+  validSlots: Array<{ addr: string; idx: number }>,
+  getCachedWallet: (
+    address: string
+  ) => { audit: WalletAuditResult; xray: ApiXrayTrace[] } | undefined,
+  onCacheWallet: (
+    address: string,
+    data: { audit: WalletAuditResult; xray: ApiXrayTrace[] }
+  ) => void,
+  signal: AbortSignal
+): Promise<{
+  nextResults: CompareSlotResult[];
+  mergedXray: ApiXrayTrace[];
+}> {
+  const settled = await Promise.allSettled(
+    validSlots.map(async (item): Promise<{
+      slotIndex: number;
+      address: string;
+      audit: WalletAuditResult;
+      xray: ApiXrayTrace[];
+    }> => {
+      const cached = getCachedWallet(item.addr);
+      if (cached) {
+        return {
+          slotIndex: item.idx,
+          address: item.addr,
+          audit: cached.audit,
+          xray: cached.xray,
+        };
+      }
+
+      const res = await fetch(
+        `/api/audit/wallet?address=${encodeURIComponent(item.addr)}`,
+        { signal }
+      );
+      const json = (await res.json()) as {
+        audit?: WalletAuditResult;
+        xray?: ApiXrayTrace[];
+        error?: string;
+      };
+      if (!res.ok || !json.audit) {
+        throw new Error(
+          json.error || `Failed to audit Solana wallet (${res.status}).`
+        );
+      }
+      const xray = Array.isArray(json.xray) ? json.xray : [];
+      return {
+        slotIndex: item.idx,
+        address: item.addr,
+        audit: json.audit,
+        xray,
+      };
+    })
+  );
+
+  const nextResults: CompareSlotResult[] = [];
+  const mergedXray: ApiXrayTrace[] = [];
+
+  if (signal.aborted) {
+    return { nextResults, mergedXray };
+  }
+
+  settled.forEach((outcome, i) => {
+    const slotItem = validSlots[i];
+    if (outcome.status === "fulfilled") {
+      onCacheWallet(outcome.value.address, {
+        audit: outcome.value.audit,
+        xray: outcome.value.xray,
+      });
+      mergedXray.push(...outcome.value.xray);
+      nextResults.push({
+        address: outcome.value.address,
+        slotIndex: outcome.value.slotIndex,
+        status: "ok",
+        audit: outcome.value.audit,
+      });
+    } else {
+      const reason = outcome.reason;
+      const message =
+        reason instanceof Error ? reason.message : "Failed to check wallet.";
+      nextResults.push({
+        address: slotItem.addr,
+        slotIndex: slotItem.idx,
+        status: "error",
+        error: message,
+      });
+    }
+  });
+
+  return { nextResults, mergedXray };
+}
+
+export function CompareWalletsView({
+  demoMode,
+  requestedAddresses,
+  runNonce,
+  getCachedWallet,
+  onCacheWallet,
+  onSyncCompareUrl,
+  onUpdateXray,
+  onInspectWallet,
+  onSyncQueue,
+}: CompareWalletsViewProps) {
+  const initialInputs = toThreeInputs(requestedAddresses);
+  const initialCheck = validateCompareInputs(initialInputs);
+  const shouldAutoRunOnMount =
+    runNonce > 0 &&
+    initialCheck.error === null &&
+    initialCheck.validSlots.length >= 2;
+  const initialValidationMessage =
+    requestedAddresses.filter((a) => a.trim().length > 0).length === 1
+      ? "1 wallet prefilled below — add at least 1 more Solana wallet or click Load Showdown to compare."
+      : initialCheck.error;
+
+  const [inputs, setInputs] = useState<[string, string, string]>(initialInputs);
+  const [selectedDelaySec, setSelectedDelaySec] =
+    useState<LatencyPresetSeconds>(30);
+  const [copySizeUsd, setCopySizeUsd] = useState<number>(1000);
+  const [loading, setLoading] = useState(shouldAutoRunOnMount);
+  const [validationError, setValidationError] = useState<string | null>(
+    initialValidationMessage
+  );
+  const [slotResults, setSlotResults] = useState<CompareSlotResult[]>([]);
+  const [activeAddresses, setActiveAddresses] = useState<string[]>(() =>
+    shouldAutoRunOnMount ? initialCheck.validSlots.map((s) => s.addr) : []
+  );
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const initialAutoRanRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const copyText = useCallback(async (text: string, tag: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(tag);
+      setTimeout(() => {
+        setCopiedKey((prev) => (prev === tag ? null : prev));
+      }, 1_800);
+    } catch {
+      // Clipboard blocked in restricted context
+    }
+  }, []);
+
+  const runCompare = useCallback(
+    async (rawInputs: string[]) => {
+      const normalized = [rawInputs[0] ?? "", rawInputs[1] ?? "", rawInputs[2] ?? ""] as [
+        string,
+        string,
+        string,
+      ];
+      setInputs(normalized);
+
+      const hasAny = normalized.some((v) => v.trim().length > 0);
+      if (!hasAny) {
+        setValidationError(
+          "Enter at least 2 distinct Solana wallet addresses to compare."
+        );
+        return;
+      }
+
+      const check = validateCompareInputs(normalized);
+      if (check.error) {
+        setValidationError(check.error);
+        return;
+      }
+
+      const validAddresses = check.validSlots.map((item) => item.addr);
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      setValidationError(null);
+      setLoading(true);
+      setActiveAddresses(validAddresses);
+      onSyncCompareUrl(validAddresses);
+      onSyncQueue(validAddresses);
+
+      const { nextResults, mergedXray } = await fetchWalletCompareSlots(
+        check.validSlots,
+        getCachedWallet,
+        onCacheWallet,
+        controller.signal
+      );
+      if (controller.signal.aborted) {
+        return;
+      }
+      setSlotResults(nextResults);
+      onUpdateXray(mergedXray);
+      setLoading(false);
+    },
+    [getCachedWallet, onCacheWallet, onSyncCompareUrl, onSyncQueue, onUpdateXray]
+  );
+
+  useEffect(() => {
+    if (!shouldAutoRunOnMount || initialAutoRanRef.current) {
+      return;
+    }
+    const autoCheck = validateCompareInputs(toThreeInputs(requestedAddresses));
+    if (autoCheck.error || autoCheck.validSlots.length < 2) {
+      return;
+    }
+    initialAutoRanRef.current = true;
+
+    let cancelled = false;
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    void (async () => {
+      const { nextResults, mergedXray } = await fetchWalletCompareSlots(
+        autoCheck.validSlots,
+        getCachedWallet,
+        onCacheWallet,
+        controller.signal
+      );
+      if (cancelled || controller.signal.aborted) {
+        return;
+      }
+      setSlotResults(nextResults);
+      onUpdateXray(mergedXray);
+      setLoading(false);
+    })();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [
+    getCachedWallet,
+    onCacheWallet,
+    onUpdateXray,
+    requestedAddresses,
+    shouldAutoRunOnMount,
+  ]);
+
+  const okSlots = useMemo(
+    () =>
+      slotResults.filter(
+        (s): s is CompareSlotResult & { status: "ok"; audit: WalletAuditResult } =>
+          s.status === "ok" && Boolean(s.audit)
+      ),
+    [slotResults]
+  );
+
+  const errorSlots = useMemo(
+    () => slotResults.filter((s) => s.status === "error"),
+    [slotResults]
+  );
+
+  const okAudits = useMemo(() => okSlots.map((s) => s.audit), [okSlots]);
+
+  const slotIndexByAddress = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const slot of slotResults) {
+      map.set(slot.address, slot.slotIndex);
+    }
+    return map;
+  }, [slotResults]);
+
+  const auditByAddress = useMemo(() => {
+    const map = new Map<string, WalletAuditResult>();
+    for (const slot of okSlots) {
+      map.set(slot.address, slot.audit);
+    }
+    return map;
+  }, [okSlots]);
+
+  const ranking = useMemo(
+    () => rankComparedWallets(okAudits, selectedDelaySec),
+    [okAudits, selectedDelaySec]
+  );
+
+  const winnerAudit = ranking.winnerAddress
+    ? auditByAddress.get(ranking.winnerAddress) ?? null
+    : null;
+  const winnerEntry = ranking.winnerAddress
+    ? ranking.entries.find((e) => e.walletAddress === ranking.winnerAddress) ?? null
+    : null;
+
+  const minMeasuredDragBps = useMemo(() => {
+    let minVal: number | null = null;
+    for (const entry of ranking.entries) {
+      if (entry.selectedDelayDragBps !== null) {
+        if (minVal === null || entry.selectedDelayDragBps < minVal) {
+          minVal = entry.selectedDelayDragBps;
+        }
+      }
+    }
+    return minVal;
+  }, [ranking.entries]);
+
+  const maxChartDragPct = useMemo(() => {
+    let peak = 0;
+    for (const slot of okSlots) {
+      for (const preset of slot.audit.latencyPresets) {
+        if (preset.dragPct !== null && preset.dragPct > peak) {
+          peak = preset.dragPct;
+        }
+      }
+    }
+    return Math.max(0.5, peak * 1.2);
+  }, [okSlots]);
+
+  const showdownPreset = demoMode ? DEMO_SHOWDOWN_WALLETS : LIVE_SHOWDOWN_WALLETS;
+  const selectedDelayLabel = formatDelayLabel(selectedDelaySec);
+
+  function handleFormSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    void runCompare(inputs);
+  }
+
+  function handleLoadPreset() {
+    const presetInputs = toThreeInputs(showdownPreset);
+    void runCompare(presetInputs);
+  }
+
+  function handleShareCompare() {
+    if (typeof window === "undefined" || activeAddresses.length < 2) return;
+    const shareUrl = `${window.location.origin}/?compare=${activeAddresses.join(",")}`;
+    void copyText(shareUrl, "share-link");
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Input & Preset Bar */}
+      <section className="ceramic-card rounded-[22px] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF0FF] border border-indigo-200 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#4F5BFF]">
+                <Scale className="h-3 w-3" /> Head-to-Head Wallet Compare
+              </span>
+              {demoMode ? (
+                <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800">
+                  Demo Mode (2 Offline Wallets)
+                </span>
+              ) : null}
+            </div>
+            <h2 className="text-lg sm:text-xl font-extrabold text-[#181C2E]">
+              Compare 2–3 Solana wallets before picking who to copy
+            </h2>
+            <p className="text-xs text-slate-500">
+              Overlays real +10s to +3m 1m-OHLCV slippage decay curves and rejects shared relayers, bots &amp; unverified PnL.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleLoadPreset}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-600 hover:text-white disabled:opacity-50 transition"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {demoMode
+                ? "Load Demo Showdown (Human Whale vs Relayer)"
+                : "Load $STONK Showdown (#10 vs #6 vs Relayer)"}
+            </button>
+            {activeAddresses.length >= 2 ? (
+              <button
+                type="button"
+                onClick={handleShareCompare}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#181C2E] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+              >
+                {copiedKey === "share-link" ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                ) : (
+                  <Share2 className="h-3.5 w-3.5" />
+                )}
+                {copiedKey === "share-link" ? "Copied Link" : "Copy Share Link"}
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        <form onSubmit={handleFormSubmit} className="space-y-3">
+          <div className="grid gap-3 md:grid-cols-3">
+            {[0, 1, 2].map((slotIdx) => {
+              const meta = SLOT_COLORS[slotIdx];
+              const value = inputs[slotIdx];
+              return (
+                <div
+                  key={meta.label}
+                  className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 focus-within:border-[#4F5BFF] focus-within:bg-white transition"
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <label
+                      htmlFor={`compare-slot-${slotIdx}`}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500"
+                    >
+                      <span className={`h-2 w-2 rounded-full ${meta.bg}`} />
+                      {meta.label}
+                      {slotIdx === 2 ? (
+                        <span className="text-slate-400 font-semibold">(Optional)</span>
+                      ) : null}
+                    </label>
+                    {value ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = [...inputs] as [string, string, string];
+                          next[slotIdx] = "";
+                          setInputs(next);
+                        }}
+                        aria-label={`Clear ${meta.label}`}
+                        className="text-slate-400 hover:text-slate-700 p-0.5"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    ) : null}
+                  </div>
+                  <input
+                    id={`compare-slot-${slotIdx}`}
+                    type="text"
+                    value={value}
+                    onChange={(e) => {
+                      const next = [...inputs] as [string, string, string];
+                      next[slotIdx] = e.target.value;
+                      setInputs(next);
+                      setValidationError(null);
+                    }}
+                    placeholder={`Paste Solana ${meta.label.toLowerCase()}...`}
+                    className="w-full bg-transparent font-mono text-xs text-[#181C2E] placeholder:text-slate-400 focus:outline-none"
+                  />
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+                  <Clock className="h-3 w-3 text-[#4F5BFF]" /> Delay:
+                </span>
+                {DELAY_OPTIONS.map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => setSelectedDelaySec(sec)}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-bold tabular-nums transition ${
+                      selectedDelaySec === sec
+                        ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
+                        : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                    }`}
+                  >
+                    {formatDelayLabel(sec)}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+                  Size:
+                </span>
+                {COPY_SIZE_OPTIONS.map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => setCopySizeUsd(sz)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-bold tabular-nums transition ${
+                      copySizeUsd === sz
+                        ? "bg-[#181C2E] text-white"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    ${sz.toLocaleString("en-US")}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#4F5BFF] px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#3E4AE8] disabled:opacity-50 transition"
+            >
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Scale className="h-4 w-4" />
+              )}
+              {loading ? "Comparing..." : "Compare Wallets"}
+            </button>
+          </div>
+        </form>
+
+        {validationError ? (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-800 flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+            <span>{validationError}</span>
+          </div>
+        ) : null}
+      </section>
+
+      {/* Loading Indicator */}
+      {loading ? (
+        <div className="ceramic-card rounded-[22px] p-10 flex flex-col items-center justify-center gap-3 text-slate-500">
+          <Loader2 className="h-7 w-7 animate-spin text-[#4F5BFF]" />
+          <p className="text-sm font-semibold">
+            {demoMode
+              ? "Loading verified offline comparison snapshots..."
+              : "Fetching live CoinGecko wallet PnL, swaps & 1m OHLCV curves in parallel..."}
+          </p>
+        </div>
+      ) : null}
+
+      {/* Per-Slot Partial Error Banners */}
+      {!loading && errorSlots.length > 0 ? (
+        <div className="space-y-2">
+          {errorSlots.map((slot) => {
+            const slotMeta = SLOT_COLORS[slot.slotIndex] ?? SLOT_COLORS[0];
+            return (
+              <div
+                key={`${slot.slotIndex}-${slot.address}`}
+                className="rounded-2xl border border-rose-200 bg-rose-50/80 px-5 py-3 text-xs font-semibold text-rose-800 flex items-start gap-2.5"
+              >
+                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                <div>
+                  <strong className="font-bold">
+                    {slotMeta.label} ({shortAddr(slot.address)}):
+                  </strong>{" "}
+                  {slot.error}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {/* Empty Initial State */}
+      {!loading && slotResults.length === 0 && !validationError ? (
+        <section className="ceramic-card rounded-[22px] p-8 text-center space-y-3">
+          <p className="text-sm font-bold text-[#181C2E]">
+            Paste 2–3 Solana wallets above, queue candidates from Watchlist, or run our instant showdown.
+          </p>
+          <p className="text-xs text-slate-500 max-w-xl mx-auto">
+            See side-by-side Copyability Score, 1m-OHLCV slippage decay at +10s/+30s/+60s/+3m, ex-Top1 skill, and relayer/bot disqualification.
+          </p>
+          <button
+            type="button"
+            onClick={handleLoadPreset}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-4 py-2 text-xs font-bold text-white hover:bg-[#3E4AE8] transition"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {demoMode
+              ? "Run Demo Showdown (Human Whale vs Relayer)"
+              : "Run $STONK Showdown (#10 vs #6 vs Relayer)"}
+          </button>
+        </section>
+      ) : null}
+
+      {/* Winner Summary Banner */}
+      {!loading && okAudits.length > 0 ? (
+        <section className="navy-card rounded-[22px] p-6 text-white space-y-4 tabular-nums">
+          {winnerAudit && winnerEntry ? (
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                    <Trophy className="h-3.5 w-3.5" />
+                    Top Copyable Pick at {selectedDelayLabel}
+                  </span>
+                  <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-slate-200">
+                    {winnerAudit.verdictLabel}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h3 className="font-mono text-xl font-extrabold text-white">
+                    {shortAddr(winnerAudit.walletAddress)}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyText(winnerAudit.walletAddress, "winner-addr")
+                    }
+                    className="inline-flex items-center gap-1 rounded bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-slate-200 hover:bg-white/20"
+                  >
+                    {copiedKey === "winner-addr" ? (
+                      <Check className="h-3 w-3 text-emerald-300" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    {copiedKey === "winner-addr" ? "Copied" : "Copy"}
+                  </button>
+                </div>
+
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-2xl">
+                  {ranking.winnerReason}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-5 shrink-0">
+                <div>
+                  <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                    Score
+                  </div>
+                  <div className="text-2xl font-extrabold text-emerald-300">
+                    {winnerEntry.copyabilityScore ?? "N/A"}
+                    <span className="text-sm text-slate-400">/100</span>
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                    {selectedDelayLabel} Drag
+                  </div>
+                  <div className="text-2xl font-extrabold text-white">
+                    {winnerEntry.selectedDelayDragPct !== null
+                      ? `-${winnerEntry.selectedDelayDragPct.toFixed(2)}%`
+                      : "N/A"}
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-300">
+                    {formatDragDollarCost(
+                      copySizeUsd,
+                      winnerEntry.selectedDelayDragBps
+                    )}{" "}
+                    on ${copySizeUsd.toLocaleString("en-US")}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                    Ex-Top1 PnL
+                  </div>
+                  <div className="text-2xl font-extrabold text-emerald-300">
+                    {formatCompactUsd(winnerEntry.exTop1PnlUsd, true)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onInspectWallet(winnerAudit.walletAddress)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#3E4AE8] transition"
+                >
+                  Inspect Full Wallet <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/20 border border-rose-400/40 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-rose-300">
+                <AlertTriangle className="h-3.5 w-3.5" />
+                No Clean Copyable Winner
+              </span>
+              <h3 className="text-lg font-extrabold text-white">
+                {ranking.winnerReason}
+              </h3>
+              <p className="text-xs text-slate-300">
+                Do not copy raw leaderboard PnL blindly when shared relayers, automated bots, or missing OHLCV coverage disqualify every candidate.
+              </p>
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {/* Overlay SVG Copy-Delay Comparison Chart */}
+      {!loading && okAudits.length > 0 ? (
+        <section className="ceramic-card rounded-[22px] p-5 sm:p-6 space-y-4 tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-extrabold text-[#181C2E]">
+                Overlay Copy-Delay Execution Curve (+0s to +3m)
+              </h3>
+              <p className="text-xs text-slate-500">
+                Higher curve = steeper adverse fill drag from CoinGecko 1m OHLCV candles. Click any delay column to compare dollar cost.
+              </p>
+            </div>
+            <span className="rounded-full bg-[#EEF0FF] border border-indigo-200 px-3 py-1 font-mono text-[11px] font-bold text-[#4F5BFF]">
+              Active Horizon: {selectedDelayLabel} (${copySizeUsd.toLocaleString("en-US")})
+            </span>
+          </div>
+
+          {(() => {
+            const W = 600;
+            const H = 195;
+            const topY = 26;
+            const bottomY = 154;
+            const innerH = bottomY - topY;
+            const xPositions = [62, 184, 306, 428, 550];
+            const columns: Array<{
+              delaySec: LatencyPresetSeconds | null;
+              label: string;
+              x: number;
+            }> = [
+              { delaySec: null, label: "+0s", x: xPositions[0] },
+              { delaySec: 10, label: "+10s", x: xPositions[1] },
+              { delaySec: 30, label: "+30s", x: xPositions[2] },
+              { delaySec: 60, label: "+60s", x: xPositions[3] },
+              { delaySec: 180, label: "+3m", x: xPositions[4] },
+            ];
+
+            const activeCol = columns.find((c) => c.delaySec === selectedDelaySec);
+            const gridRatios = [0, 0.5, 1];
+
+            const walletCurves = ranking.entries.map((entry) => {
+              const audit = auditByAddress.get(entry.walletAddress)!;
+              const slotIdx = slotIndexByAddress.get(entry.walletAddress) ?? 0;
+              const color = SLOT_COLORS[slotIdx % SLOT_COLORS.length];
+
+              const points: Array<{
+                delaySec: LatencyPresetSeconds | null;
+                x: number;
+                y: number;
+                dragPct: number;
+              }> = [{ delaySec: null, x: xPositions[0], y: bottomY, dragPct: 0 }];
+
+              DELAY_OPTIONS.forEach((sec, idx) => {
+                const preset = audit.latencyPresets.find((p) => p.delaySec === sec);
+                if (preset && preset.dragPct !== null) {
+                  const clamped = Math.min(
+                    1,
+                    Math.max(0, preset.dragPct / maxChartDragPct)
+                  );
+                  const y = bottomY - clamped * innerH;
+                  points.push({
+                    delaySec: sec,
+                    x: xPositions[idx + 1],
+                    y,
+                    dragPct: preset.dragPct,
+                  });
+                }
+              });
+
+              return {
+                entry,
+                audit,
+                color,
+                points,
+                hasCurve: points.length >= 2 && entry.uniqueMeasuredTxCount > 0,
+              };
+            });
+
+            const anyMeasuredCurve = walletCurves.some((c) => c.hasCurve);
+
+            return (
+              <div className="space-y-3">
+                {!anyMeasuredCurve ? (
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 px-5 py-6 text-center text-xs font-medium text-slate-500">
+                    None of the loaded wallets had recent 1m OHLCV candles to plot a delay curve.
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-slate-200/80 bg-[#FAFBFF] p-3 sm:p-4">
+                    <svg
+                      viewBox={`0 0 ${W} ${H}`}
+                      className="w-full h-auto overflow-visible"
+                      role="img"
+                      aria-label="Side-by-side copy-delay slippage comparison curve"
+                    >
+                      {gridRatios.map((ratio) => {
+                        const y = bottomY - ratio * innerH;
+                        const val = ratio * maxChartDragPct;
+                        return (
+                          <g key={ratio}>
+                            <line
+                              x1={48}
+                              y1={y}
+                              x2={572}
+                              y2={y}
+                              stroke="#E2E8F0"
+                              strokeWidth="1"
+                              strokeDasharray={ratio === 0 ? undefined : "4 4"}
+                            />
+                            <text
+                              x={42}
+                              y={y + 4}
+                              textAnchor="end"
+                              className="fill-slate-400 font-mono text-[10px]"
+                            >
+                              {val === 0 ? "0%" : `-${val.toFixed(1)}%`}
+                            </text>
+                          </g>
+                        );
+                      })}
+
+                      {activeCol ? (
+                        <line
+                          x1={activeCol.x}
+                          y1={topY - 6}
+                          x2={activeCol.x}
+                          y2={bottomY + 6}
+                          stroke="#4F5BFF"
+                          strokeOpacity="0.35"
+                          strokeWidth="1.5"
+                          strokeDasharray="4 4"
+                        />
+                      ) : null}
+
+                      {walletCurves.map((curve) => {
+                        if (!curve.hasCurve) return null;
+                        const polyPts = curve.points
+                          .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+                          .join(" ");
+                        return (
+                          <g key={curve.entry.walletAddress}>
+                            <polyline
+                              fill="none"
+                              stroke={curve.color.stroke}
+                              strokeWidth={curve.entry.rank === 1 ? "3" : "2.25"}
+                              strokeDasharray={
+                                curve.entry.eligibleWinner ? undefined : "5 4"
+                              }
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              points={polyPts}
+                            />
+                            {curve.points.map((pt) => {
+                              const isSelected = pt.delaySec === selectedDelaySec;
+                              return (
+                                <g
+                                  key={`${curve.entry.walletAddress}-${pt.delaySec ?? "0"}`}
+                                  className={pt.delaySec ? "cursor-pointer" : undefined}
+                                  onClick={() => {
+                                    if (pt.delaySec) {
+                                      setSelectedDelaySec(pt.delaySec);
+                                    }
+                                  }}
+                                >
+                                  {isSelected ? (
+                                    <circle
+                                      cx={pt.x}
+                                      cy={pt.y}
+                                      r="8"
+                                      fill={curve.color.stroke}
+                                      fillOpacity="0.18"
+                                    />
+                                  ) : null}
+                                  <circle
+                                    cx={pt.x}
+                                    cy={pt.y}
+                                    r={isSelected ? "5" : "3.75"}
+                                    fill={curve.color.stroke}
+                                    stroke="#FFFFFF"
+                                    strokeWidth="1.75"
+                                  />
+                                </g>
+                              );
+                            })}
+                          </g>
+                        );
+                      })}
+
+                      {columns.map((col) => {
+                        const isActive = col.delaySec === selectedDelaySec;
+                        return (
+                          <g
+                            key={col.label}
+                            className={col.delaySec ? "cursor-pointer" : undefined}
+                            onClick={() => {
+                              if (col.delaySec) {
+                                setSelectedDelaySec(col.delaySec);
+                              }
+                            }}
+                          >
+                            <text
+                              x={col.x}
+                              y={H - 12}
+                              textAnchor="middle"
+                              className={`text-[11px] font-bold ${
+                                isActive ? "fill-[#4F5BFF]" : "fill-slate-500"
+                              }`}
+                            >
+                              {col.label}
+                            </text>
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  </div>
+                )}
+
+                {/* Legend Strip */}
+                <div className="flex flex-wrap items-center gap-3">
+                  {walletCurves.map((c) => (
+                    <div
+                      key={c.entry.walletAddress}
+                      className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs ${c.color.border} ${c.color.lightBg}`}
+                    >
+                      <span
+                        className="h-2.5 w-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: c.color.stroke }}
+                      />
+                      <span className="font-mono font-bold text-[#181C2E]">
+                        {shortAddr(c.entry.walletAddress)}
+                      </span>
+                      <span className="font-bold text-slate-600">
+                        ({c.entry.copyabilityScore ?? "N/A"}/100)
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-500">
+                        {c.hasCurve
+                          ? `n=${c.entry.uniqueMeasuredTxCount}/${c.entry.uniqueRecentTxCount} txs · ${
+                              c.entry.selectedDelayDragPct !== null
+                                ? `-${c.entry.selectedDelayDragPct.toFixed(2)}%`
+                                : "N/A"
+                            }`
+                          : "No 1m OHLCV candles"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+        </section>
+      ) : null}
+
+      {/* Side-by-Side Comparison Matrix Table */}
+      {!loading && okAudits.length > 0 ? (
+        <section className="ceramic-card rounded-[22px] overflow-hidden tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-6 py-4">
+            <div>
+              <h3 className="text-base font-extrabold text-[#181C2E]">
+                Side-by-Side Pre-Copy Forensic Matrix
+              </h3>
+              <p className="text-xs text-slate-500">
+                Sorted by eligibility, Copyability Score, and lowest {selectedDelayLabel} fill drag.
+              </p>
+            </div>
+            <p className="text-[11px] font-semibold text-[#4F5BFF] sm:hidden">
+              Swipe horizontally to compare all wallets &rarr;
+            </p>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/80">
+                  <th className="py-3.5 pl-6 pr-3 text-[11px] font-bold uppercase tracking-wider text-slate-500 w-52">
+                    Metric
+                  </th>
+                  {ranking.entries.map((entry) => {
+                    const slotIdx = slotIndexByAddress.get(entry.walletAddress) ?? 0;
+                    const slotColor = SLOT_COLORS[slotIdx % SLOT_COLORS.length];
+                    const isWinner = ranking.winnerAddress === entry.walletAddress;
+
+                    return (
+                      <th
+                        key={entry.walletAddress}
+                        className={`py-3.5 px-4 align-top ${
+                          isWinner ? "bg-emerald-50/50" : ""
+                        }`}
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className="h-2.5 w-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: slotColor.stroke }}
+                            />
+                            {isWinner ? (
+                              <span className="rounded-full bg-emerald-100 border border-emerald-300 px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-800">
+                                #1 Pick
+                              </span>
+                            ) : !entry.eligibleWinner ? (
+                              <span className="rounded-full bg-rose-100 border border-rose-300 px-2 py-0.5 text-[10px] font-extrabold uppercase text-rose-800">
+                                Disqualified
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-extrabold uppercase text-slate-600">
+                                #{entry.rank}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-xs font-extrabold text-[#181C2E]">
+                              {shortAddr(entry.walletAddress)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void copyText(
+                                  entry.walletAddress,
+                                  `col-${entry.walletAddress}`
+                                )
+                              }
+                              title="Copy wallet address"
+                              className="text-slate-400 hover:text-[#4F5BFF]"
+                            >
+                              {copiedKey === `col-${entry.walletAddress}` ? (
+                                <Check className="h-3 w-3 text-emerald-600" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => onInspectWallet(entry.walletAddress)}
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#4F5BFF] hover:underline"
+                          >
+                            Inspect <ArrowRight className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+
+              <tbody className="divide-y divide-slate-100">
+                {/* Row 1: Copyability Score & Verdict */}
+                <tr>
+                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                    Copyability &amp; Verdict
+                  </td>
+                  {ranking.entries.map((entry) => {
+                    const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    return (
+                      <td
+                        key={entry.walletAddress}
+                        className={`py-3 px-4 ${isWinner ? "bg-emerald-50/30" : ""}`}
+                      >
+                        <div className="space-y-1">
+                          <div className="text-base font-extrabold text-[#181C2E]">
+                            {entry.copyabilityScore !== null
+                              ? `${entry.copyabilityScore}/100`
+                              : "N/A"}
+                          </div>
+                          <span
+                            className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${verdictPillClass(
+                              entry.verdictTone
+                            )}`}
+                          >
+                            {entry.verdictLabel}
+                          </span>
+                        </div>
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Row 2: Human vs Bot / Relayer */}
+                <tr>
+                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                    Human vs Bot / Relayer
+                  </td>
+                  {ranking.entries.map((entry) => {
+                    const audit = auditByAddress.get(entry.walletAddress)!;
+                    const badge = checkStatusBadge(audit.preCopyChecks.humanVsBot.status);
+                    const StatusIcon = badge.Icon;
+                    const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    return (
+                      <td
+                        key={entry.walletAddress}
+                        className={`py-3 px-4 ${isWinner ? "bg-emerald-50/30" : ""}`}
+                      >
+                        <div className="space-y-1">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${badge.cls}`}
+                          >
+                            <StatusIcon className="h-3 w-3" />
+                            {badge.label}
+                          </span>
+                          <div className="text-xs font-semibold text-[#181C2E]">
+                            {audit.preCopyChecks.humanVsBot.headline}
+                          </div>
+                        </div>
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Row 3: Selected Delay Fill Drag */}
+                <tr>
+                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                    {selectedDelayLabel} Measured Fill Drag
+                  </td>
+                  {ranking.entries.map((entry) => {
+                    const isLowest =
+                      minMeasuredDragBps !== null &&
+                      entry.selectedDelayDragBps === minMeasuredDragBps;
+                    const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    return (
+                      <td
+                        key={entry.walletAddress}
+                        className={`py-3 px-4 ${isWinner ? "bg-emerald-50/30" : ""}`}
+                      >
+                        {entry.selectedDelayDragPct !== null ? (
+                          <div>
+                            <div
+                              className={`font-extrabold ${
+                                isLowest && entry.eligibleWinner
+                                  ? "text-emerald-700"
+                                  : "text-rose-600"
+                              }`}
+                            >
+                              -{entry.selectedDelayDragPct.toFixed(2)}%
+                              {isLowest ? (
+                                <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                                  Lowest
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="font-mono text-[11px] text-slate-500">
+                              {formatDragDollarCost(
+                                copySizeUsd,
+                                entry.selectedDelayDragBps
+                              )}{" "}
+                              / ${copySizeUsd.toLocaleString("en-US")}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">No 1m candle</span>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Row 4: Worst Single-Trade Hit */}
+                <tr>
+                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                    Worst Single-Trade Hit ({selectedDelayLabel})
+                  </td>
+                  {ranking.entries.map((entry) => {
+                    const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    return (
+                      <td
+                        key={entry.walletAddress}
+                        className={`py-3 px-4 ${isWinner ? "bg-emerald-50/30" : ""}`}
+                      >
+                        {entry.worstTradeDragBps !== null ? (
+                          <div>
+                            <div className="font-bold text-rose-600">
+                              -{(entry.worstTradeDragBps / 100).toFixed(2)}%
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {formatTicker(entry.worstTradeSymbol, "Swap")} (
+                              {formatDragDollarCost(
+                                copySizeUsd,
+                                entry.worstTradeDragBps
+                              )}
+                              )
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">No 1m candle</span>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Row 5: 1m OHLCV Fill Coverage */}
+                <tr>
+                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                    1m OHLCV Fill Coverage
+                  </td>
+                  {ranking.entries.map((entry) => {
+                    const audit = auditByAddress.get(entry.walletAddress)!;
+                    const pct =
+                      entry.uniqueRecentTxCount > 0
+                        ? Math.round(
+                            (entry.uniqueMeasuredTxCount /
+                              entry.uniqueRecentTxCount) *
+                              100
+                          )
+                        : 0;
+                    const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    return (
+                      <td
+                        key={entry.walletAddress}
+                        className={`py-3 px-4 ${isWinner ? "bg-emerald-50/30" : ""}`}
+                      >
+                        <div className="font-mono text-xs font-bold text-[#181C2E]">
+                          {entry.uniqueMeasuredTxCount} / {entry.uniqueRecentTxCount} txs (
+                          {pct}%)
+                        </div>
+                        {audit.coverage.degraded ? (
+                          <span className="inline-block mt-0.5 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                            Degraded
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-emerald-700 font-semibold">
+                            Verified
+                          </span>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Row 6: Lifetime Realized PnL */}
+                <tr>
+                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                    Lifetime Realized PnL
+                  </td>
+                  {ranking.entries.map((entry) => {
+                    const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    return (
+                      <td
+                        key={entry.walletAddress}
+                        className={`py-3 px-4 font-extrabold ${
+                          (entry.realizedPnlUsd ?? 0) >= 0
+                            ? "text-emerald-700"
+                            : "text-rose-700"
+                        } ${isWinner ? "bg-emerald-50/30" : ""}`}
+                      >
+                        {formatCompactUsd(entry.realizedPnlUsd, true)}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Row 7: Ex-Top1 PnL & Concentration */}
+                <tr>
+                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                    Ex-Top1 PnL &amp; Concentration
+                  </td>
+                  {ranking.entries.map((entry) => {
+                    const audit = auditByAddress.get(entry.walletAddress)!;
+                    const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    return (
+                      <td
+                        key={entry.walletAddress}
+                        className={`py-3 px-4 ${isWinner ? "bg-emerald-50/30" : ""}`}
+                      >
+                        <div className="font-bold text-[#181C2E]">
+                          {formatCompactUsd(entry.exTop1PnlUsd, true)}
+                        </div>
+                        {audit.exTop1.isOneHitWonder ? (
+                          <span className="inline-block mt-0.5 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                            1-Hit Wonder ({audit.exTop1.topTokenSharePct?.toFixed(0) ?? ">70"}%{" "}
+                            {formatTicker(audit.exTop1.topTokenSymbol)})
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-emerald-700 font-semibold">
+                            Diversified ({audit.exTop1.profitableTokenCount} winners)
+                          </span>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Row 8: Win Rate (Top 30) */}
+                <tr>
+                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                    Win Rate (Top 30)
+                  </td>
+                  {ranking.entries.map((entry) => {
+                    const audit = auditByAddress.get(entry.walletAddress)!;
+                    const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    return (
+                      <td
+                        key={entry.walletAddress}
+                        className={`py-3 px-4 font-semibold text-[#181C2E] ${
+                          isWinner ? "bg-emerald-50/30" : ""
+                        }`}
+                      >
+                        {audit.lifetime.winRatePct !== null
+                          ? `${audit.lifetime.winRatePct}% (${audit.lifetime.closedTokenCount} tokens)`
+                          : "N/A"}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Row 9: Cadence & Burst Check */}
+                <tr>
+                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                    Cadence &amp; Burst Check
+                  </td>
+                  {ranking.entries.map((entry) => {
+                    const audit = auditByAddress.get(entry.walletAddress)!;
+                    const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    return (
+                      <td
+                        key={entry.walletAddress}
+                        className={`py-3 px-4 text-xs font-medium text-slate-700 ${
+                          isWinner ? "bg-emerald-50/30" : ""
+                        }`}
+                      >
+                        {audit.preCopyChecks.cadenceAndFunding.headline}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Row 10: Inbound Transfer Dump Check */}
+                <tr>
+                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                    Inbound Transfer Dump Check
+                  </td>
+                  {ranking.entries.map((entry) => {
+                    const audit = auditByAddress.get(entry.walletAddress)!;
+                    const funded = audit.transfers.inboundFundedSymbols;
+                    const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    return (
+                      <td
+                        key={entry.walletAddress}
+                        className={`py-3 px-4 text-xs ${
+                          isWinner ? "bg-emerald-50/30" : ""
+                        }`}
+                      >
+                        {audit.coverage.transfers !== "ok" ? (
+                          <span className="text-slate-400">Unavailable</span>
+                        ) : funded.length > 0 ? (
+                          <span className="rounded bg-amber-50 border border-amber-200 px-2 py-0.5 font-bold text-amber-800">
+                            WARN: {funded.slice(0, 2).join(", ")}
+                          </span>
+                        ) : (
+                          <span className="font-semibold text-emerald-700">
+                            Clean (0 matches)
+                          </span>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Row 11: Current Holdings */}
+                <tr>
+                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                    Current Holdings
+                  </td>
+                  {ranking.entries.map((entry) => {
+                    const audit = auditByAddress.get(entry.walletAddress)!;
+                    const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    return (
+                      <td
+                        key={entry.walletAddress}
+                        className={`py-3 px-4 ${isWinner ? "bg-emerald-50/30" : ""}`}
+                      >
+                        <div className="font-bold text-[#181C2E]">
+                          {formatCompactUsd(audit.portfolio.totalValueUsd)}
+                        </div>
+                        {audit.portfolio.thinLiquidityCount >= 2 ? (
+                          <span className="text-[11px] font-semibold text-amber-700">
+                            {audit.portfolio.thinLiquidityCount} low-LP (&lt;$10K)
+                          </span>
+                        ) : null}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Row 12: Quick Actions */}
+                <tr>
+                  <td className="py-3.5 pl-6 pr-3 font-bold text-slate-600">
+                    Quick Actions
+                  </td>
+                  {ranking.entries.map((entry) => {
+                    const gmgnUrl = buildGmgnWalletUrl(entry.walletAddress);
+                    const solscanUrl = buildSolscanAccountUrl(entry.walletAddress);
+                    const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    return (
+                      <td
+                        key={entry.walletAddress}
+                        className={`py-3.5 px-4 ${isWinner ? "bg-emerald-50/30" : ""}`}
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onInspectWallet(entry.walletAddress)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#EEF0FF] px-3 py-1.5 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
+                          >
+                            Inspect Full Wallet <ArrowRight className="h-3 w-3" />
+                          </button>
+                          {gmgnUrl ? (
+                            <a
+                              href={gmgnUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:border-[#4F5BFF] hover:text-[#4F5BFF]"
+                            >
+                              GMGN
+                            </a>
+                          ) : null}
+                          {solscanUrl ? (
+                            <a
+                              href={solscanUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:border-[#4F5BFF] hover:text-[#4F5BFF]"
+                            >
+                              Solscan
+                            </a>
+                          ) : null}
+                        </div>
+                      </td>
+                    );
+                  })}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+}

@@ -22,6 +22,8 @@ const {
   classifyTopTrader,
   computeNonLpTop10Pct,
   mergeOhlcvPoolData,
+  parseCompareAddressesParam,
+  rankComparedWallets,
   selectPrimaryOhlcvWindows,
   simulateWalletCopyLatency,
   summarizeTokenAudit,
@@ -1746,4 +1748,199 @@ test("selectPrimaryOhlcvWindows deduplicates multi-hop TX legs, splits >15h gaps
   assert.deepEqual(summary.best, { dragBps: 40, tokenSymbol: "BETA" });
   assert.equal(summary.medianDragBps, 120);
   assert.deepEqual(summary.worst, { dragBps: 400, tokenSymbol: "GAMMA" });
+});
+
+test("parseCompareAddressesParam & rankComparedWallets behave fail-closed and dynamically rank by delay", () => {
+  assert.deepEqual(parseCompareAddressesParam(null), []);
+  assert.deepEqual(parseCompareAddressesParam("  "), []);
+  assert.deepEqual(
+    parseCompareAddressesParam(" AEtL, GZet , AEtL, AgmL , FourthWallet "),
+    ["AEtL", "GZet", "AgmL"]
+  );
+
+  const makeMockWalletAudit = ({
+    walletAddress,
+    copyabilityScore,
+    verdictTone,
+    verdictLabel,
+    knownOperator = null,
+    dragBySec = { 10: 120, 30: 250, 60: 310, 180: 420 },
+    exTop1PnlUsd = 300_000,
+    realizedPnlUsd = 800_000,
+  }) => ({
+    walletAddress,
+    fetchedAt: "2026-12-04T00:00:00.000Z",
+    copyabilityScore,
+    verdictLabel,
+    verdictTone,
+    knownOperator,
+    coverage: {
+      pnl: "ok",
+      trades: "ok",
+      transfers: "ok",
+      balances: "ok",
+      ohlcvRequested: 4,
+      ohlcvUsablePools: 4,
+      ohlcvErroredPools: 0,
+      ohlcvSkippedBudget: false,
+      pricedTradeCount: 5,
+      ohlcvMatchedTradeCount: 5,
+      degraded: verdictTone === "neutral",
+      missingSources: [],
+    },
+    flags: [],
+    scoreBreakdown: [],
+    exTop1: {
+      topTokenSymbol: "STONK",
+      topTokenAddress: "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
+      topTokenPnlUsd: 500_000,
+      topTokenSharePct: 50,
+      realizedPnlExTop1Usd: exTop1PnlUsd,
+      isOneHitWonder: false,
+      profitableTokenCount: 5,
+    },
+    cadence: {
+      uniqueTxCount: 5,
+      spanHours: 10,
+      spanSeconds: 36_000,
+      estimatedTradesPerDay: 12,
+      totalLifetimeSwaps: 150,
+      hasBurst: false,
+    },
+    preCopyChecks: {
+      humanVsBot: { status: "pass", headline: "Human", detail: "Human" },
+      skillVsOneHit: { status: "pass", headline: "Diversified", detail: "Diversified" },
+      cadenceAndFunding: { status: "pass", headline: "Clean", detail: "Clean" },
+      measuredDelay: { status: "pass", headline: "Measured", detail: "Measured" },
+    },
+    lifetime: {
+      realizedPnlUsd,
+      unrealizedPnlUsd: 10_000,
+      totalTokens: 20,
+      winRatePct: 65,
+      closedTokenCount: 15,
+      topWinners: [],
+      topLosers: [],
+    },
+    portfolio: {
+      totalValueUsd: 50_000,
+      totalHoldings: 3,
+      unpricedLookalikeCount: 0,
+      thinLiquidityCount: 0,
+      topHoldings: [],
+    },
+    transfers: {
+      recentInboundCount: 0,
+      recentOutboundCount: 0,
+      inboundFundedSymbols: [],
+    },
+    latencyPresets: [10, 30, 60, 180].map((sec) => {
+      const bps = dragBySec[sec];
+      return {
+        delaySec: sec,
+        label: sec === 180 ? "+3m" : `+${sec}s`,
+        avgDragBps: bps,
+        dragPct: bps !== null ? bps / 100 : null,
+        estimatedCostPer1000Usd: bps !== null ? (1000 * bps) / 10_000 : null,
+        ohlcvMatchedCount: bps !== null ? 5 : 0,
+        modeledCount: bps !== null ? 5 : 0,
+      };
+    }),
+    recentTradesCount: 5,
+    uniqueRecentTxCount: 5,
+    uniqueMeasuredTxCount: 5,
+    ohlcvMatchedTrades: 5,
+    unmeasuredTrades: 0,
+    modeledTrades: 5,
+    replays: [],
+  });
+
+  const greenTop10 = makeMockWalletAudit({
+    walletAddress: "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk",
+    copyabilityScore: 90,
+    verdictTone: "green",
+    verdictLabel: "Copyable Cadence",
+    dragBySec: { 10: 100, 30: 254, 60: 300, 180: 380 },
+  });
+  const amberHighFriction = makeMockWalletAudit({
+    walletAddress: "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
+    copyabilityScore: 65,
+    verdictTone: "amber",
+    verdictLabel: "High Latency Friction",
+    dragBySec: { 10: 150, 30: 348, 60: 410, 180: 520 },
+  });
+  const redRelayer = makeMockWalletAudit({
+    walletAddress: "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51",
+    copyabilityScore: 12,
+    verdictTone: "red",
+    verdictLabel: "Do Not Copy · App Relayer",
+    knownOperator: {
+      label: "FOMO App Relayer Co-Signer",
+      kind: "app_relayer",
+      canUnmaskRelayer: true,
+    },
+    dragBySec: { 10: 40, 30: 60, 60: 80, 180: 100 },
+  });
+  const neutralNoData = makeMockWalletAudit({
+    walletAddress: "NeutralNoData11111111111111111111111111111",
+    copyabilityScore: null,
+    verdictTone: "neutral",
+    verdictLabel: "Insufficient Data",
+    dragBySec: { 10: null, 30: null, 60: null, 180: null },
+  });
+
+  // 1) Green beats Amber & Red Relayer even though Relayer has artificially tiny drag
+  const showdown = rankComparedWallets(
+    [amberHighFriction, redRelayer, greenTop10],
+    30
+  );
+  assert.equal(showdown.winnerAddress, greenTop10.walletAddress);
+  assert.deepEqual(
+    showdown.entries.map((e) => e.walletAddress),
+    [
+      greenTop10.walletAddress,
+      amberHighFriction.walletAddress,
+      redRelayer.walletAddress,
+    ]
+  );
+  assert.equal(showdown.entries[0].rank, 1);
+  assert.equal(showdown.entries[2].eligibleWinner, false);
+  assert.match(showdown.entries[2].disqualifyReason ?? "", /relayer/i);
+
+  // 2) Fail-closed: only Red Relayer + Insufficient Data -> NO winner
+  const noWinner = rankComparedWallets([redRelayer, neutralNoData], 30);
+  assert.equal(noWinner.winnerAddress, null);
+  assert.match(noWinner.winnerReason, /No clean copyable winner/i);
+
+  // 3) Tie-breaker & delay curve crossover: same score -> lowest drag at requested delaySec wins
+  const fastAt10 = makeMockWalletAudit({
+    walletAddress: "WalletFast10s111111111111111111111111111111",
+    copyabilityScore: 82,
+    verdictTone: "green",
+    verdictLabel: "Copyable Cadence",
+    dragBySec: { 10: 80, 30: 210, 60: 250, 180: 500 },
+    exTop1PnlUsd: 100_000,
+  });
+  const stableAt180 = makeMockWalletAudit({
+    walletAddress: "WalletStable3m11111111111111111111111111111",
+    copyabilityScore: 82,
+    verdictTone: "green",
+    verdictLabel: "Copyable Cadence",
+    dragBySec: { 10: 140, 30: 210, 60: 220, 180: 240 },
+    exTop1PnlUsd: 250_000,
+  });
+  assert.equal(
+    rankComparedWallets([stableAt180, fastAt10], 10).winnerAddress,
+    fastAt10.walletAddress
+  );
+  // Same score AND same drag at +30s -> higher exTop1PnlUsd wins
+  assert.equal(
+    rankComparedWallets([fastAt10, stableAt180], 30).winnerAddress,
+    stableAt180.walletAddress
+  );
+  // At +180s -> lower drag wins
+  assert.equal(
+    rankComparedWallets([fastAt10, stableAt180], 180).winnerAddress,
+    stableAt180.walletAddress
+  );
 });
