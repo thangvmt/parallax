@@ -239,27 +239,52 @@ async function fetchWalletCompareSlots(
         };
       }
 
-      const res = await fetch(
-        `/api/audit/wallet?address=${encodeURIComponent(item.addr)}`,
-        { signal }
-      );
-      const json = (await res.json()) as {
-        audit?: WalletAuditResult;
-        xray?: ApiXrayTrace[];
-        error?: string;
-      };
-      if (!res.ok || !json.audit) {
-        throw new Error(
-          json.error || `Failed to audit Solana wallet (${res.status}).`
-        );
+      const slotController = new AbortController();
+      let timedOut = false;
+      const onParentAbort = () => slotController.abort();
+      if (signal.aborted) {
+        slotController.abort();
+      } else {
+        signal.addEventListener("abort", onParentAbort, { once: true });
       }
-      const xray = Array.isArray(json.xray) ? json.xray : [];
-      return {
-        slotIndex: item.idx,
-        address: item.addr,
-        audit: json.audit,
-        xray,
-      };
+      const timeoutId = setTimeout(() => {
+        timedOut = true;
+        slotController.abort();
+      }, 25_000);
+
+      try {
+        const res = await fetch(
+          `/api/audit/wallet?address=${encodeURIComponent(item.addr)}`,
+          { signal: slotController.signal }
+        );
+        const json = (await res.json()) as {
+          audit?: WalletAuditResult;
+          xray?: ApiXrayTrace[];
+          error?: string;
+        };
+        if (!res.ok || !json.audit) {
+          throw new Error(
+            json.error || `Failed to audit Solana wallet (${res.status}).`
+          );
+        }
+        const xray = Array.isArray(json.xray) ? json.xray : [];
+        return {
+          slotIndex: item.idx,
+          address: item.addr,
+          audit: json.audit,
+          xray,
+        };
+      } catch (err) {
+        if (timedOut && !signal.aborted) {
+          throw new Error(
+            "Request timed out after 25s — upstream may be busy, click Compare Wallets to retry."
+          );
+        }
+        throw err;
+      } finally {
+        clearTimeout(timeoutId);
+        signal.removeEventListener("abort", onParentAbort);
+      }
     })
   );
 
@@ -300,6 +325,23 @@ async function fetchWalletCompareSlots(
   return { nextResults, mergedXray };
 }
 
+function parseAutoRunSlotsKey(
+  slotsKey: string
+): Array<{ addr: string; idx: number }> {
+  if (!slotsKey) return [];
+  return slotsKey
+    .split(",")
+    .map((entry) => {
+      const sep = entry.indexOf(":");
+      if (sep <= 0) return null;
+      const idx = Number.parseInt(entry.slice(0, sep), 10);
+      const addr = entry.slice(sep + 1);
+      if (!Number.isFinite(idx) || !addr) return null;
+      return { idx, addr };
+    })
+    .filter((item): item is { addr: string; idx: number } => item !== null);
+}
+
 export function CompareWalletsView({
   demoMode,
   requestedAddresses,
@@ -317,6 +359,9 @@ export function CompareWalletsView({
     runNonce > 0 &&
     initialCheck.error === null &&
     initialCheck.validSlots.length >= 2;
+  const autoRunSlotsKey = shouldAutoRunOnMount
+    ? initialCheck.validSlots.map((s) => `${s.idx}:${s.addr}`).join(",")
+    : "";
   const initialValidationMessage =
     requestedAddresses.filter((a) => a.trim().length > 0).length === 1
       ? "1 wallet prefilled below — add at least 1 more Solana wallet or click Load Showdown to compare."
@@ -337,7 +382,23 @@ export function CompareWalletsView({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
-  const initialAutoRanRef = useRef(false);
+  const callbacksRef = useRef({
+    getCachedWallet,
+    onCacheWallet,
+    onSyncCompareUrl,
+    onUpdateXray,
+    onSyncQueue,
+  });
+
+  useEffect(() => {
+    callbacksRef.current = {
+      getCachedWallet,
+      onCacheWallet,
+      onSyncCompareUrl,
+      onUpdateXray,
+      onSyncQueue,
+    };
+  });
 
   useEffect(() => {
     return () => {
@@ -357,66 +418,79 @@ export function CompareWalletsView({
     }
   }, []);
 
-  const runCompare = useCallback(
-    async (rawInputs: string[]) => {
-      const normalized = [rawInputs[0] ?? "", rawInputs[1] ?? "", rawInputs[2] ?? ""] as [
-        string,
-        string,
-        string,
-      ];
-      setInputs(normalized);
+  const runCompare = useCallback(async (rawInputs: string[]) => {
+    const normalized = [rawInputs[0] ?? "", rawInputs[1] ?? "", rawInputs[2] ?? ""] as [
+      string,
+      string,
+      string,
+    ];
+    setInputs(normalized);
 
-      const hasAny = normalized.some((v) => v.trim().length > 0);
-      if (!hasAny) {
-        setValidationError(
-          "Enter at least 2 distinct Solana wallet addresses to compare."
-        );
-        return;
-      }
-
-      const check = validateCompareInputs(normalized);
-      if (check.error) {
-        setValidationError(check.error);
-        return;
-      }
-
-      const validAddresses = check.validSlots.map((item) => item.addr);
-
+    const hasAny = normalized.some((v) => v.trim().length > 0);
+    if (!hasAny) {
       abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-
-      setValidationError(null);
-      setLoading(true);
-      setActiveAddresses(validAddresses);
-      onSyncCompareUrl(validAddresses);
-      onSyncQueue(validAddresses);
-
-      const { nextResults, mergedXray } = await fetchWalletCompareSlots(
-        check.validSlots,
-        getCachedWallet,
-        onCacheWallet,
-        controller.signal
-      );
-      if (controller.signal.aborted) {
-        return;
-      }
-      setSlotResults(nextResults);
-      onUpdateXray(mergedXray);
       setLoading(false);
-    },
-    [getCachedWallet, onCacheWallet, onSyncCompareUrl, onSyncQueue, onUpdateXray]
-  );
+      setSlotResults([]);
+      setActiveAddresses([]);
+      callbacksRef.current.onSyncCompareUrl([]);
+      setValidationError(
+        "Enter at least 2 distinct Solana wallet addresses to compare."
+      );
+      return;
+    }
+
+    const check = validateCompareInputs(normalized);
+    if (check.error) {
+      abortRef.current?.abort();
+      setLoading(false);
+      setSlotResults([]);
+      setActiveAddresses([]);
+      callbacksRef.current.onSyncCompareUrl([]);
+      setValidationError(check.error);
+      return;
+    }
+
+    const validAddresses = check.validSlots.map((item) => item.addr);
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    setValidationError(null);
+    setLoading(true);
+    setActiveAddresses(validAddresses);
+    callbacksRef.current.onSyncCompareUrl(validAddresses);
+    callbacksRef.current.onSyncQueue(validAddresses);
+
+    const { nextResults, mergedXray } = await fetchWalletCompareSlots(
+      check.validSlots,
+      (addr) => callbacksRef.current.getCachedWallet(addr),
+      (addr, data) => callbacksRef.current.onCacheWallet(addr, data),
+      controller.signal
+    );
+    if (controller.signal.aborted) {
+      return;
+    }
+    const okAddrs = nextResults
+      .filter((r) => r.status === "ok")
+      .map((r) => r.address);
+    const hasErrors = nextResults.some((r) => r.status === "error");
+    if (hasErrors) {
+      const shareable = okAddrs.length >= 2 ? okAddrs : [];
+      setActiveAddresses(shareable);
+      callbacksRef.current.onSyncCompareUrl(shareable);
+    }
+    callbacksRef.current.onSyncQueue(okAddrs);
+    setSlotResults(nextResults);
+    callbacksRef.current.onUpdateXray(mergedXray);
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
-    if (!shouldAutoRunOnMount || initialAutoRanRef.current) {
+    const autoSlots = parseAutoRunSlotsKey(autoRunSlotsKey);
+    if (autoSlots.length < 2) {
       return;
     }
-    const autoCheck = validateCompareInputs(toThreeInputs(requestedAddresses));
-    if (autoCheck.error || autoCheck.validSlots.length < 2) {
-      return;
-    }
-    initialAutoRanRef.current = true;
 
     let cancelled = false;
     const controller = new AbortController();
@@ -424,16 +498,26 @@ export function CompareWalletsView({
 
     void (async () => {
       const { nextResults, mergedXray } = await fetchWalletCompareSlots(
-        autoCheck.validSlots,
-        getCachedWallet,
-        onCacheWallet,
+        autoSlots,
+        (addr) => callbacksRef.current.getCachedWallet(addr),
+        (addr, data) => callbacksRef.current.onCacheWallet(addr, data),
         controller.signal
       );
       if (cancelled || controller.signal.aborted) {
         return;
       }
+      const okAddrs = nextResults
+        .filter((r) => r.status === "ok")
+        .map((r) => r.address);
+      const hasErrors = nextResults.some((r) => r.status === "error");
+      if (hasErrors) {
+        const shareable = okAddrs.length >= 2 ? okAddrs : [];
+        setActiveAddresses(shareable);
+        callbacksRef.current.onSyncCompareUrl(shareable);
+      }
+      callbacksRef.current.onSyncQueue(okAddrs);
       setSlotResults(nextResults);
-      onUpdateXray(mergedXray);
+      callbacksRef.current.onUpdateXray(mergedXray);
       setLoading(false);
     })();
 
@@ -441,13 +525,7 @@ export function CompareWalletsView({
       cancelled = true;
       controller.abort();
     };
-  }, [
-    getCachedWallet,
-    onCacheWallet,
-    onUpdateXray,
-    requestedAddresses,
-    shouldAutoRunOnMount,
-  ]);
+  }, [autoRunSlotsKey]);
 
   const okSlots = useMemo(
     () =>
@@ -496,7 +574,7 @@ export function CompareWalletsView({
   const minMeasuredDragBps = useMemo(() => {
     let minVal: number | null = null;
     for (const entry of ranking.entries) {
-      if (entry.selectedDelayDragBps !== null) {
+      if (entry.eligibleWinner && entry.selectedDelayDragBps !== null) {
         if (minVal === null || entry.selectedDelayDragBps < minVal) {
           minVal = entry.selectedDelayDragBps;
         }
@@ -617,6 +695,7 @@ export function CompareWalletsView({
                           const next = [...inputs] as [string, string, string];
                           next[slotIdx] = "";
                           setInputs(next);
+                          setValidationError(null);
                         }}
                         aria-label={`Clear ${meta.label}`}
                         className="text-slate-400 hover:text-slate-700 p-0.5"
@@ -769,7 +848,20 @@ export function CompareWalletsView({
       {/* Winner Summary Banner */}
       {!loading && okAudits.length > 0 ? (
         <section className="navy-card rounded-[22px] p-6 text-white space-y-4 tabular-nums">
-          {winnerAudit && winnerEntry ? (
+          {errorSlots.length > 0 && okAudits.length < 2 ? (
+            <div className="space-y-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                <AlertTriangle className="h-3.5 w-3.5" />
+                Incomplete Head-to-Head (1 Valid Wallet Loaded)
+              </span>
+              <h3 className="text-lg font-extrabold text-white">
+                Add at least 1 more valid Solana wallet to crown a Head-to-Head Pick.
+              </h3>
+              <p className="text-xs text-slate-300">
+                Another wallet slot failed above, so Parallax withholds a comparison winner until 2 or more valid Solana wallets complete.
+              </p>
+            </div>
+          ) : winnerAudit && winnerEntry ? (
             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1139,7 +1231,7 @@ export function CompareWalletsView({
             <table className="w-full min-w-[640px] text-left border-collapse text-xs sm:text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80">
-                  <th className="py-3.5 pl-6 pr-3 text-[11px] font-bold uppercase tracking-wider text-slate-500 w-52">
+                  <th className="sticky left-0 z-10 bg-slate-50/95 backdrop-blur-xs py-3.5 pl-6 pr-3 text-[11px] font-bold uppercase tracking-wider text-slate-500 w-44 sm:w-52 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)]">
                     Metric
                   </th>
                   {ranking.entries.map((entry) => {
@@ -1215,7 +1307,7 @@ export function CompareWalletsView({
               <tbody className="divide-y divide-slate-100">
                 {/* Row 1: Copyability Score & Verdict */}
                 <tr>
-                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Copyability &amp; Verdict
                   </td>
                   {ranking.entries.map((entry) => {
@@ -1246,7 +1338,7 @@ export function CompareWalletsView({
 
                 {/* Row 2: Human vs Bot / Relayer */}
                 <tr>
-                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Human vs Bot / Relayer
                   </td>
                   {ranking.entries.map((entry) => {
@@ -1277,12 +1369,13 @@ export function CompareWalletsView({
 
                 {/* Row 3: Selected Delay Fill Drag */}
                 <tr>
-                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     {selectedDelayLabel} Measured Fill Drag
                   </td>
                   {ranking.entries.map((entry) => {
                     const isLowest =
                       minMeasuredDragBps !== null &&
+                      entry.eligibleWinner &&
                       entry.selectedDelayDragBps === minMeasuredDragBps;
                     const isWinner = ranking.winnerAddress === entry.walletAddress;
                     return (
@@ -1300,7 +1393,7 @@ export function CompareWalletsView({
                               }`}
                             >
                               -{entry.selectedDelayDragPct.toFixed(2)}%
-                              {isLowest ? (
+                              {isLowest && entry.eligibleWinner ? (
                                 <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
                                   Lowest
                                 </span>
@@ -1324,7 +1417,7 @@ export function CompareWalletsView({
 
                 {/* Row 4: Worst Single-Trade Hit */}
                 <tr>
-                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Worst Single-Trade Hit ({selectedDelayLabel})
                   </td>
                   {ranking.entries.map((entry) => {
@@ -1358,7 +1451,7 @@ export function CompareWalletsView({
 
                 {/* Row 5: 1m OHLCV Fill Coverage */}
                 <tr>
-                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     1m OHLCV Fill Coverage
                   </td>
                   {ranking.entries.map((entry) => {
@@ -1397,7 +1490,7 @@ export function CompareWalletsView({
 
                 {/* Row 6: Lifetime Realized PnL */}
                 <tr>
-                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Lifetime Realized PnL
                   </td>
                   {ranking.entries.map((entry) => {
@@ -1419,7 +1512,7 @@ export function CompareWalletsView({
 
                 {/* Row 7: Ex-Top1 PnL & Concentration */}
                 <tr>
-                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Ex-Top1 PnL &amp; Concentration
                   </td>
                   {ranking.entries.map((entry) => {
@@ -1450,7 +1543,7 @@ export function CompareWalletsView({
 
                 {/* Row 8: Win Rate (Top 30) */}
                 <tr>
-                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Win Rate (Top 30)
                   </td>
                   {ranking.entries.map((entry) => {
@@ -1473,7 +1566,7 @@ export function CompareWalletsView({
 
                 {/* Row 9: Cadence & Burst Check */}
                 <tr>
-                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Cadence &amp; Burst Check
                   </td>
                   {ranking.entries.map((entry) => {
@@ -1494,7 +1587,7 @@ export function CompareWalletsView({
 
                 {/* Row 10: Inbound Transfer Dump Check */}
                 <tr>
-                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Inbound Transfer Dump Check
                   </td>
                   {ranking.entries.map((entry) => {
@@ -1526,7 +1619,7 @@ export function CompareWalletsView({
 
                 {/* Row 11: Current Holdings */}
                 <tr>
-                  <td className="py-3 pl-6 pr-3 font-bold text-slate-600">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Current Holdings
                   </td>
                   {ranking.entries.map((entry) => {
@@ -1552,7 +1645,7 @@ export function CompareWalletsView({
 
                 {/* Row 12: Quick Actions */}
                 <tr>
-                  <td className="py-3.5 pl-6 pr-3 font-bold text-slate-600">
+                  <td className="sticky left-0 z-10 bg-white py-3.5 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Quick Actions
                   </td>
                   {ranking.entries.map((entry) => {

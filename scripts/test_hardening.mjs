@@ -529,6 +529,24 @@ test("checkSameOriginRequest enforces same-origin web requests and allows localh
     ),
     { allowed: false, reason: "referer_mismatch" }
   );
+
+  const prevVercel = process.env.VERCEL;
+  try {
+    process.env.VERCEL = "1";
+    assert.deepEqual(
+      rateLimit.checkSameOriginRequest(
+        mockReq("https://parallax.tatthang.io/api/search?q=BONK", {
+          host: "parallax.tatthang.io",
+          "x-forwarded-host": "localhost:3000",
+        }),
+        { enforce: true }
+      ),
+      { allowed: false, reason: "missing_origin_proof" }
+    );
+  } finally {
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
+  }
 });
 
 test("isSharedBudgetConfigured detects UPSTASH_REDIS_REST_* and KV_REST_API_* fallbacks", () => {

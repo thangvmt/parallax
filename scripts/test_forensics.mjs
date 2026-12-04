@@ -1943,4 +1943,23 @@ test("parseCompareAddressesParam & rankComparedWallets behave fail-closed and dy
     rankComparedWallets([fastAt10, stableAt180], 180).winnerAddress,
     stableAt180.walletAddress
   );
+
+  // 4) Degraded partial-coverage wallet (even scored 69 amber) MUST NOT beat fully verified 65 amber wallet
+  const degraded69 = makeMockWalletAudit({
+    walletAddress: "DegradedPartial11111111111111111111111111111",
+    copyabilityScore: 69,
+    verdictTone: "amber",
+    verdictLabel: "Partial Coverage · Verify Manually",
+    dragBySec: { 10: 50, 30: 80, 60: 100, 180: 120 },
+  });
+  degraded69.coverage.degraded = true;
+  degraded69.coverage.missingSources = ["1m OHLCV Fill Coverage (1/9 unique txs)"];
+
+  const degradedCheck = rankComparedWallets([degraded69, amberHighFriction], 30);
+  assert.equal(degradedCheck.winnerAddress, amberHighFriction.walletAddress);
+  const degradedEntry = degradedCheck.entries.find(
+    (e) => e.walletAddress === degraded69.walletAddress
+  );
+  assert.equal(degradedEntry?.eligibleWinner, false);
+  assert.match(degradedEntry?.disqualifyReason ?? "", /Incomplete coverage/i);
 });

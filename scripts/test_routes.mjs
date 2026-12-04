@@ -510,7 +510,10 @@ test("wallet route accepts valid-empty transfers/balances + aligned OHLCV as cle
       makeMockRequest(`http://localhost/api/audit/wallet?address=${VALID_WALLET_3}`, "203.0.113.13")
     );
     assert.equal(res.status, 200);
-    assert.match(res.headers.get("cache-control") ?? "", /public, s-maxage=120/);
+    const cacheCtrl = res.headers.get("cache-control") ?? "";
+    assert.match(cacheCtrl, /private, max-age=60/);
+    assert.doesNotMatch(cacheCtrl, /public|s-maxage/i);
+    assert.match(res.headers.get("vary") ?? "", /Origin/i);
     const payload = await res.json();
     assert.equal(payload.audit.verdictTone, "green");
     assert.equal(payload.audit.coverage.degraded, false);

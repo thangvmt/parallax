@@ -429,9 +429,11 @@ export function checkSameOriginRequest(
     }
   }
 
-  for (const candidate of expectedHosts) {
-    if (isLocalHostValue(candidate)) {
-      return { allowed: true };
+  if (process.env.VERCEL !== "1") {
+    for (const candidate of [nextHost, hostHeader]) {
+      if (candidate && isLocalHostValue(candidate)) {
+        return { allowed: true };
+      }
     }
   }
 
@@ -486,10 +488,13 @@ export function applyCacheHeaders<T>(
   sMaxAgeSec: number,
   staleWhileRevalidateSec: number
 ): NextResponse<T> {
+  const browserMaxAge = Math.max(0, Math.min(60, Math.round(sMaxAgeSec)));
+  const swr = Math.max(0, Math.round(staleWhileRevalidateSec));
   response.headers.set(
     "Cache-Control",
-    `public, s-maxage=${sMaxAgeSec}, stale-while-revalidate=${staleWhileRevalidateSec}`
+    `private, max-age=${browserMaxAge}, stale-while-revalidate=${swr}`
   );
+  response.headers.set("Vary", "Origin, Referer, Sec-Fetch-Site");
   return response;
 }
 

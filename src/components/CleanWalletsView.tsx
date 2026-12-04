@@ -239,8 +239,8 @@ export function CleanWalletsView({
                   <th className="py-3 px-3">Best Coin</th>
                   <th className="py-3 px-3 text-right">Realized PnL</th>
                   <th className="py-3 px-3">On-Chain Holding (RPC)</th>
-                  <th className="py-3 px-3 text-right">Buys / Sells</th>
-                  <th className="py-3 pl-3 pr-5 text-right">Pre-Copy Check</th>
+                  <th className="py-3 px-3 text-right whitespace-nowrap">Buys / Sells</th>
+                  <th className="py-3 pl-3 pr-5 text-right whitespace-nowrap">Pre-Copy Check</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
@@ -310,30 +310,30 @@ export function CleanWalletsView({
                       <td className="py-3 px-3 text-right font-extrabold text-emerald-700">
                         {formatCompactUsd(w.totalRealizedPnlUsd, true)}
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-3 whitespace-nowrap">
                         {w.holdingStatus === "holding" ? (
-                          <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                          <span className="inline-flex items-center whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
                             Holding ~{formatCompactUsd(w.remainingHoldingUsd)}
                           </span>
                         ) : w.holdingStatus === "dust" ? (
-                          <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                          <span className="inline-flex items-center whitespace-nowrap rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
                             &lt; $100
                           </span>
                         ) : w.holdingStatus === "zero" ? (
-                          <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-500">
+                          <span className="inline-flex items-center whitespace-nowrap rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-500">
                             0 on-chain
                           </span>
                         ) : (
-                          <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-400">
+                          <span className="inline-flex items-center whitespace-nowrap rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-400">
                             Unverified
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-right text-xs font-semibold text-slate-600">
+                      <td className="py-3 px-3 text-right text-xs font-semibold text-slate-600 whitespace-nowrap">
                         {w.totalBuyCount.toLocaleString("en-US")} /{" "}
                         {w.totalSellCount.toLocaleString("en-US")}
                       </td>
-                      <td className="py-3 pl-3 pr-5 text-right">
+                      <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
                         {canCheckInCurrentMode ? (
                           <div className="inline-flex items-center justify-end gap-1.5">
                             {onToggleCompare ? (
@@ -344,7 +344,7 @@ export function CleanWalletsView({
                                     type="button"
                                     disabled={!inCompare && compareQueue.length >= 3}
                                     onClick={() => onToggleCompare(w.address)}
-                                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition disabled:opacity-40 ${
+                                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-bold transition disabled:opacity-40 ${
                                       inCompare
                                         ? "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
                                         : "border-slate-200 bg-white text-slate-600 hover:border-[#4F5BFF] hover:text-[#4F5BFF]"
@@ -364,7 +364,7 @@ export function CleanWalletsView({
                             <button
                               type="button"
                               onClick={() => onSelectWallet(w.address)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#EEF0FF] px-3 py-1.5 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
+                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[#EEF0FF] px-3 py-1.5 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
                             >
                               Check Wallet <ArrowRight className="h-3 w-3" />
                             </button>
@@ -372,7 +372,7 @@ export function CleanWalletsView({
                         ) : (
                           <span
                             title="Add COINGECKO_API_KEY to replay arbitrary unindexed wallets live"
-                            className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-400"
+                            className="inline-flex items-center whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-400"
                           >
                             Live API only
                           </span>

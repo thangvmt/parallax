@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -120,6 +120,13 @@ export function WalletAuditView({
   const [unmasking, setUnmasking] = useState(false);
   const [unmaskError, setUnmaskError] = useState<string | null>(null);
   const [unmaskRows, setUnmaskRows] = useState<UnmaskRow[] | null>(null);
+  const unmaskAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      unmaskAbortRef.current?.abort();
+    };
+  }, []);
 
   const replaySummary = useMemo(
     () => summarizeUniqueTradeReplays(audit.replays, selectedDelaySec),
@@ -196,17 +203,23 @@ export function WalletAuditView({
 
   async function handleUnmaskRelayer() {
     if (relayerTxHashes.length === 0) return;
+    unmaskAbortRef.current?.abort();
+    const controller = new AbortController();
+    unmaskAbortRef.current = controller;
+
     setUnmasking(true);
     setUnmaskError(null);
     try {
       const res = await fetch(
-        `/api/unmask?relayer=${encodeURIComponent(audit.walletAddress)}&txs=${encodeURIComponent(relayerTxHashes.join(","))}`
+        `/api/unmask?relayer=${encodeURIComponent(audit.walletAddress)}&txs=${encodeURIComponent(relayerTxHashes.join(","))}`,
+        { signal: controller.signal }
       );
       const json = (await res.json()) as {
         results?: UnmaskRow[];
         xray?: ApiXrayTrace;
         error?: string;
       };
+      if (controller.signal.aborted) return;
       if (json.xray) {
         onAppendXray?.(json.xray);
       }
@@ -215,11 +228,14 @@ export function WalletAuditView({
       }
       setUnmaskRows(json.results);
     } catch (err) {
+      if (controller.signal.aborted) return;
       setUnmaskError(
         err instanceof Error ? err.message : "Failed to query Solana RPC."
       );
     } finally {
-      setUnmasking(false);
+      if (!controller.signal.aborted) {
+        setUnmasking(false);
+      }
     }
   }
 
@@ -505,16 +521,19 @@ export function WalletAuditView({
                               >
                                 Inspect Co-Signer
                               </button>
-                            ) : (
-                              <a
-                                href={buildSolscanAccountUrl(row.realSigner) ?? "#"}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="font-sans text-[10px] font-bold text-indigo-300 hover:underline"
-                              >
-                                Solscan
-                              </a>
-                            )}
+                            ) : (() => {
+                              const signerUrl = buildSolscanAccountUrl(row.realSigner);
+                              return signerUrl ? (
+                                <a
+                                  href={signerUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="font-sans text-[10px] font-bold text-indigo-300 hover:underline"
+                                >
+                                  Solscan
+                                </a>
+                              ) : null;
+                            })()}
                           </div>
                         ) : (
                           <span className="text-slate-300 font-sans text-[11px]">
@@ -1031,7 +1050,7 @@ export function WalletAuditView({
                       ? `-${(replaySummary.worst.dragBps / 100).toFixed(2)}%`
                       : "N/A"}
                   </span>
-                  <span className="font-mono text-xs font-bold text-slate-700 truncate max-w-[140px]">
+                  <span className="font-mono text-xs font-bold text-slate-700 whitespace-nowrap text-right shrink-0">
                     {replaySummary.worst
                       ? `${formatTicker(replaySummary.worst.tokenSymbol)} (${formatDragDollarCost(copySizeUsd, replaySummary.worst.dragBps)})`
                       : "-"}

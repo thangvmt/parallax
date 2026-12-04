@@ -3691,7 +3691,8 @@ export function rankComparedWallets(
       audit.copyabilityScore >= 45 &&
       audit.verdictTone !== "red" &&
       audit.verdictTone !== "neutral" &&
-      !audit.knownOperator;
+      !audit.knownOperator &&
+      !audit.coverage.degraded;
 
     let disqualifyReason: string | null = null;
     if (audit.knownOperator) {
@@ -3701,6 +3702,11 @@ export function rankComparedWallets(
           : "Automated / HFT bot operator";
     } else if (audit.copyabilityScore === null || audit.verdictTone === "neutral") {
       disqualifyReason = "Insufficient verified swap/PnL coverage";
+    } else if (audit.coverage.degraded) {
+      disqualifyReason =
+        audit.coverage.missingSources.length > 0
+          ? `Incomplete coverage (${audit.coverage.missingSources[0]})`
+          : "Incomplete verification coverage";
     } else if (audit.verdictTone === "red" || audit.copyabilityScore < 45) {
       disqualifyReason = "Uncopyable / high-risk verdict (<45/100)";
     }
