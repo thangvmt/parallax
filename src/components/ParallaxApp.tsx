@@ -1138,7 +1138,7 @@ export function ParallaxApp({
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="h-3.5 w-3.5 text-[#9AA3FF]" />
-                Solana Mainnet RPC Verified
+                Solana RPC Mint &amp; Co-Signer Checks
               </span>
               <span className="inline-flex items-center gap-1.5 text-emerald-300">
                 Read-Only · Zero Signing
@@ -1148,7 +1148,7 @@ export function ParallaxApp({
                 onClick={() => switchTab("log")}
                 className="inline-flex items-center gap-1 text-white hover:text-[#9AA3FF] underline decoration-white/30 transition"
               >
-                {initialIndex.meta.tokensAnalyzed} Real Solana Traps Audited &rarr;
+                {initialIndex.meta.tokensAnalyzed} Solana Pools Audited &rarr;
               </button>
             </div>
           </div>

@@ -240,7 +240,7 @@ export default function Image() {
           }}
         >
           <span>parallax.tatthang.io</span>
-          <span>Data by CoinGecko Onchain API · Solana Mainnet RPC Verified</span>
+          <span>Data by CoinGecko Onchain API · Solana RPC On-Chain Checks</span>
           <span style={{ color: "#6EE7B7", fontWeight: 700 }}>
             Read-Only · Zero Signing
           </span>

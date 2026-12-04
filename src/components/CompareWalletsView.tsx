@@ -716,7 +716,9 @@ export function CompareWalletsView({
               {isShowingSnapshot && !demoMode ? (
                 <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
                   Pre-verified Snapshot
-                  {initialSnapshotAt ? ` (${initialSnapshotAt.slice(0, 10)})` : ""}
+                  {initialSnapshotAt
+                    ? ` · as of ${initialSnapshotAt.slice(0, 10)}${initialSnapshotAt.length >= 16 ? ` ${initialSnapshotAt.slice(11, 16)} UTC` : ""}`
+                    : ""}
                 </span>
               ) : null}
               {demoMode ? (

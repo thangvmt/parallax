@@ -3390,16 +3390,10 @@ export function simulateWalletCopyLatency(params: {
   const distinctTokenCount = distinctTokenAddrs.size;
   const isSingleTokenNarrow =
     distinctTokenCount === 1 &&
-    (uniqueRecentTxCount < 5 || spanSeconds === null || spanSeconds < 21_600);
-  const isVeryFewTxs = uniqueRecentTxCount > 0 && uniqueRecentTxCount < 3;
-  const isShortSparseMultiToken =
-    uniqueRecentTxCount > 0 &&
-    uniqueRecentTxCount < 5 &&
-    spanSeconds !== null &&
-    spanSeconds < 3_600;
+    (spanSeconds === null || spanSeconds < 21_600);
+  const isTooFewTxs = uniqueRecentTxCount > 0 && uniqueRecentTxCount < 5;
   const isSmallRecentSample = Boolean(
-    uniqueRecentTxCount > 0 &&
-      (isSingleTokenNarrow || isVeryFewTxs || isShortSparseMultiToken)
+    uniqueRecentTxCount > 0 && (isTooFewTxs || isSingleTokenNarrow)
   );
 
   const cadence: WalletCadenceSummary = {

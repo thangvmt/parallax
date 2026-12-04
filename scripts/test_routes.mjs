@@ -553,6 +553,48 @@ test("wallet route accepts valid-empty transfers/balances + aligned OHLCV as cle
               is_anomalous: false,
             },
           },
+          {
+            id: "tr-3d",
+            type: "trade",
+            attributes: {
+              pool_address: POOL_ADDR_2,
+              pool_dex: "raydium",
+              block_number: 0,
+              block_timestamp: new Date((t0 - 10800 + 10) * 1000).toISOString(),
+              tx_hash: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9g",
+              tx_from_address: VALID_WALLET_3,
+              kind: "buy",
+              from_token_address: SOL_MINT,
+              to_token_address: TOKEN_MINT_2,
+              from_token_amount: "1",
+              to_token_amount: "100",
+              price_from_in_usd: "100",
+              price_to_in_usd: "0.20",
+              volume_in_usd: "100",
+              is_anomalous: false,
+            },
+          },
+          {
+            id: "tr-3e",
+            type: "trade",
+            attributes: {
+              pool_address: POOL_ADDR,
+              pool_dex: "meteora",
+              block_number: 0,
+              block_timestamp: new Date((t0 - 14400 + 10) * 1000).toISOString(),
+              tx_hash: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9h",
+              tx_from_address: VALID_WALLET_3,
+              kind: "buy",
+              from_token_address: SOL_MINT,
+              to_token_address: TOKEN_MINT,
+              from_token_amount: "1",
+              to_token_amount: "100",
+              price_from_in_usd: "100",
+              price_to_in_usd: "0.10",
+              volume_in_usd: "100",
+              is_anomalous: false,
+            },
+          },
         ],
       });
     }
@@ -574,6 +616,8 @@ test("wallet route accepts valid-empty transfers/balances + aligned OHLCV as cle
             type: "ohlcv",
             attributes: {
               ohlcv_list: [
+                [t0 - 10800, 0.199, 0.201, 0.198, 0.2005, 5000],
+                [t0 - 10740, 0.2005, 0.2015, 0.200, 0.201, 6000],
                 [t0 - 3600, 0.199, 0.201, 0.198, 0.2005, 5000],
                 [t0 - 3540, 0.2005, 0.2015, 0.200, 0.201, 6000],
               ],
@@ -588,6 +632,8 @@ test("wallet route accepts valid-empty transfers/balances + aligned OHLCV as cle
           type: "ohlcv",
           attributes: {
             ohlcv_list: [
+              [t0 - 14400, 0.0998, 0.101, 0.0995, 0.1005, 5000],
+              [t0 - 14340, 0.1005, 0.1015, 0.1002, 0.101, 6000],
               [t0 - 7200, 0.0998, 0.101, 0.0995, 0.1005, 5000],
               [t0 - 7140, 0.1005, 0.1015, 0.1002, 0.101, 6000],
               [t0, 0.0998, 0.101, 0.0995, 0.1005, 5000],
@@ -614,7 +660,7 @@ test("wallet route accepts valid-empty transfers/balances + aligned OHLCV as cle
     assert.equal(payload.audit.verdictTone, "green");
     assert.equal(payload.audit.coverage.degraded, false);
     assert.equal(payload.audit.coverage.ohlcvUsablePools, 2);
-    assert.equal(payload.audit.ohlcvMatchedTrades, 3);
+    assert.equal(payload.audit.ohlcvMatchedTrades, 5);
   } finally {
     globalThis.fetch = prevFetch;
     if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
@@ -1244,6 +1290,27 @@ test("walletRoute deduplicates multi-hop legs and fetches limit=1000 OHLCV acros
               is_anomalous: false,
             },
           },
+          {
+            id: "s-5",
+            type: "trade",
+            attributes: {
+              pool_address: pool1,
+              pool_dex: "meteora",
+              block_number: 6,
+              block_timestamp: new Date((t0 - 14400 + 10) * 1000).toISOString(),
+              tx_hash: "tx_single_5",
+              tx_from_address: walletMulti,
+              kind: "buy",
+              from_token_address: SOL_MINT,
+              to_token_address: tok1,
+              from_token_amount: "1",
+              to_token_amount: "100",
+              price_from_in_usd: "100",
+              price_to_in_usd: "0.10",
+              volume_in_usd: "100",
+              is_anomalous: false,
+            },
+          },
         ],
       });
     }
@@ -1260,23 +1327,30 @@ test("walletRoute deduplicates multi-hop legs and fetches limit=1000 OHLCV acros
     if (u.includes("/ohlcv/")) {
       seenOhlcvUrls.push(u);
       const map = {
-        [pool1]: { base: tok1, sym: "TOK1", ts: t0 },
+        [pool1]: { base: tok1, sym: "TOK1", ts: t0, extraTs: t0 - 14400 },
         [pool2]: { base: tok2, sym: "TOK2", ts: t0 - 3600 },
         [pool3]: { base: tok3, sym: "TOK3", ts: t0 - 7200 },
         [pool4]: { base: tok4, sym: "TOK4", ts: t0 - 10800 },
       };
       const matchedPool = Object.keys(map).find((p) => u.includes(p));
       if (matchedPool) {
-        const { base, sym, ts } = map[matchedPool];
+        const { base, sym, ts, extraTs } = map[matchedPool];
+        const list = [
+          [ts, 0.0998, 0.101, 0.0995, 0.1005, 5000],
+          [ts + 60, 0.1005, 0.1015, 0.1002, 0.101, 6000],
+        ];
+        if (extraTs !== undefined) {
+          list.unshift(
+            [extraTs, 0.0998, 0.101, 0.0995, 0.1005, 5000],
+            [extraTs + 60, 0.1005, 0.1015, 0.1002, 0.101, 6000]
+          );
+        }
         return jsonRes({
           data: {
             id: matchedPool,
             type: "ohlcv",
             attributes: {
-              ohlcv_list: [
-                [ts, 0.0998, 0.101, 0.0995, 0.1005, 5000],
-                [ts + 60, 0.1005, 0.1015, 0.1002, 0.101, 6000],
-              ],
+              ohlcv_list: list,
             },
           },
           meta: { base: { address: base, symbol: sym } },
@@ -1296,8 +1370,8 @@ test("walletRoute deduplicates multi-hop legs and fetches limit=1000 OHLCV acros
     assert.equal(seenOhlcvUrls.length, 4);
     assert.ok(seenOhlcvUrls.every((u) => u.includes("limit=1000")));
     assert.equal(seenOhlcvUrls.some((u) => u.includes(benchPool)), false);
-    assert.equal(json.audit.uniqueMeasuredTxCount, 4);
-    assert.equal(json.audit.uniqueRecentTxCount, 4);
+    assert.equal(json.audit.uniqueMeasuredTxCount, 5);
+    assert.equal(json.audit.uniqueRecentTxCount, 5);
     assert.equal(json.audit.coverage.degraded, false);
     assert.equal(json.audit.verdictTone, "green");
   } finally {

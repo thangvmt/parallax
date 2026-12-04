@@ -2446,8 +2446,14 @@ test("August TKT-00880 Finding 1: narrow-sample cap catches <5 txs and 1-token <
     assert.equal(res.preCopyChecks.cadenceAndFunding.status, "warn");
   }
 
-  // Diversified multi-token wallet across 3h must remain eligible for green Copyable Cadence
-  const diversified = runScenario({ txCount: 4, spanSec: 3 * 3_600, tokenCount: 4 });
+  // <5 txs even across multiple tokens over >1h stays narrow (<=68 amber)
+  const sparseMultiToken = runScenario({ txCount: 4, spanSec: 3 * 3_600, tokenCount: 4 });
+  assert.equal(sparseMultiToken.cadence.isSmallRecentSample, true);
+  assert.equal(sparseMultiToken.verdictTone, "amber");
+  assert.ok(sparseMultiToken.copyabilityScore !== null && sparseMultiToken.copyabilityScore <= 68);
+
+  // Diversified >=5 tx multi-token wallet across 3h must remain eligible for green Copyable Cadence
+  const diversified = runScenario({ txCount: 5, spanSec: 3 * 3_600, tokenCount: 3 });
   assert.equal(diversified.cadence.isSmallRecentSample, false);
   assert.equal(diversified.verdictTone, "green");
   assert.equal(diversified.verdictLabel, "Copyable Cadence");
