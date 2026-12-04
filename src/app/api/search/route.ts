@@ -74,7 +74,7 @@ function isValidSharedSearchPayload(value: unknown): value is SearchCachePayload
 }
 
 const searchCache = new CoalescedCache<SearchCachePayload>(200, {
-  sharedNamespace: "search:v2",
+  sharedNamespace: "search:v3",
   sharedTtlSec: 120,
   validateShared: isValidSharedSearchPayload,
 });

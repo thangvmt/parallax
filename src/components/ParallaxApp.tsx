@@ -35,6 +35,8 @@ import { CompareWalletsView } from "./CompareWalletsView";
 import { RealityIndexView } from "./RealityIndexView";
 import { TokenAuditView } from "./TokenAuditView";
 import { WalletAuditView } from "./WalletAuditView";
+import { WalletConnectButton } from "./WalletConnectButton";
+import type { DetectedSolanaWallet } from "@/lib/wallet-connect";
 
 const FEATURED_STONK_TOKEN = "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx";
 const FEATURED_HUMAN_WALLET = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
@@ -72,44 +74,69 @@ export function ParallaxApp({
     : "token";
   const initialTargetAddress =
     initialWallet || initialToken || FEATURED_STONK_TOKEN;
+  const defaultShowdownAddrs = useMemo(
+    () =>
+      initialServerMode === "demo"
+        ? [FEATURED_HUMAN_WALLET, FEATURED_RELAYER_WALLET]
+        : [
+            FEATURED_HUMAN_TOP10_WALLET,
+            FEATURED_HUMAN_WALLET,
+            FEATURED_RELAYER_WALLET,
+          ],
+    [initialServerMode]
+  );
+  const initialCompareToLoad =
+    initialCompareAddrs.length > 0
+      ? initialCompareAddrs
+      : !hasUrlTarget
+        ? defaultShowdownAddrs
+        : [];
 
   const [tab, setTab] = useState<ActiveTab>(
-    initialCompareAddrs.length > 0
-      ? "compare"
-      : initialWallet
-        ? "wallet"
-        : "token"
+    initialWallet
+      ? "wallet"
+      : initialToken
+        ? "token"
+        : "compare"
   );
   const [inputAddress, setInputAddress] = useState<string>(
     initialWallet || initialToken || ""
   );
   const [tokenAudit, setTokenAudit] = useState<TokenAuditResult | null>(
-    !hasUrlTarget && initialTokenAudit ? initialTokenAudit.audit : null
+    initialTokenAudit ? initialTokenAudit.audit : null
   );
   const [walletAudit, setWalletAudit] = useState<WalletAuditResult | null>(null);
   const [tokenIsSnapshot, setTokenIsSnapshot] = useState(
-    !hasUrlTarget && Boolean(initialTokenAudit)
+    Boolean(initialTokenAudit)
   );
   const [trending, setTrending] = useState<TrendingPoolToken[]>([]);
   const [xrayTraces, setXrayTraces] = useState<ApiXrayTrace[]>(
-    !hasUrlTarget && initialTokenAudit ? initialTokenAudit.xray : []
+    initialWallet || initialCompareAddrs.length > 0 || !hasUrlTarget
+      ? []
+      : initialTokenAudit
+        ? initialTokenAudit.xray
+        : []
   );
   const [xrayOpen, setXrayOpen] = useState(false);
   const [demoMode, setDemoMode] = useState(initialServerMode === "demo");
   const [loading, setLoading] = useState(
-    initialCompareAddrs.length > 0
-      ? false
-      : hasUrlTarget || !initialTokenAudit
+    initialWallet || initialToken ? true : false
   );
   const [error, setError] = useState<string | null>(null);
   const [compareQueue, setCompareQueue] = useState<string[]>(() =>
-    initialCompareAddrs.filter((a) => isBase58String(a, 32, 44))
+    initialCompareToLoad.filter((a) => isBase58String(a, 32, 44))
   );
   const [compareRequested, setCompareRequested] =
-    useState<string[]>(initialCompareAddrs);
+    useState<string[]>(initialCompareToLoad);
   const [compareRunNonce, setCompareRunNonce] = useState<number>(
-    initialCompareAddrs.length > 0 ? 1 : 0
+    initialCompareToLoad.length > 0 ? 1 : 0
   );
+  const [connectedAddress, setConnectedAddress] = useState<string | null>(null);
+  const [connectedWalletName, setConnectedWalletName] = useState<string | null>(
+    null
+  );
+  const connectedWalletRef = useRef<DetectedSolanaWallet | null>(null);
+  const walletSubCleanupRef = useRef<(() => void) | null>(null);
   const [searchResults, setSearchResults] = useState<SearchTokenItem[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
@@ -371,29 +398,16 @@ export function ParallaxApp({
     [compareQueue, executeAudit, openCompareWith, syncUrlQuery, tokenAudit, walletAudit]
   );
 
-  // Sync live vs demo mode and load live Trending Solana strip on mount
+  // Sync live vs demo mode on mount
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const [healthRes, trendRes] = await Promise.allSettled([
-          fetch("/api/health"),
-          fetch("/api/trending"),
-        ]);
-        if (!active) return;
-        if (healthRes.status === "fulfilled" && healthRes.value.ok) {
-          const json = (await healthRes.value.json()) as { mode?: "live" | "demo" };
-          if (active && (json.mode === "live" || json.mode === "demo")) {
-            setDemoMode(json.mode === "demo");
-          }
-        }
-        if (trendRes.status === "fulfilled" && trendRes.value.ok) {
-          const tJson = (await trendRes.value.json()) as {
-            items?: TrendingPoolToken[];
-          };
-          if (active && Array.isArray(tJson.items)) {
-            setTrending(tJson.items.slice(0, 8));
-          }
+        const res = await fetch("/api/health");
+        if (!active || !res.ok) return;
+        const json = (await res.json()) as { mode?: "live" | "demo" };
+        if (active && (json.mode === "live" || json.mode === "demo")) {
+          setDemoMode(json.mode === "demo");
         }
       } catch {
         // Ignore network error
@@ -404,15 +418,47 @@ export function ParallaxApp({
     };
   }, []);
 
+  // Lazy-load Trending Solana strip only when user opens Token Top 20 tab
+  useEffect(() => {
+    if (tab !== "token" || trending.length > 0) {
+      return;
+    }
+    let active = true;
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const trendRes = await fetch("/api/trending", {
+          signal: controller.signal,
+        });
+        if (!active || !trendRes.ok) return;
+        const tJson = (await trendRes.json()) as {
+          items?: TrendingPoolToken[];
+        };
+        if (active && Array.isArray(tJson.items)) {
+          setTrending(tJson.items.slice(0, 8));
+        }
+      } catch {
+        // Ignore aborted or network error
+      }
+    })();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [tab, trending.length]);
+
+  useEffect(() => {
+    return () => {
+      walletSubCleanupRef.current?.();
+      walletSubCleanupRef.current = null;
+    };
+  }, []);
+
   useEffect(() => {
     if (mountedRef.current) return;
     mountedRef.current = true;
 
-    if (initialCompareAddrs.length > 0) {
-      return;
-    }
-
-    if (!hasUrlTarget && initialTokenAudit) {
+    if (!hasUrlTarget || initialCompareAddrs.length > 0) {
       return;
     }
 
@@ -691,6 +737,36 @@ export function ParallaxApp({
     }
   }
 
+  const handleWalletConnected = useCallback(
+    (address: string, walletName: string, wallet?: DetectedSolanaWallet) => {
+      walletSubCleanupRef.current?.();
+      walletSubCleanupRef.current = null;
+      connectedWalletRef.current = wallet ?? null;
+      setConnectedAddress(address);
+      setConnectedWalletName(walletName);
+      if (wallet?.subscribe) {
+        walletSubCleanupRef.current = wallet.subscribe((nextAddr) => {
+          if (!nextAddr) {
+            setConnectedAddress(null);
+            setConnectedWalletName(null);
+          } else {
+            setConnectedAddress(nextAddr);
+          }
+        });
+      }
+    },
+    []
+  );
+
+  const handleWalletDisconnected = useCallback(() => {
+    walletSubCleanupRef.current?.();
+    walletSubCleanupRef.current = null;
+    void connectedWalletRef.current?.disconnect().catch(() => {});
+    connectedWalletRef.current = null;
+    setConnectedAddress(null);
+    setConnectedWalletName(null);
+  }, []);
+
   return (
     <div className="min-h-screen flex flex-col justify-between">
       <div>
@@ -700,9 +776,9 @@ export function ParallaxApp({
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => switchTab("token")}
+                onClick={() => openCompareWith(defaultShowdownAddrs)}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#181C2E] font-mono text-sm font-bold text-white shadow-xs hover:bg-[#4F5BFF] transition"
-                title="Parallax Token Audit"
+                title="Parallax Compare Wallets"
               >
                 P/
               </button>
@@ -710,13 +786,13 @@ export function ParallaxApp({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => switchTab("token")}
+                    onClick={() => openCompareWith(defaultShowdownAddrs)}
                     className="text-base font-extrabold tracking-tight text-[#181C2E] hover:text-[#4F5BFF] transition"
                   >
                     Parallax
                   </button>
                   <span className="hidden sm:inline-block rounded-full bg-[#EEF0FF] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#4F5BFF]">
-                    Solana Pre-Trade Check
+                    Copy-Trade Forensics
                   </span>
                   {demoMode ? (
                     <span className="rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
@@ -725,10 +801,25 @@ export function ParallaxApp({
                   ) : null}
                 </div>
                 <p className="hidden sm:block text-[11px] font-medium text-slate-500">
-                  Check a coin before buying, or a wallet before copying
+                  Test if a Solana wallet survives your copy delay
                 </p>
               </div>
             </div>
+
+            <WalletConnectButton
+              connectedAddress={connectedAddress}
+              connectedWalletName={connectedWalletName}
+              onConnect={handleWalletConnected}
+              onDisconnect={handleWalletDisconnected}
+              onAuditMyWallet={(addr) => void executeAudit("wallet", addr)}
+              onCompareMyWallet={(addr) =>
+                openCompareWith(
+                  demoMode
+                    ? [addr, FEATURED_HUMAN_WALLET]
+                    : [addr, FEATURED_HUMAN_WALLET, FEATURED_RELAYER_WALLET]
+                )
+              }
+            />
           </div>
         </header>
 
@@ -738,11 +829,11 @@ export function ParallaxApp({
             <div className="max-w-3xl">
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-[-0.03em] leading-tight">
                 <span className="text-[#181C2E]">
-                  Check any Solana coin before buying, or any wallet before copying.
+                  Test if a Solana wallet&apos;s PnL survives your copy delay.
                 </span>
               </h1>
               <p className="mt-1 text-xs sm:text-sm text-slate-600">
-                Catches micro-buy maker bots, ticker clones, non-DEX transfer dumpers, shared app relayers, and 1-hit wonder PnL.
+                Catch shared app relayers &amp; bots, model +10s to +3m fill drag from CoinGecko 1m candles, and compare 2–3 wallets head-to-head.
               </p>
             </div>
 
@@ -796,7 +887,7 @@ export function ParallaxApp({
                         setSearchOpen(true);
                       }
                     }}
-                    placeholder="Search any Solana ticker (BONK, WIF, JUP) or paste a mint / wallet address..."
+                    placeholder="Paste any Solana wallet or token mint, or search a ticker (BONK, WIF, JUP)..."
                     className="w-full bg-transparent px-3 py-2.5 font-mono text-xs sm:text-sm text-[#181C2E] placeholder:text-slate-400 focus:outline-none"
                   />
                 </div>
@@ -945,8 +1036,8 @@ export function ParallaxApp({
               })()}
             </div>
 
-            {/* Live Trending Solana Strip */}
-            {trending.length > 0 ? (
+            {/* Live Trending Solana Strip (shown on Token Top 20 discovery funnel) */}
+            {tab === "token" && trending.length > 0 ? (
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
                 <span className="inline-flex items-center gap-1 shrink-0 text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">
                   <Flame className="h-3.5 w-3.5 text-orange-500" /> Trending:
@@ -976,58 +1067,80 @@ export function ParallaxApp({
               </div>
             ) : null}
 
-            {/* Wallet Quick Try + Navigation Tabs */}
+            {/* Core Quick Try + Core-First Navigation Tabs */}
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">
-                  <Sparkles className="h-3.5 w-3.5 text-[#4F5BFF]" /> Try wallet:
+                  <Sparkles className="h-3.5 w-3.5 text-[#4F5BFF]" /> Quick test:
                 </span>
+                {connectedAddress ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void executeAudit("wallet", connectedAddress)}
+                      className="rounded-full border border-emerald-300 bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-900 hover:bg-emerald-600 hover:text-white transition"
+                    >
+                      Audit My Wallet
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openCompareWith(
+                          demoMode
+                            ? [connectedAddress, FEATURED_HUMAN_WALLET]
+                            : [
+                                connectedAddress,
+                                FEATURED_HUMAN_WALLET,
+                                FEATURED_RELAYER_WALLET,
+                              ]
+                        )
+                      }
+                      className="rounded-full border border-indigo-200 bg-[#EEF0FF] px-3 py-1 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
+                    >
+                      Compare Me vs Whale
+                    </button>
+                  </>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => openCompareWith(defaultShowdownAddrs)}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#4F5BFF] bg-[#4F5BFF] px-3 py-1 text-xs font-bold text-white shadow-xs hover:bg-[#3E4AE8] transition"
+                >
+                  <Scale className="h-3 w-3" />
+                  {demoMode
+                    ? "Compare 2 Wallets"
+                    : "Compare 3 Wallets ($STONK Showdown)"}
+                </button>
                 <button
                   type="button"
                   onClick={() => void executeAudit("wallet", FEATURED_HUMAN_WALLET)}
                   className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-600 hover:text-white transition"
                 >
-                  Human Whale ($STONK)
+                  Audit Whale ($STONK #6)
                 </button>
                 <button
                   type="button"
                   onClick={() => void executeAudit("wallet", FEATURED_RELAYER_WALLET)}
                   className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-bold text-rose-800 hover:bg-rose-600 hover:text-white transition"
                 >
-                  FOMO Relayer (Unmask)
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    openCompareWith(
-                      demoMode
-                        ? [FEATURED_HUMAN_WALLET, FEATURED_RELAYER_WALLET]
-                        : [
-                            FEATURED_HUMAN_TOP10_WALLET,
-                            FEATURED_HUMAN_WALLET,
-                            FEATURED_RELAYER_WALLET,
-                          ]
-                    )
-                  }
-                  className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-[#EEF0FF] px-3 py-1 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
-                >
-                  <Scale className="h-3 w-3" />
-                  {demoMode ? "Compare 2 Wallets" : "Compare 3 Wallets"}
+                  Unmask FOMO Relayer
                 </button>
               </div>
 
               <div className="flex flex-wrap items-center rounded-xl bg-white border border-slate-200 p-1 text-xs font-bold shadow-xs self-start">
                 <button
                   type="button"
-                  onClick={() => switchTab("token")}
+                  onClick={() => switchTab("compare")}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                    tab === "token"
+                    tab === "compare"
                       ? "bg-[#181C2E] text-white"
                       : "text-slate-600 hover:text-[#181C2E]"
                   }`}
                 >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  Token Audit
+                  <Scale className="h-3.5 w-3.5" />
+                  {compareQueue.length > 0
+                    ? `Compare (${compareQueue.length})`
+                    : "Compare"}
                 </button>
                 <button
                   type="button"
@@ -1043,17 +1156,15 @@ export function ParallaxApp({
                 </button>
                 <button
                   type="button"
-                  onClick={() => switchTab("compare")}
+                  onClick={() => switchTab("token")}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                    tab === "compare"
+                    tab === "token"
                       ? "bg-[#181C2E] text-white"
                       : "text-slate-600 hover:text-[#181C2E]"
                   }`}
                 >
-                  <Scale className="h-3.5 w-3.5" />
-                  {compareQueue.length > 0
-                    ? `Compare (${compareQueue.length})`
-                    : "Compare"}
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Token Top 20
                 </button>
                 <button
                   type="button"
@@ -1170,6 +1281,7 @@ export function ParallaxApp({
               demoMode={demoMode}
               requestedAddresses={compareRequested}
               runNonce={compareRunNonce}
+              connectedAddress={connectedAddress}
               getCachedWallet={getCachedWallet}
               onCacheWallet={cacheWalletResult}
               onSyncCompareUrl={handleSyncCompareUrl}

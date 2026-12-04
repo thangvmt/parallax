@@ -3357,7 +3357,7 @@ export function simulateWalletCopyLatency(params: {
   const spanHours =
     spanSeconds !== null ? Math.round((spanSeconds / 3_600) * 100) / 100 : null;
   const estimatedTradesPerDay =
-    spanSeconds !== null && spanSeconds >= 300 && txTimestampsMs.length >= 2
+    spanSeconds !== null && spanSeconds >= 3_600 && txTimestampsMs.length >= 2
       ? Math.round((txTimestampsMs.length / (spanSeconds / 86_400)) * 10) / 10
       : null;
   const formattedSpanLabel =
@@ -3507,15 +3507,22 @@ export function simulateWalletCopyLatency(params: {
             detail:
               "Some sold tokens arrived via wallet transfers prior to recent sells instead of clean DEX buys.",
           }
-        : spanSeconds !== null
+        : isSmallRecentSample
           ? {
-              status: "pass",
-              headline: `${txTimestampsMs.length} unique txs across ${formattedSpanLabel}`,
+              status: "warn",
+              headline: `${txTimestampsMs.length} unique txs in ${formattedSpanLabel} (short window)`,
               detail:
-                estimatedTradesPerDay !== null
-                  ? `Approx. ${estimatedTradesPerDay.toFixed(1)} txs/day pace · No inbound dump matches.`
-                  : "Short recent window (<5m); no inbound dump matches.",
+                "Recent window is under 1 hour on 1 token; daily trade rate is not extrapolated from narrow samples.",
             }
+          : spanSeconds !== null
+            ? {
+                status: "pass",
+                headline: `${txTimestampsMs.length} unique txs across ${formattedSpanLabel}`,
+                detail:
+                  estimatedTradesPerDay !== null
+                    ? `Approx. ${estimatedTradesPerDay.toFixed(1)} txs/day pace · No inbound dump matches.`
+                    : "Short recent window (<1h); no inbound dump matches.",
+              }
           : {
               status: "unavailable",
               headline: "Recent swap cadence sparse",
@@ -3800,6 +3807,16 @@ export function simulateWalletCopyLatency(params: {
     }
     verdictTone = copyabilityScore >= 45 ? "amber" : "red";
     verdictLabel = "One-Hit Wonder · Verify Before Copying";
+  } else if (isSmallRecentSample) {
+    copyabilityScore = Math.min(68, clampedScore);
+    if (copyabilityScore < clampedScore) {
+      scoreBreakdown.push({
+        label: "Amber cap: Narrow 1-token recent sample (<1h)",
+        delta: copyabilityScore - clampedScore,
+      });
+    }
+    verdictTone = copyabilityScore >= 45 ? "amber" : "red";
+    verdictLabel = "Narrow Sample · Verify Before Copying";
   } else {
     verdictTone =
       copyabilityScore >= 70 ? "green" : copyabilityScore >= 45 ? "amber" : "red";
@@ -3890,6 +3907,7 @@ export interface WalletCompareEntry {
   eligibleWinner: boolean;
   copyabilityScore: number | null;
   delayAdjustedScore?: number | null;
+  effectiveTone?: WalletAuditResult["verdictTone"];
   verdictTone: WalletAuditResult["verdictTone"];
   verdictLabel: string;
   selectedDelayDragBps: number | null;
@@ -3994,7 +4012,9 @@ export function rankComparedWallets(
         audit.exTop1.isOneHitWonder &&
         audit.exTop1.realizedPnlExTop1Usd !== null &&
         audit.exTop1.realizedPnlExTop1Usd <= 0;
-      delayAdjustedScore = isOneHitCapped ? Math.min(68, shifted) : shifted;
+      const isNarrowCapped = Boolean(audit.cadence.isSmallRecentSample);
+      delayAdjustedScore =
+        isOneHitCapped || isNarrowCapped ? Math.min(68, shifted) : shifted;
       if (effectiveTone !== "neutral") {
         effectiveTone =
           delayAdjustedScore >= 70
@@ -4005,11 +4025,15 @@ export function rankComparedWallets(
       }
     }
 
+    const effectiveScore = delayAdjustedScore ?? audit.copyabilityScore;
     const eligibleWinner =
       audit.copyabilityScore !== null &&
       audit.copyabilityScore >= 45 &&
       audit.verdictTone !== "red" &&
       audit.verdictTone !== "neutral" &&
+      effectiveScore !== null &&
+      effectiveScore >= 45 &&
+      effectiveTone !== "red" &&
       !audit.knownOperator &&
       !audit.coverage.degraded &&
       selectedDelayDragBps !== null;
@@ -4031,6 +4055,8 @@ export function rankComparedWallets(
       disqualifyReason = `No 1m candle data at ${delayLabel}`;
     } else if (audit.verdictTone === "red" || audit.copyabilityScore < 45) {
       disqualifyReason = "Uncopyable / high-risk verdict (<45/100)";
+    } else if (effectiveScore !== null && effectiveScore < 45) {
+      disqualifyReason = `Uncopyable at ${delayLabel} (${effectiveScore}/100)`;
     }
 
     return {
@@ -4039,6 +4065,7 @@ export function rankComparedWallets(
       eligibleWinner,
       copyabilityScore: audit.copyabilityScore,
       delayAdjustedScore,
+      effectiveTone,
       verdictTone: audit.verdictTone,
       verdictLabel: audit.verdictLabel,
       selectedDelayDragBps,
@@ -4091,11 +4118,14 @@ export function rankComparedWallets(
     };
   });
 
-  if (entries.length === 0) {
+  if (entries.length < 2) {
     return {
       delaySec,
       winnerAddress: null,
-      winnerReason: "Add 2 to 3 Solana wallets to compare head-to-head.",
+      winnerReason:
+        entries.length === 0
+          ? "Add 2 to 3 Solana wallets to compare head-to-head."
+          : "Add at least 1 more valid Solana wallet to crown a Head-to-Head Pick.",
       entries,
     };
   }
@@ -4112,10 +4142,9 @@ export function rankComparedWallets(
   }
 
   let winnerReason: string;
-  if (entries.length === 1) {
-    winnerReason = `Cleanest wallet in this comparison with ${top.copyabilityScore}/100 (${top.verdictLabel}).`;
-  } else if (!entries[1].eligibleWinner) {
-    winnerReason = `Only clean copyable candidate (${top.copyabilityScore}/100 ${top.verdictLabel}); other compared wallet(s) disqualified (${entries[1].disqualifyReason}).`;
+  if (!entries[1].eligibleWinner) {
+    const topScore = top.delayAdjustedScore ?? top.copyabilityScore;
+    winnerReason = `Only clean copyable candidate (${topScore}/100 ${top.verdictLabel}); other compared wallet(s) disqualified (${entries[1].disqualifyReason}).`;
   } else {
     const runner = entries[1];
     const topScore = top.delayAdjustedScore ?? top.copyabilityScore;

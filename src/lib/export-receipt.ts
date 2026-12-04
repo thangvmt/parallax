@@ -405,7 +405,7 @@ export async function exportWalletReceiptPng(
         (audit.exTop1.realizedPnlExTop1Usd ?? 0) > 0 ? "#34D399" : "#FBBF24",
     },
     {
-      label: `1M MODELED ${preset.label} (n=${audit.uniqueMeasuredTxCount})`,
+      label: `1M MODELED ${preset.label} (n=${preset.modeledCount > 0 ? preset.modeledCount : audit.uniqueMeasuredTxCount})`,
       val: dragPctText,
       color: dragPct !== null ? "#F87171" : "#94A3B8",
     },

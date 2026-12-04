@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
 
 interface BucketEntry {
@@ -562,8 +563,8 @@ export class CoalescedCache<T> {
 
   private getRedisKey(key: string): string | null {
     if (!this.sharedNamespace) return null;
-    const encoded = encodeURIComponent(key).slice(0, 120);
-    return `parallax:cache:${this.sharedNamespace}:${encoded}`;
+    const digest = createHash("sha256").update(key).digest("hex").slice(0, 32);
+    return `parallax:cache:${this.sharedNamespace}:${digest}`;
   }
 
   private async readSharedRedis(key: string): Promise<T | undefined> {

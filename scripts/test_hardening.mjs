@@ -646,6 +646,24 @@ test("CoalescedCache reads and writes Upstash Redis L2 cache while skipping non-
       ttlMs: 60_000,
     }));
     assert.equal(setCalls, 1);
+
+    // May TKT-00877 P2: long Unicode queries sharing 80-char prefix MUST hash to distinct L2 keys
+    const prefix = "a".repeat(80);
+    const qAlpha = `${prefix}_α_token`;
+    const qBeta = `${prefix}_β_token`;
+    const rAlpha = await cacheA.getOrRun(qAlpha, async () => ({
+      value: { ok: true, q: "alpha" },
+      cacheable: true,
+      ttlMs: 60_000,
+    }));
+    const rBeta = await cacheB.getOrRun(qBeta, async () => ({
+      value: { ok: true, q: "beta" },
+      cacheable: true,
+      ttlMs: 60_000,
+    }));
+    assert.equal(rAlpha.q, "alpha");
+    assert.equal(rBeta.q, "beta");
+    assert.equal(setCalls, 3);
   } finally {
     globalThis.fetch = prevFetch;
     if (prevUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;

@@ -2197,7 +2197,12 @@ test("May P2 & August B3/B4/B5/B7: missing +1m/+3m candles stay null, NIO bot is
   assert.equal(audit.cadence.sellTxCount, 0);
   assert.equal(audit.cadence.distinctTokenCount, 1);
   assert.equal(audit.cadence.isSmallRecentSample, true);
+  assert.equal(audit.cadence.estimatedTradesPerDay, null);
   assert.equal(audit.preCopyChecks.humanVsBot.status, "warn");
+  assert.equal(audit.preCopyChecks.cadenceAndFunding.status, "warn");
+  assert.equal(audit.verdictTone, "amber");
+  assert.equal(audit.verdictLabel, "Narrow Sample · Verify Before Copying");
+  assert.ok(audit.copyabilityScore !== null && audit.copyabilityScore <= 68);
   assert.equal(audit.replays[0].candleResolutionBySec?.[10], "carry_forward");
   assert.equal(audit.replays[0].candleResolutionBySec?.[60], "missing");
   assert.equal(audit.replays[0].candleResolutionBySec?.[180], "missing");
@@ -2211,6 +2216,11 @@ test("May P2 & August B3/B4/B5/B7: missing +1m/+3m candles stay null, NIO bot is
   // August B4 + B5: median drag resists 1 outlier and switches Compare winner cleanly at +3m
   const makeMedianWallet = (addr, dragsByTx) => ({
     ...audit,
+    cadence: {
+      ...audit.cadence,
+      distinctTokenCount: 3,
+      isSmallRecentSample: false,
+    },
     walletAddress: addr,
     copyabilityScore: 80,
     verdictTone: "green",
@@ -2253,4 +2263,47 @@ test("May P2 & August B3/B4/B5/B7: missing +1m/+3m candles stay null, NIO bot is
 
   const cmp180 = rankComparedWallets([walletLowMedianAt30, walletSteadyAt3m], 180);
   assert.equal(cmp180.winnerAddress, walletSteadyAt3m.walletAddress);
+
+  // May TKT-00877 P1 #1: lone valid audit (< 2 wallets) MUST NEVER receive winnerAddress
+  const singleWalletRank = rankComparedWallets([walletSteadyAt3m], 30);
+  assert.equal(singleWalletRank.winnerAddress, null);
+  assert.match(singleWalletRank.winnerReason, /at least 1 more valid Solana wallet/i);
+
+  // May TKT-00877 P1 #2: wallet whose delayAdjustedScore drops < 45 at +3m MUST NOT win
+  const score55At30FallsUnder45At3m = makeMedianWallet("DropsBelow45At3m1111111111111111111111111111", [
+    { 10: 150, 30: 260, 60: 320, 180: 410 },
+    { 10: 150, 30: 260, 60: 320, 180: 410 },
+    { 10: 150, 30: 260, 60: 320, 180: 410 },
+  ]);
+  score55At30FallsUnder45At3m.copyabilityScore = 55;
+  score55At30FallsUnder45At3m.verdictTone = "amber";
+  score55At30FallsUnder45At3m.verdictLabel = "High Latency Friction";
+
+  const redRelayerForDelayTest = makeMedianWallet("RedRelayerDelay111111111111111111111111111111", [
+    { 10: 35, 30: 45, 60: 55, 180: 65 },
+  ]);
+  redRelayerForDelayTest.copyabilityScore = 12;
+  redRelayerForDelayTest.verdictTone = "red";
+  redRelayerForDelayTest.knownOperator = {
+    label: "FOMO App Relayer Co-Signer",
+    kind: "app_relayer",
+    canUnmaskRelayer: true,
+  };
+
+  // Valid at +30s (55 >= 45 beats disqualified relayer), but UNCOPYABLE at +3m (55 - 22 = 33 < 45)
+  assert.equal(
+    rankComparedWallets([score55At30FallsUnder45At3m, redRelayerForDelayTest], 30).winnerAddress,
+    score55At30FallsUnder45At3m.walletAddress
+  );
+  const rank180Disqualified = rankComparedWallets(
+    [score55At30FallsUnder45At3m, redRelayerForDelayTest],
+    180
+  );
+  assert.equal(rank180Disqualified.winnerAddress, null);
+  const entryA = rank180Disqualified.entries.find(
+    (e) => e.walletAddress === score55At30FallsUnder45At3m.walletAddress
+  );
+  assert.equal(entryA?.delayAdjustedScore, 33);
+  assert.equal(entryA?.eligibleWinner, false);
+  assert.match(entryA?.disqualifyReason ?? "", /Uncopyable at \+3m/i);
 });

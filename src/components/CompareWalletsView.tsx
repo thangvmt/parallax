@@ -87,6 +87,7 @@ interface CompareWalletsViewProps {
   demoMode: boolean;
   requestedAddresses: string[];
   runNonce: number;
+  connectedAddress?: string | null;
   getCachedWallet: (
     address: string
   ) => { audit: WalletAuditResult; xray: ApiXrayTrace[] } | undefined;
@@ -358,6 +359,7 @@ export function CompareWalletsView({
   demoMode,
   requestedAddresses,
   runNonce,
+  connectedAddress,
   getCachedWallet,
   onCacheWallet,
   onSyncCompareUrl,
@@ -735,21 +737,39 @@ export function CompareWalletsView({
                         <span className="text-slate-400 font-semibold">(Optional)</span>
                       ) : null}
                     </label>
-                    {value ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = [...inputs] as [string, string, string];
-                          next[slotIdx] = "";
-                          setInputs(next);
-                          setValidationError(null);
-                        }}
-                        aria-label={`Clear ${meta.label}`}
-                        className="text-slate-400 hover:text-slate-700 p-0.5"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    ) : null}
+                    <div className="flex items-center gap-1.5">
+                      {slotIdx === 0 &&
+                      connectedAddress &&
+                      value.trim() !== connectedAddress ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = [...inputs] as [string, string, string];
+                            next[0] = connectedAddress;
+                            setInputs(next);
+                            setValidationError(null);
+                          }}
+                          className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-600 hover:text-white transition"
+                        >
+                          Use Mine
+                        </button>
+                      ) : null}
+                      {value ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = [...inputs] as [string, string, string];
+                            next[slotIdx] = "";
+                            setInputs(next);
+                            setValidationError(null);
+                          }}
+                          aria-label={`Clear ${meta.label}`}
+                          className="text-slate-400 hover:text-slate-700 p-0.5"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                   <input
                     id={`compare-slot-${slotIdx}`}
@@ -1320,6 +1340,10 @@ export function CompareWalletsView({
                               <span className="rounded-full bg-rose-100 border border-rose-300 px-2 py-0.5 text-[10px] font-extrabold uppercase text-rose-800">
                                 Disqualified
                               </span>
+                            ) : ranking.entries.length < 2 ? (
+                              <span className="rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-extrabold uppercase text-slate-600">
+                                Candidate
+                              </span>
                             ) : (
                               <span className="rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-extrabold uppercase text-slate-600">
                                 #{entry.rank}
@@ -1395,11 +1419,20 @@ export function CompareWalletsView({
                           </div>
                           <span
                             className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${verdictPillClass(
-                              entry.verdictTone
+                              entry.effectiveTone ?? entry.verdictTone
                             )}`}
                           >
-                            {entry.verdictLabel}
+                            {entry.effectiveTone === "red" && entry.verdictTone !== "red"
+                              ? `Uncopyable at ${selectedDelayLabel}`
+                              : entry.verdictLabel}
                           </span>
+                          {!entry.eligibleWinner &&
+                          entry.disqualifyReason &&
+                          entry.verdictTone !== "red" ? (
+                            <div className="text-[10px] font-semibold text-amber-700">
+                              {entry.disqualifyReason}
+                            </div>
+                          ) : null}
                         </div>
                       </td>
                     );

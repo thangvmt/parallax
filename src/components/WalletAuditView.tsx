@@ -149,6 +149,12 @@ export function WalletAuditView({
     activeDragBps !== null
       ? Math.round((activeDragBps / 100) * 100) / 100
       : activePreset.dragPct;
+  const activePresetSampleCount =
+    activePreset.modeledCount > 0
+      ? activePreset.modeledCount
+      : replaySummary.measuredCount > 0
+        ? replaySummary.measuredCount
+        : audit.uniqueMeasuredTxCount;
   const activeMeanPct =
     activePreset.avgDragBps !== null
       ? Math.round((activePreset.avgDragBps / 100) * 100) / 100
@@ -453,8 +459,8 @@ export function WalletAuditView({
                   : "N/A"}
               </div>
               <div className="text-xs font-medium text-slate-300 mt-0.5">
-                {audit.uniqueMeasuredTxCount > 0 && activeDragPct !== null
-                  ? `${activePreset.label} Median Modeled (n=${audit.uniqueMeasuredTxCount} txs)`
+                {activePresetSampleCount > 0 && activeDragPct !== null
+                  ? `${activePreset.label} Median Modeled (n=${activePresetSampleCount} txs)`
                   : audit.uniqueMeasuredTxCount > 0
                     ? `${activePreset.label} No ${activePreset.label} Candles`
                     : `${activePreset.label} No 1m Candles`}
