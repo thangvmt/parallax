@@ -17,6 +17,10 @@ const DEFAULT_BASE_URL = "https://pro-api.coingecko.com/api/v3";
 
 const DEMO_WALLETS = [
   {
+    address: "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk",
+    tag: "Human Trader Candidate (#10 $STONK — Narrow Sample)",
+  },
+  {
     address: "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
     tag: "Human Whale Candidate (#6 $STONK)",
   },
@@ -272,39 +276,35 @@ async function main() {
         }
       }
 
-      const poolTargets = new Map();
-      for (const t of walletTrades?.data ?? []) {
-        const a = t.attributes;
-        if (a.is_anomalous || !a.pool_address) continue;
-        const sec = Math.floor(Date.parse(a.block_timestamp) / 1_000);
-        if (!Number.isFinite(sec)) continue;
-        const prev = poolTargets.get(a.pool_address);
-        if (prev === undefined) {
-          if (poolTargets.size >= 4) continue;
-          poolTargets.set(a.pool_address, sec);
-        } else if (sec > prev) {
-          poolTargets.set(a.pool_address, sec);
-        }
-      }
+      const rawTrades = walletTrades?.data ?? [];
+      const targetWindows = forensics.selectPrimaryOhlcvWindows(rawTrades, 8);
+      const requestedPools = Array.from(
+        new Set(targetWindows.map((w) => w.poolAddress))
+      );
 
       const ohlcvByPool = {};
-      let ohlcvErroredPools = 0;
-      const entries = Array.from(poolTargets.entries());
-      for (const [pool, latestEpoch] of entries) {
+      const succeededPools = new Set();
+      const failedPools = new Set();
+      for (const win of targetWindows) {
+        const pool = win.poolAddress;
         try {
           const oRes = await cgGet(
             config,
             `/onchain/networks/solana/pools/${encodeURIComponent(pool)}/ohlcv/minute`,
             {
               aggregate: 1,
-              limit: 100,
-              before_timestamp: latestEpoch + 600,
+              limit: 1000,
+              before_timestamp: win.beforeTimestamp,
               include_empty_intervals: "true",
             }
           );
           const validated = schemas.validatePoolOhlcvPayload(oRes.data);
           if (validated) {
-            ohlcvByPool[pool] = validated;
+            ohlcvByPool[pool] = forensics.mergeOhlcvPoolData(
+              ohlcvByPool[pool],
+              validated
+            );
+            succeededPools.add(pool);
             xray.push({
               label: `Pool 1m OHLCV (${pool.slice(0, 4)}...${pool.slice(-4)})`,
               endpoint: oRes.endpoint,
@@ -313,15 +313,18 @@ async function main() {
               docsUrl:
                 "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
               ok: true,
-              note: "Zero-key demo snapshot (2026-12-03)",
+              note: "Pre-verified showdown snapshot",
             });
           } else {
-            ohlcvErroredPools += 1;
+            failedPools.add(pool);
           }
         } catch {
-          ohlcvErroredPools += 1;
+          failedPools.add(pool);
         }
       }
+      const ohlcvErroredPools = Array.from(failedPools).filter(
+        (p) => !succeededPools.has(p)
+      ).length;
 
       const audit = forensics.simulateWalletCopyLatency({
         walletAddress: addr,
@@ -331,13 +334,14 @@ async function main() {
         walletBalances,
         ohlcvByPool,
         knownOperator: resolveKnownOperator(addr),
+        fetchedAt: new Date().toISOString(),
         sourceStatus: {
           pnl: pnlStatus,
           trades: tradesStatus,
           transfers: transfersStatus,
           balances: balancesStatus,
-          ohlcvRequested: entries.length,
-          ohlcvRequestedPools: entries.map(([p]) => p),
+          ohlcvRequested: requestedPools.length,
+          ohlcvRequestedPools: requestedPools,
           ohlcvErroredPools,
           ohlcvSkippedBudget: false,
         },

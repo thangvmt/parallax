@@ -431,6 +431,8 @@ test("wallet route accepts valid-empty transfers/balances + aligned OHLCV as cle
   const prevFetch = globalThis.fetch;
   process.env.COINGECKO_API_KEY = "route-test-key";
 
+  const TOKEN_MINT_2 = "SecondTok11111111111111111111111111111111111";
+  const POOL_ADDR_2 = "SecondPool1111111111111111111111111111111111";
   const t0 = 1796255400;
   globalThis.fetch = async (url) => {
     const u = String(url);
@@ -441,11 +443,46 @@ test("wallet route accepts valid-empty transfers/balances + aligned OHLCV as cle
           type: "wallet_pnl",
           attributes: {
             wallet_address: VALID_WALLET_3,
-            total_realized_pnl_usd: "25000",
+            total_realized_pnl_usd: "45000",
             total_unrealized_pnl_usd: "100",
-            total_tokens: 1,
+            total_tokens: 2,
             networks: [],
-            token_stats: [],
+            token_stats: [
+              {
+                network: "solana",
+                address: TOKEN_MINT,
+                name: "STONK",
+                symbol: "STONK",
+                decimals: 6,
+                realized_pnl_usd: "25000",
+                unrealized_pnl_usd: "0",
+                average_buy_price_usd: "0.10",
+                average_sell_price_usd: "0.20",
+                total_buy_count: 2,
+                total_sell_count: 1,
+                total_buy_token_amount: "100",
+                total_sell_token_amount: "100",
+                total_buy_usd: "100",
+                total_sell_usd: "200",
+              },
+              {
+                network: "solana",
+                address: TOKEN_MINT_2,
+                name: "TOK2",
+                symbol: "TOK2",
+                decimals: 6,
+                realized_pnl_usd: "20000",
+                unrealized_pnl_usd: "100",
+                average_buy_price_usd: "0.20",
+                average_sell_price_usd: "0.40",
+                total_buy_count: 2,
+                total_sell_count: 1,
+                total_buy_token_amount: "100",
+                total_sell_token_amount: "100",
+                total_buy_usd: "100",
+                total_sell_usd: "200",
+              },
+            ],
           },
         },
       });
@@ -454,7 +491,7 @@ test("wallet route accepts valid-empty transfers/balances + aligned OHLCV as cle
       return jsonRes({
         data: [
           {
-            id: "tr-3",
+            id: "tr-3a",
             type: "trade",
             attributes: {
               pool_address: POOL_ADDR,
@@ -462,6 +499,48 @@ test("wallet route accepts valid-empty transfers/balances + aligned OHLCV as cle
               block_number: 3,
               block_timestamp: new Date((t0 + 10) * 1000).toISOString(),
               tx_hash: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+              tx_from_address: VALID_WALLET_3,
+              kind: "buy",
+              from_token_address: SOL_MINT,
+              to_token_address: TOKEN_MINT,
+              from_token_amount: "1",
+              to_token_amount: "100",
+              price_from_in_usd: "100",
+              price_to_in_usd: "0.10",
+              volume_in_usd: "100",
+              is_anomalous: false,
+            },
+          },
+          {
+            id: "tr-3b",
+            type: "trade",
+            attributes: {
+              pool_address: POOL_ADDR_2,
+              pool_dex: "raydium",
+              block_number: 2,
+              block_timestamp: new Date((t0 - 3600 + 10) * 1000).toISOString(),
+              tx_hash: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9e",
+              tx_from_address: VALID_WALLET_3,
+              kind: "buy",
+              from_token_address: SOL_MINT,
+              to_token_address: TOKEN_MINT_2,
+              from_token_amount: "1",
+              to_token_amount: "100",
+              price_from_in_usd: "100",
+              price_to_in_usd: "0.20",
+              volume_in_usd: "100",
+              is_anomalous: false,
+            },
+          },
+          {
+            id: "tr-3c",
+            type: "trade",
+            attributes: {
+              pool_address: POOL_ADDR,
+              pool_dex: "meteora",
+              block_number: 1,
+              block_timestamp: new Date((t0 - 7200 + 10) * 1000).toISOString(),
+              tx_hash: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9f",
               tx_from_address: VALID_WALLET_3,
               kind: "buy",
               from_token_address: SOL_MINT,
@@ -488,12 +567,29 @@ test("wallet route accepts valid-empty transfers/balances + aligned OHLCV as cle
       });
     }
     if (u.includes("/ohlcv/")) {
+      if (u.includes(POOL_ADDR_2)) {
+        return jsonRes({
+          data: {
+            id: POOL_ADDR_2,
+            type: "ohlcv",
+            attributes: {
+              ohlcv_list: [
+                [t0 - 3600, 0.199, 0.201, 0.198, 0.2005, 5000],
+                [t0 - 3540, 0.2005, 0.2015, 0.200, 0.201, 6000],
+              ],
+            },
+          },
+          meta: { base: { address: TOKEN_MINT_2, symbol: "TOK2" } },
+        });
+      }
       return jsonRes({
         data: {
           id: POOL_ADDR,
           type: "ohlcv",
           attributes: {
             ohlcv_list: [
+              [t0 - 7200, 0.0998, 0.101, 0.0995, 0.1005, 5000],
+              [t0 - 7140, 0.1005, 0.1015, 0.1002, 0.101, 6000],
               [t0, 0.0998, 0.101, 0.0995, 0.1005, 5000],
               [t0 + 60, 0.1005, 0.1015, 0.1002, 0.101, 6000],
             ],
@@ -517,8 +613,8 @@ test("wallet route accepts valid-empty transfers/balances + aligned OHLCV as cle
     const payload = await res.json();
     assert.equal(payload.audit.verdictTone, "green");
     assert.equal(payload.audit.coverage.degraded, false);
-    assert.equal(payload.audit.coverage.ohlcvUsablePools, 1);
-    assert.equal(payload.audit.ohlcvMatchedTrades, 1);
+    assert.equal(payload.audit.coverage.ohlcvUsablePools, 2);
+    assert.equal(payload.audit.ohlcvMatchedTrades, 3);
   } finally {
     globalThis.fetch = prevFetch;
     if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;

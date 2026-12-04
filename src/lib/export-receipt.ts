@@ -349,6 +349,10 @@ export async function exportWalletReceiptPng(
   const dragPct = preset.medianDragPct ?? preset.dragPct;
   const dragPctText =
     dragPct !== null ? `-${dragPct.toFixed(2)}%` : "No candle";
+  const presetSampleCount =
+    typeof preset.modeledCount === "number"
+      ? preset.modeledCount
+      : audit.uniqueMeasuredTxCount;
   const exTop1Text = formatCompactUsd(audit.exTop1.realizedPnlExTop1Usd, true);
   const scoreHeadline =
     audit.copyabilityScore !== null
@@ -405,7 +409,10 @@ export async function exportWalletReceiptPng(
         (audit.exTop1.realizedPnlExTop1Usd ?? 0) > 0 ? "#34D399" : "#FBBF24",
     },
     {
-      label: `1M MODELED ${preset.label} (n=${preset.modeledCount > 0 ? preset.modeledCount : audit.uniqueMeasuredTxCount})`,
+      label:
+        dragPct !== null && presetSampleCount > 0
+          ? `1M MODELED ${preset.label} (n=${presetSampleCount})`
+          : `1M MODELED ${preset.label}`,
       val: dragPctText,
       color: dragPct !== null ? "#F87171" : "#94A3B8",
     },

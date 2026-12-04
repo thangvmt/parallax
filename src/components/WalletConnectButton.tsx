@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   CheckCircle2,
@@ -50,6 +50,28 @@ export function WalletConnectButton({
   const [connectingId, setConnectingId] = useState<string | null>(null);
   const [manualAddress, setManualAddress] = useState("");
   const [connectError, setConnectError] = useState<string | null>(null);
+  const connectAttemptRef = useRef(0);
+  const modalOpenRef = useRef(false);
+
+  const openModal = useCallback(() => {
+    setConnectError(null);
+    modalOpenRef.current = true;
+    setModalOpen(true);
+  }, []);
+
+  const closeModal = useCallback(() => {
+    connectAttemptRef.current += 1;
+    modalOpenRef.current = false;
+    setConnectingId(null);
+    setModalOpen(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      connectAttemptRef.current += 1;
+      modalOpenRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     return discoverSolanaWallets((list) => {
@@ -61,29 +83,38 @@ export function WalletConnectButton({
     if (!modalOpen) return;
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setModalOpen(false);
+        closeModal();
       }
     };
     window.addEventListener("keydown", onEsc);
     return () => window.removeEventListener("keydown", onEsc);
-  }, [modalOpen]);
+  }, [modalOpen, closeModal]);
 
   async function handleSelectWallet(wallet: DetectedSolanaWallet) {
     setConnectError(null);
+    const attemptId = ++connectAttemptRef.current;
     setConnectingId(wallet.id);
     try {
       const addr = await wallet.connect();
+      if (attemptId !== connectAttemptRef.current || !modalOpenRef.current) {
+        return;
+      }
       onConnect(addr, wallet.name, wallet);
-      setModalOpen(false);
+      closeModal();
       onAuditMyWallet(addr);
     } catch (err) {
+      if (attemptId !== connectAttemptRef.current) {
+        return;
+      }
       setConnectError(
         err instanceof Error
           ? err.message
           : `Could not read public address from ${wallet.name}.`
       );
     } finally {
-      setConnectingId(null);
+      if (attemptId === connectAttemptRef.current) {
+        setConnectingId(null);
+      }
     }
   }
 
@@ -104,7 +135,7 @@ export function WalletConnectButton({
     }
     onConnect(trimmed, "Linked Address (Read-Only)");
     setManualAddress("");
-    setModalOpen(false);
+    closeModal();
     onAuditMyWallet(trimmed);
   }
 
@@ -146,10 +177,7 @@ export function WalletConnectButton({
       ) : (
         <button
           type="button"
-          onClick={() => {
-            setConnectError(null);
-            setModalOpen(true);
-          }}
+          onClick={openModal}
           className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#181C2E] shadow-xs hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
         >
           <Wallet className="h-3.5 w-3.5 text-[#4F5BFF]" />
@@ -167,7 +195,7 @@ export function WalletConnectButton({
               role="dialog"
               aria-modal="true"
               aria-labelledby="wallet-connect-title"
-              onClick={() => setModalOpen(false)}
+              onClick={closeModal}
             >
               <div
                 className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4 my-auto"
@@ -187,7 +215,7 @@ export function WalletConnectButton({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setModalOpen(false)}
+                    onClick={closeModal}
                     aria-label="Close wallet connect modal"
                     className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                   >

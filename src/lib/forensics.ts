@@ -3388,11 +3388,18 @@ export function simulateWalletCopyLatency(params: {
     }
   }
   const distinctTokenCount = distinctTokenAddrs.size;
+  const isSingleTokenNarrow =
+    distinctTokenCount === 1 &&
+    (uniqueRecentTxCount < 5 || spanSeconds === null || spanSeconds < 21_600);
+  const isVeryFewTxs = uniqueRecentTxCount > 0 && uniqueRecentTxCount < 3;
+  const isShortSparseMultiToken =
+    uniqueRecentTxCount > 0 &&
+    uniqueRecentTxCount < 5 &&
+    spanSeconds !== null &&
+    spanSeconds < 3_600;
   const isSmallRecentSample = Boolean(
-    uniqueRecentTxCount >= 5 &&
-      distinctTokenCount === 1 &&
-      spanSeconds !== null &&
-      spanSeconds < 3_600
+    uniqueRecentTxCount > 0 &&
+      (isSingleTokenNarrow || isVeryFewTxs || isShortSparseMultiToken)
   );
 
   const cadence: WalletCadenceSummary = {
@@ -3434,8 +3441,14 @@ export function simulateWalletCopyLatency(params: {
         : isSmallRecentSample
           ? {
               status: "warn",
-              headline: "Narrow 1-token sample (verify cadence)",
-              detail: `${uniqueRecentTxCount} unique txs in ${formattedSpanLabel} on 1 token only — too narrow to confirm repeatable human copyability.`,
+              headline:
+                distinctTokenCount <= 1
+                  ? "Narrow 1-token sample (verify cadence)"
+                  : "Small recent sample (verify cadence)",
+              detail:
+                spanSeconds !== null
+                  ? `${uniqueRecentTxCount} unique txs in ${formattedSpanLabel} across ${distinctTokenCount} token${distinctTokenCount === 1 ? "" : "s"} — too narrow to confirm repeatable human copyability.`
+                  : `Only ${uniqueRecentTxCount} unique recent tx — too narrow to confirm repeatable human copyability.`,
             }
         : replays.length === 0 && cadence.totalLifetimeSwaps === 0
           ? {
@@ -3510,9 +3523,14 @@ export function simulateWalletCopyLatency(params: {
         : isSmallRecentSample
           ? {
               status: "warn",
-              headline: `${txTimestampsMs.length} unique txs in ${formattedSpanLabel} (short window)`,
+              headline:
+                spanSeconds !== null
+                  ? `${txTimestampsMs.length} unique txs in ${formattedSpanLabel} (narrow sample)`
+                  : `Only ${uniqueRecentTxCount} recent tx (narrow sample)`,
               detail:
-                "Recent window is under 1 hour on 1 token; daily trade rate is not extrapolated from narrow samples.",
+                estimatedTradesPerDay !== null
+                  ? `Approx. ${estimatedTradesPerDay.toFixed(1)} txs/day across ${distinctTokenCount} token${distinctTokenCount === 1 ? "" : "s"} — sample too narrow for green copyability.`
+                  : "Recent sample is under 1 hour or has fewer than 2 txs; daily trade rate is not extrapolated.",
             }
           : spanSeconds !== null
             ? {
@@ -3740,7 +3758,7 @@ export function simulateWalletCopyLatency(params: {
     );
   } else if (isSmallRecentSample && !isAutomatedOperator) {
     flags.push(
-      `Narrow recent sample (${uniqueRecentTxCount} txs in ${formattedSpanLabel}, 1 token only) — verify repeat behavior before copying`
+      `Narrow recent sample (${uniqueRecentTxCount} tx${uniqueRecentTxCount === 1 ? "" : "s"}${formattedSpanLabel ? ` in ${formattedSpanLabel}` : ""}, ${distinctTokenCount} token${distinctTokenCount === 1 ? "" : "s"}) — verify repeat behavior before copying`
     );
   }
 
@@ -3811,7 +3829,7 @@ export function simulateWalletCopyLatency(params: {
     copyabilityScore = Math.min(68, clampedScore);
     if (copyabilityScore < clampedScore) {
       scoreBreakdown.push({
-        label: "Amber cap: Narrow 1-token recent sample (<1h)",
+        label: "Amber cap: Narrow recent sample (verify before copying)",
         delta: copyabilityScore - clampedScore,
       });
     }

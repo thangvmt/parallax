@@ -150,11 +150,9 @@ export function WalletAuditView({
       ? Math.round((activeDragBps / 100) * 100) / 100
       : activePreset.dragPct;
   const activePresetSampleCount =
-    activePreset.modeledCount > 0
+    typeof activePreset.modeledCount === "number"
       ? activePreset.modeledCount
-      : replaySummary.measuredCount > 0
-        ? replaySummary.measuredCount
-        : audit.uniqueMeasuredTxCount;
+      : replaySummary.measuredCount;
   const activeMeanPct =
     activePreset.avgDragBps !== null
       ? Math.round((activePreset.avgDragBps / 100) * 100) / 100

@@ -105,9 +105,23 @@ function isSolanaStandardWallet(wallet: WalletStandardWallet): boolean {
   return supportsSolana && typeof connectFeature?.connect === "function";
 }
 
-function adaptStandardWallet(
+export function pickSolanaStandardAccount(
+  accounts: readonly WalletStandardAccount[] | undefined
+): string | null {
+  if (!Array.isArray(accounts)) return null;
+  const matched = accounts.find(
+    (a) =>
+      normalizeSolanaAddress(a?.address) !== null &&
+      (!Array.isArray(a.chains) ||
+        a.chains.length === 0 ||
+        a.chains.some((c: unknown) => typeof c === "string" && c.startsWith("solana:")))
+  );
+  return normalizeSolanaAddress(matched?.address);
+}
+
+export function adaptStandardWallet(
   wallet: WalletStandardWallet,
-  idx: number
+  idx = 0
 ): DetectedSolanaWallet | null {
   if (!isSolanaStandardWallet(wallet)) return null;
   const name =
@@ -125,15 +139,7 @@ function adaptStandardWallet(
     connect: async () => {
       // Strictly read-only: only asks for publicKey via standard:connect, never requests any signatures
       const res = await connectFeature!.connect();
-      const firstSolanaAccount =
-        res?.accounts?.find(
-          (a) =>
-            normalizeSolanaAddress(a?.address) !== null &&
-            (!Array.isArray(a.chains) ||
-              a.chains.length === 0 ||
-              a.chains.some((c) => c.startsWith("solana:")))
-        ) ?? res?.accounts?.[0];
-      const addr = normalizeSolanaAddress(firstSolanaAccount?.address);
+      const addr = pickSolanaStandardAccount(res?.accounts);
       if (!addr) {
         throw new Error("Wallet did not return a valid public Solana address.");
       }
@@ -148,10 +154,14 @@ function adaptStandardWallet(
       typeof eventsFeature?.on === "function"
         ? (onChange) =>
             eventsFeature.on!("change", (props) => {
-              const nextAddr = normalizeSolanaAddress(
-                props?.accounts?.[0]?.address
-              );
-              onChange(nextAddr);
+              if (
+                !props ||
+                !Object.prototype.hasOwnProperty.call(props, "accounts") ||
+                props.accounts === undefined
+              ) {
+                return;
+              }
+              onChange(pickSolanaStandardAccount(props.accounts));
             })
         : undefined,
   };

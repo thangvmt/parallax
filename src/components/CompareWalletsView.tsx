@@ -10,6 +10,7 @@ import {
   Copy,
   HelpCircle,
   Loader2,
+  RefreshCw,
   Scale,
   Share2,
   Sparkles,
@@ -35,11 +36,6 @@ import {
 
 const LIVE_SHOWDOWN_WALLETS = [
   "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk",
-  "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
-  "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51",
-];
-
-const DEMO_SHOWDOWN_WALLETS = [
   "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
   "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51",
 ];
@@ -88,6 +84,12 @@ interface CompareWalletsViewProps {
   requestedAddresses: string[];
   runNonce: number;
   connectedAddress?: string | null;
+  initialSnapshots?: Record<
+    string,
+    { audit: WalletAuditResult; xray: ApiXrayTrace[] }
+  >;
+  initialSnapshotAt?: string | null;
+  preferSnapshotOnMount?: boolean;
   getCachedWallet: (
     address: string
   ) => { audit: WalletAuditResult; xray: ApiXrayTrace[] } | undefined;
@@ -221,7 +223,8 @@ async function fetchWalletCompareSlots(
     address: string,
     data: { audit: WalletAuditResult; xray: ApiXrayTrace[] }
   ) => void,
-  signal: AbortSignal
+  signal: AbortSignal,
+  bypassCache = false
 ): Promise<{
   nextResults: CompareSlotResult[];
   mergedXray: ApiXrayTrace[];
@@ -233,7 +236,7 @@ async function fetchWalletCompareSlots(
       audit: WalletAuditResult;
       xray: ApiXrayTrace[];
     }> => {
-      const cached = getCachedWallet(item.addr);
+      const cached = bypassCache ? undefined : getCachedWallet(item.addr);
       if (cached) {
         return {
           slotIndex: item.idx,
@@ -360,6 +363,9 @@ export function CompareWalletsView({
   requestedAddresses,
   runNonce,
   connectedAddress,
+  initialSnapshots,
+  initialSnapshotAt,
+  preferSnapshotOnMount = false,
   getCachedWallet,
   onCacheWallet,
   onSyncCompareUrl,
@@ -369,7 +375,23 @@ export function CompareWalletsView({
 }: CompareWalletsViewProps) {
   const initialInputs = toThreeInputs(requestedAddresses);
   const initialCheck = validateCompareInputs(initialInputs);
+  const canHydrateSnapshotOnMount = Boolean(
+    preferSnapshotOnMount &&
+      initialSnapshots &&
+      initialCheck.error === null &&
+      initialCheck.validSlots.length >= 2 &&
+      initialCheck.validSlots.every((slot) => Boolean(initialSnapshots[slot.addr]))
+  );
+  const initialSnapshotSlotResults: CompareSlotResult[] = canHydrateSnapshotOnMount
+    ? initialCheck.validSlots.map((slot) => ({
+        address: slot.addr,
+        slotIndex: slot.idx,
+        status: "ok",
+        audit: initialSnapshots![slot.addr].audit,
+      }))
+    : [];
   const shouldAutoRunOnMount =
+    !canHydrateSnapshotOnMount &&
     runNonce > 0 &&
     initialCheck.error === null &&
     initialCheck.validSlots.length >= 2;
@@ -389,9 +411,16 @@ export function CompareWalletsView({
   const [validationError, setValidationError] = useState<string | null>(
     initialValidationMessage
   );
-  const [slotResults, setSlotResults] = useState<CompareSlotResult[]>([]);
+  const [slotResults, setSlotResults] = useState<CompareSlotResult[]>(
+    initialSnapshotSlotResults
+  );
+  const [isShowingSnapshot, setIsShowingSnapshot] = useState<boolean>(
+    canHydrateSnapshotOnMount
+  );
   const [activeAddresses, setActiveAddresses] = useState<string[]>(() =>
-    shouldAutoRunOnMount ? initialCheck.validSlots.map((s) => s.addr) : []
+    canHydrateSnapshotOnMount || shouldAutoRunOnMount
+      ? initialCheck.validSlots.map((s) => s.addr)
+      : []
   );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -432,73 +461,80 @@ export function CompareWalletsView({
     }
   }, []);
 
-  const runCompare = useCallback(async (rawInputs: string[]) => {
-    const normalized = [rawInputs[0] ?? "", rawInputs[1] ?? "", rawInputs[2] ?? ""] as [
-      string,
-      string,
-      string,
-    ];
-    setInputs(normalized);
+  const runCompare = useCallback(
+    async (rawInputs: string[], options?: { bypassCache?: boolean }) => {
+      const normalized = [
+        rawInputs[0] ?? "",
+        rawInputs[1] ?? "",
+        rawInputs[2] ?? "",
+      ] as [string, string, string];
+      setInputs(normalized);
 
-    const hasAny = normalized.some((v) => v.trim().length > 0);
-    if (!hasAny) {
+      const hasAny = normalized.some((v) => v.trim().length > 0);
+      if (!hasAny) {
+        abortRef.current?.abort();
+        setLoading(false);
+        setIsShowingSnapshot(false);
+        setSlotResults([]);
+        setActiveAddresses([]);
+        callbacksRef.current.onSyncCompareUrl([]);
+        setValidationError(
+          "Enter at least 2 distinct Solana wallet addresses to compare."
+        );
+        return;
+      }
+
+      const check = validateCompareInputs(normalized);
+      if (check.error) {
+        abortRef.current?.abort();
+        setLoading(false);
+        setIsShowingSnapshot(false);
+        setSlotResults([]);
+        setActiveAddresses([]);
+        callbacksRef.current.onSyncCompareUrl([]);
+        setValidationError(check.error);
+        return;
+      }
+
+      const validAddresses = check.validSlots.map((item) => item.addr);
+
       abortRef.current?.abort();
-      setLoading(false);
-      setSlotResults([]);
-      setActiveAddresses([]);
-      callbacksRef.current.onSyncCompareUrl([]);
-      setValidationError(
-        "Enter at least 2 distinct Solana wallet addresses to compare."
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      setValidationError(null);
+      setIsShowingSnapshot(false);
+      setLoading(true);
+      setActiveAddresses(validAddresses);
+      callbacksRef.current.onSyncCompareUrl(validAddresses);
+      callbacksRef.current.onSyncQueue(validAddresses);
+
+      const { nextResults, mergedXray } = await fetchWalletCompareSlots(
+        check.validSlots,
+        (addr) => callbacksRef.current.getCachedWallet(addr),
+        (addr, data) => callbacksRef.current.onCacheWallet(addr, data),
+        controller.signal,
+        Boolean(options?.bypassCache)
       );
-      return;
-    }
-
-    const check = validateCompareInputs(normalized);
-    if (check.error) {
-      abortRef.current?.abort();
+      if (controller.signal.aborted) {
+        return;
+      }
+      const okAddrs = nextResults
+        .filter((r) => r.status === "ok")
+        .map((r) => r.address);
+      const hasErrors = nextResults.some((r) => r.status === "error");
+      if (hasErrors) {
+        const shareable = okAddrs.length >= 2 ? okAddrs : [];
+        setActiveAddresses(shareable);
+        callbacksRef.current.onSyncCompareUrl(shareable);
+      }
+      callbacksRef.current.onSyncQueue(okAddrs);
+      setSlotResults(nextResults);
+      callbacksRef.current.onUpdateXray(mergedXray);
       setLoading(false);
-      setSlotResults([]);
-      setActiveAddresses([]);
-      callbacksRef.current.onSyncCompareUrl([]);
-      setValidationError(check.error);
-      return;
-    }
-
-    const validAddresses = check.validSlots.map((item) => item.addr);
-
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    setValidationError(null);
-    setLoading(true);
-    setActiveAddresses(validAddresses);
-    callbacksRef.current.onSyncCompareUrl(validAddresses);
-    callbacksRef.current.onSyncQueue(validAddresses);
-
-    const { nextResults, mergedXray } = await fetchWalletCompareSlots(
-      check.validSlots,
-      (addr) => callbacksRef.current.getCachedWallet(addr),
-      (addr, data) => callbacksRef.current.onCacheWallet(addr, data),
-      controller.signal
-    );
-    if (controller.signal.aborted) {
-      return;
-    }
-    const okAddrs = nextResults
-      .filter((r) => r.status === "ok")
-      .map((r) => r.address);
-    const hasErrors = nextResults.some((r) => r.status === "error");
-    if (hasErrors) {
-      const shareable = okAddrs.length >= 2 ? okAddrs : [];
-      setActiveAddresses(shareable);
-      callbacksRef.current.onSyncCompareUrl(shareable);
-    }
-    callbacksRef.current.onSyncQueue(okAddrs);
-    setSlotResults(nextResults);
-    callbacksRef.current.onUpdateXray(mergedXray);
-    setLoading(false);
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
     const autoSlots = parseAutoRunSlotsKey(autoRunSlotsKey);
@@ -644,7 +680,7 @@ export function CompareWalletsView({
     return hasBuyOnly && hasSellOnly;
   }, [sampleMixByAddress]);
 
-  const showdownPreset = demoMode ? DEMO_SHOWDOWN_WALLETS : LIVE_SHOWDOWN_WALLETS;
+  const showdownPreset = LIVE_SHOWDOWN_WALLETS;
   const selectedDelayLabel = formatDelayLabel(selectedDelaySec);
 
   function handleFormSubmit(e: React.FormEvent) {
@@ -655,6 +691,10 @@ export function CompareWalletsView({
   function handleLoadPreset() {
     const presetInputs = toThreeInputs(showdownPreset);
     void runCompare(presetInputs);
+  }
+
+  function handleRefreshLive() {
+    void runCompare(inputs, { bypassCache: true });
   }
 
   function handleShareCompare() {
@@ -673,9 +713,15 @@ export function CompareWalletsView({
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF0FF] border border-indigo-200 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#4F5BFF]">
                 <Scale className="h-3 w-3" /> Head-to-Head Wallet Compare
               </span>
+              {isShowingSnapshot && !demoMode ? (
+                <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                  Pre-verified Snapshot
+                  {initialSnapshotAt ? ` (${initialSnapshotAt.slice(0, 10)})` : ""}
+                </span>
+              ) : null}
               {demoMode ? (
                 <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800">
-                  Demo Mode (2 Offline Wallets)
+                  Demo Mode (3 Offline Wallets)
                 </span>
               ) : null}
             </div>
@@ -688,6 +734,17 @@ export function CompareWalletsView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {isShowingSnapshot && !demoMode ? (
+              <button
+                type="button"
+                onClick={handleRefreshLive}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#3E4AE8] disabled:opacity-50 transition"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Refresh Live Data
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={handleLoadPreset}
@@ -696,7 +753,7 @@ export function CompareWalletsView({
             >
               <Sparkles className="h-3.5 w-3.5" />
               {demoMode
-                ? "Load Demo Showdown (Human Whale vs Relayer)"
+                ? "Load Demo Showdown (3 Wallets)"
                 : "Load $STONK Showdown (#10 vs #6 vs Relayer)"}
             </button>
             {activeAddresses.length >= 2 ? (

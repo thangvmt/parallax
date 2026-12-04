@@ -56,11 +56,17 @@ transpileToTemp("src/lib/forensics.ts", "forensics.mjs");
 const schemasHref = transpileToTemp("src/lib/schemas.ts", "schemas.mjs", [
   [/from "\.\/forensics";/, 'from "./forensics.mjs";'],
 ]);
+const walletConnectHref = transpileToTemp(
+  "src/lib/wallet-connect.ts",
+  "wallet-connect.mjs",
+  [[/from "\.\/forensics";/, 'from "./forensics.mjs";']]
+);
 
 const rateLimit = await import(rateLimitHref);
 const coingecko = await import(coingeckoHref);
 const solana = await import(solanaHref);
 const schemas = await import(schemasHref);
+const walletConnect = await import(walletConnectHref);
 
 test.after(() => {
   fs.rmSync(TMP_TEST_DIR, { recursive: true, force: true });
@@ -671,4 +677,75 @@ test("CoalescedCache reads and writes Upstash Redis L2 cache while skipping non-
     if (prevTok === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
     else process.env.UPSTASH_REDIS_REST_TOKEN = prevTok;
   }
+});
+
+test("wallet-connect ignores chain-only Wallet Standard change events and filters Solana accounts", async () => {
+  const validSol = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
+  const evmAddr = "0x1111111111111111111111111111111111111111";
+
+  // 1) pickSolanaStandardAccount selects Solana account even if EVM account comes first
+  assert.equal(
+    walletConnect.pickSolanaStandardAccount([
+      { address: evmAddr, chains: ["eip155:1"] },
+      { address: validSol, chains: ["solana:mainnet"] },
+    ]),
+    validSol
+  );
+  assert.equal(
+    walletConnect.pickSolanaStandardAccount([
+      { address: evmAddr, chains: ["eip155:1"] },
+    ]),
+    null
+  );
+
+  // 2) adaptStandardWallet change event without accounts does NOT disconnect; empty accounts[] DOES emit null
+  let changeListener = null;
+  const mockWallet = {
+    name: "MockPhantom",
+    chains: ["solana:mainnet"],
+    features: {
+      "standard:connect": {
+        connect: async () => ({
+          accounts: [
+            { address: evmAddr, chains: ["eip155:1"] },
+            { address: validSol, chains: ["solana:mainnet"] },
+          ],
+        }),
+      },
+      "standard:disconnect": {
+        disconnect: async () => {},
+      },
+      "standard:events": {
+        on: (event, cb) => {
+          if (event === "change") changeListener = cb;
+          return () => {
+            changeListener = null;
+          };
+        },
+      },
+    },
+  };
+
+  const adapted = walletConnect.adaptStandardWallet(mockWallet, 0);
+  assert.ok(adapted);
+  assert.equal(await adapted.connect(), validSol);
+
+  const seen = [];
+  const unsub = adapted.subscribe((addr) => seen.push(addr));
+  // Chain/feature-only change (accounts absent) must NOT fire onChange(null)
+  changeListener?.({ chains: ["solana:devnet"] });
+  assert.deepEqual(seen, []);
+  // Account switch with mixed EVM + Solana filters to Solana account
+  const validSol2 = "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk";
+  changeListener?.({
+    accounts: [
+      { address: evmAddr, chains: ["eip155:1"] },
+      { address: validSol2, chains: ["solana:mainnet"] },
+    ],
+  });
+  assert.deepEqual(seen, [validSol2]);
+  // Explicit revocation (empty accounts) emits null
+  changeListener?.({ accounts: [] });
+  assert.deepEqual(seen, [validSol2, null]);
+  unsub?.();
 });

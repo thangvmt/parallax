@@ -48,6 +48,11 @@ interface ParallaxAppProps {
   initialIndex: RealityIndexSummary;
   initialServerMode: "live" | "demo";
   initialTokenAudit?: { audit: TokenAuditResult; xray: ApiXrayTrace[] } | null;
+  initialCompareSnapshots?: Record<
+    string,
+    { audit: WalletAuditResult; xray: ApiXrayTrace[] }
+  >;
+  initialCompareSnapshotAt?: string | null;
 }
 
 type ActiveTab = "token" | "wallet" | "compare" | "watchlist" | "log";
@@ -56,6 +61,8 @@ export function ParallaxApp({
   initialIndex,
   initialServerMode,
   initialTokenAudit,
+  initialCompareSnapshots,
+  initialCompareSnapshotAt,
 }: ParallaxAppProps) {
   const searchParams = useSearchParams();
 
@@ -75,15 +82,12 @@ export function ParallaxApp({
   const initialTargetAddress =
     initialWallet || initialToken || FEATURED_STONK_TOKEN;
   const defaultShowdownAddrs = useMemo(
-    () =>
-      initialServerMode === "demo"
-        ? [FEATURED_HUMAN_WALLET, FEATURED_RELAYER_WALLET]
-        : [
-            FEATURED_HUMAN_TOP10_WALLET,
-            FEATURED_HUMAN_WALLET,
-            FEATURED_RELAYER_WALLET,
-          ],
-    [initialServerMode]
+    () => [
+      FEATURED_HUMAN_TOP10_WALLET,
+      FEATURED_HUMAN_WALLET,
+      FEATURED_RELAYER_WALLET,
+    ],
+    []
   );
   const initialCompareToLoad =
     initialCompareAddrs.length > 0
@@ -91,6 +95,15 @@ export function ParallaxApp({
       : !hasUrlTarget
         ? defaultShowdownAddrs
         : [];
+  const initialSnapshotXray = useMemo(
+    () =>
+      !hasUrlTarget && initialCompareSnapshots
+        ? defaultShowdownAddrs.flatMap(
+            (addr) => initialCompareSnapshots[addr]?.xray ?? []
+          )
+        : [],
+    [defaultShowdownAddrs, hasUrlTarget, initialCompareSnapshots]
+  );
 
   const [tab, setTab] = useState<ActiveTab>(
     initialWallet
@@ -111,11 +124,13 @@ export function ParallaxApp({
   );
   const [trending, setTrending] = useState<TrendingPoolToken[]>([]);
   const [xrayTraces, setXrayTraces] = useState<ApiXrayTrace[]>(
-    initialWallet || initialCompareAddrs.length > 0 || !hasUrlTarget
+    initialWallet || initialCompareAddrs.length > 0
       ? []
-      : initialTokenAudit
-        ? initialTokenAudit.xray
-        : []
+      : !hasUrlTarget
+        ? initialSnapshotXray
+        : initialTokenAudit
+          ? initialTokenAudit.xray
+          : []
   );
   const [xrayOpen, setXrayOpen] = useState(false);
   const [demoMode, setDemoMode] = useState(initialServerMode === "demo");
@@ -128,6 +143,9 @@ export function ParallaxApp({
   );
   const [compareRequested, setCompareRequested] =
     useState<string[]>(initialCompareToLoad);
+  const [comparePreferSnapshot, setComparePreferSnapshot] = useState<boolean>(
+    !hasUrlTarget
+  );
   const [compareRunNonce, setCompareRunNonce] = useState<number>(
     initialCompareToLoad.length > 0 ? 1 : 0
   );
@@ -231,7 +249,7 @@ export function ParallaxApp({
   }, []);
 
   const openCompareWith = useCallback(
-    (addresses: string[]) => {
+    (addresses: string[], options?: { preferSnapshot?: boolean }) => {
       activeAbortRef.current?.abort();
       setLoading(false);
       setError(null);
@@ -241,16 +259,25 @@ export function ParallaxApp({
       if (clean.length > 0) {
         setCompareQueue(clean);
       }
+      const useSnapshot = Boolean(options?.preferSnapshot);
+      setComparePreferSnapshot(useSnapshot);
       setCompareRequested(clean);
       setCompareRunNonce((n) => n + 1);
       setTab("compare");
+      if (useSnapshot && initialCompareSnapshots) {
+        setXrayTraces(
+          clean.flatMap((addr) => initialCompareSnapshots[addr]?.xray ?? [])
+        );
+        syncUrlQuery(null);
+        return;
+      }
       if (clean.length >= 2) {
         syncUrlQuery("compare", clean.join(","));
       } else {
         syncUrlQuery(null);
       }
     },
-    [syncUrlQuery]
+    [initialCompareSnapshots, syncUrlQuery]
   );
 
   const applyModeFromResponse = useCallback(
@@ -371,7 +398,15 @@ export function ParallaxApp({
         return;
       }
       if (nextTab === "compare") {
-        openCompareWith(compareQueue);
+        const canUseSnapshot =
+          Boolean(initialCompareSnapshots) &&
+          compareQueue.length >= 2 &&
+          compareQueue.every(
+            (a) =>
+              Boolean(initialCompareSnapshots?.[a]) &&
+              !walletCacheRef.current.has(a)
+          );
+        openCompareWith(compareQueue, { preferSnapshot: canUseSnapshot });
         return;
       }
       activeAbortRef.current?.abort();
@@ -395,7 +430,15 @@ export function ParallaxApp({
         syncUrlQuery("wallet", walletAudit.walletAddress);
       }
     },
-    [compareQueue, executeAudit, openCompareWith, syncUrlQuery, tokenAudit, walletAudit]
+    [
+      compareQueue,
+      executeAudit,
+      initialCompareSnapshots,
+      openCompareWith,
+      syncUrlQuery,
+      tokenAudit,
+      walletAudit,
+    ]
   );
 
   // Sync live vs demo mode on mount
@@ -776,7 +819,7 @@ export function ParallaxApp({
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => openCompareWith(defaultShowdownAddrs)}
+                onClick={() => openCompareWith(defaultShowdownAddrs, { preferSnapshot: true })}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#181C2E] font-mono text-sm font-bold text-white shadow-xs hover:bg-[#4F5BFF] transition"
                 title="Parallax Compare Wallets"
               >
@@ -786,7 +829,7 @@ export function ParallaxApp({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => openCompareWith(defaultShowdownAddrs)}
+                    onClick={() => openCompareWith(defaultShowdownAddrs, { preferSnapshot: true })}
                     className="text-base font-extrabold tracking-tight text-[#181C2E] hover:text-[#4F5BFF] transition"
                   >
                     Parallax
@@ -1103,12 +1146,14 @@ export function ParallaxApp({
                 ) : null}
                 <button
                   type="button"
-                  onClick={() => openCompareWith(defaultShowdownAddrs)}
+                  onClick={() =>
+                    openCompareWith(defaultShowdownAddrs, { preferSnapshot: true })
+                  }
                   className="inline-flex items-center gap-1 rounded-full border border-[#4F5BFF] bg-[#4F5BFF] px-3 py-1 text-xs font-bold text-white shadow-xs hover:bg-[#3E4AE8] transition"
                 >
                   <Scale className="h-3 w-3" />
                   {demoMode
-                    ? "Compare 2 Wallets"
+                    ? "Compare 3 Wallets (Demo)"
                     : "Compare 3 Wallets ($STONK Showdown)"}
                 </button>
                 <button
@@ -1282,6 +1327,9 @@ export function ParallaxApp({
               requestedAddresses={compareRequested}
               runNonce={compareRunNonce}
               connectedAddress={connectedAddress}
+              initialSnapshots={initialCompareSnapshots}
+              initialSnapshotAt={initialCompareSnapshotAt}
+              preferSnapshotOnMount={comparePreferSnapshot}
               getCachedWallet={getCachedWallet}
               onCacheWallet={cacheWalletResult}
               onSyncCompareUrl={handleSyncCompareUrl}

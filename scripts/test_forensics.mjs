@@ -462,7 +462,8 @@ test("OHLCV 1m latency simulation handles exact timestamp lookup, missing gaps, 
   assert.equal(result.latencyPresets[1].modeledCount, 1);
   assert.equal(result.transfers.inboundFundedSymbols.length, 0);
   assert.equal(result.scoreBreakdown.some((b) => b.delta === -25), false);
-  assert.ok(result.copyabilityScore >= 70, `Expected healthy score, got ${result.copyabilityScore}`);
+  assert.equal(result.cadence.isSmallRecentSample, true);
+  assert.equal(result.copyabilityScore, 68);
   assert.equal(result.replays[0].tokenSymbol, "TOKA");
 
   const uniqueIds = new Set(result.replays.map((r) => r.id));
@@ -2306,4 +2307,148 @@ test("May P2 & August B3/B4/B5/B7: missing +1m/+3m candles stay null, NIO bot is
   assert.equal(entryA?.delayAdjustedScore, 33);
   assert.equal(entryA?.eligibleWinner, false);
   assert.match(entryA?.disqualifyReason ?? "", /Uncopyable at \+3m/i);
+});
+
+test("August TKT-00880 Finding 1: narrow-sample cap catches <5 txs and 1-token <6h windows while allowing diversified green wallets", () => {
+  const wallet = "NarrowRegress1111111111111111111111111111111";
+  const solMint = "So11111111111111111111111111111111111111112";
+  const baseMs = Date.UTC(2026, 11, 3, 12, 0, 0);
+
+  const runScenario = ({ txCount, spanSec, tokenCount }) => {
+    const tokens = Array.from({ length: tokenCount }, (_, idx) => ({
+      mint: `TokMint${idx}111111111111111111111111111111111111`.slice(0, 44),
+      pool: `PoolAddr${idx}11111111111111111111111111111111111`.slice(0, 44),
+      sym: `TOK${idx + 1}`,
+    }));
+
+    const trades = Array.from({ length: txCount }, (_, idx) => {
+      const tok = tokens[idx % tokens.length];
+      const offsetSec =
+        txCount <= 1 ? 0 : Math.round((spanSec * idx) / (txCount - 1));
+      const tsIso = new Date(baseMs - offsetSec * 1_000).toISOString();
+      return {
+        id: `tr-${idx}`,
+        type: "trade",
+        attributes: {
+          pool_address: tok.pool,
+          pool_dex: "meteora",
+          block_number: 500 - idx,
+          block_timestamp: tsIso,
+          tx_hash: `tx_narrow_${txCount}_${spanSec}_${idx}`,
+          tx_from_address: wallet,
+          kind: "buy",
+          from_token_address: solMint,
+          to_token_address: tok.mint,
+          from_token_amount: "1",
+          to_token_amount: "100",
+          price_from_in_usd: "100",
+          price_to_in_usd: "0.10",
+          volume_in_usd: "100",
+          is_anomalous: false,
+        },
+      };
+    });
+
+    const ohlcvByPool = {};
+    for (const tok of tokens) {
+      const candles = [];
+      const tokTrades = trades.filter((t) => t.attributes.pool_address === tok.pool);
+      for (const tr of tokTrades) {
+        const sec = Math.floor(Date.parse(tr.attributes.block_timestamp) / 1_000);
+        const min0 = Math.floor(sec / 60) * 60;
+        for (let m = 0; m <= 4; m += 1) {
+          candles.push([min0 + m * 60, 0.1, 0.1003, 0.0999, 0.1001, 5000]);
+        }
+      }
+      ohlcvByPool[tok.pool] = {
+        baseAddress: tok.mint,
+        baseSymbol: tok.sym,
+        candles,
+      };
+    }
+
+    return simulateWalletCopyLatency({
+      walletAddress: wallet,
+      walletPnl: {
+        data: {
+          id: wallet,
+          type: "wallet_pnl",
+          attributes: {
+            wallet_address: wallet,
+            total_realized_pnl_usd: "55000",
+            total_unrealized_pnl_usd: "0",
+            total_tokens: 2,
+            networks: [{ network: "solana", realized_pnl_usd: "55000", unrealized_pnl_usd: "0", tokens: 2 }],
+            token_stats: [
+              {
+                network: "solana",
+                address: tokens[0].mint,
+                name: tokens[0].sym,
+                symbol: tokens[0].sym,
+                decimals: 6,
+                realized_pnl_usd: "30000",
+                unrealized_pnl_usd: "0",
+                average_buy_price_usd: "0.10",
+                average_sell_price_usd: "0.20",
+                total_buy_count: 5,
+                total_sell_count: 3,
+                total_buy_token_amount: "1000",
+                total_sell_token_amount: "1000",
+                total_buy_usd: "100",
+                total_sell_usd: "200",
+              },
+              {
+                network: "solana",
+                address: "OtherWinner111111111111111111111111111111111",
+                name: "WIN2",
+                symbol: "WIN2",
+                decimals: 6,
+                realized_pnl_usd: "25000",
+                unrealized_pnl_usd: "0",
+                average_buy_price_usd: "0.20",
+                average_sell_price_usd: "0.40",
+                total_buy_count: 4,
+                total_sell_count: 2,
+                total_buy_token_amount: "500",
+                total_sell_token_amount: "500",
+                total_buy_usd: "100",
+                total_sell_usd: "200",
+              },
+            ],
+          },
+        },
+      },
+      walletTrades: { data: trades },
+      walletTransfers: { data: [] },
+      walletBalances: {
+        data: {
+          id: wallet,
+          type: "wallet_balance",
+          attributes: { wallet_address: wallet, total_value_usd: "0", total_holdings: 0, balances: [] },
+        },
+      },
+      ohlcvByPool,
+    });
+  };
+
+  for (const cfg of [
+    { txCount: 4, spanSec: 6 * 60, tokenCount: 1 },
+    { txCount: 3, spanSec: 2 * 60, tokenCount: 1 },
+    { txCount: 2, spanSec: 5 * 60, tokenCount: 1 },
+    { txCount: 7, spanSec: 90 * 60, tokenCount: 1 },
+  ]) {
+    const res = runScenario(cfg);
+    assert.equal(res.cadence.isSmallRecentSample, true, `Expected narrow sample for ${JSON.stringify(cfg)}`);
+    assert.equal(res.verdictTone, "amber");
+    assert.equal(res.verdictLabel, "Narrow Sample · Verify Before Copying");
+    assert.ok(res.copyabilityScore !== null && res.copyabilityScore <= 68);
+    assert.equal(res.preCopyChecks.humanVsBot.status, "warn");
+    assert.equal(res.preCopyChecks.cadenceAndFunding.status, "warn");
+  }
+
+  // Diversified multi-token wallet across 3h must remain eligible for green Copyable Cadence
+  const diversified = runScenario({ txCount: 4, spanSec: 3 * 3_600, tokenCount: 4 });
+  assert.equal(diversified.cadence.isSmallRecentSample, false);
+  assert.equal(diversified.verdictTone, "green");
+  assert.equal(diversified.verdictLabel, "Copyable Cadence");
 });

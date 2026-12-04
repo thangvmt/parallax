@@ -1,12 +1,12 @@
 {
-  "snapshotAt": "2026-12-03T15:29:05.147Z",
+  "snapshotAt": "2026-12-04T04:53:30.738Z",
   "wallets": {
-    "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq": {
+    "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk": {
       "audit": {
-        "walletAddress": "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
-        "fetchedAt": "2026-12-03T15:28:56.587Z",
-        "copyabilityScore": 69,
-        "verdictLabel": "Partial Coverage · Verify Manually",
+        "walletAddress": "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk",
+        "fetchedAt": "2026-12-04T04:53:16.748Z",
+        "copyabilityScore": 68,
+        "verdictLabel": "Narrow Sample · Verify Before Copying",
         "verdictTone": "amber",
         "knownOperator": null,
         "coverage": {
@@ -14,19 +14,952 @@
           "trades": "ok",
           "transfers": "ok",
           "balances": "ok",
-          "ohlcvRequested": 4,
-          "ohlcvUsablePools": 4,
+          "ohlcvRequested": 2,
+          "ohlcvUsablePools": 2,
+          "ohlcvErroredPools": 0,
+          "ohlcvSkippedBudget": false,
+          "pricedTradeCount": 20,
+          "ohlcvMatchedTradeCount": 7,
+          "degraded": false,
+          "missingSources": []
+        },
+        "flags": [
+          "Elevated +30s modeled median drag (-2.96% across 7 unique txs)",
+          "Narrow recent sample (7 txs in 27m, 1 token) — verify repeat behavior before copying"
+        ],
+        "scoreBreakdown": [
+          {
+            "label": "Base Score",
+            "delta": 82
+          },
+          {
+            "label": "Elevated +30s modeled drag (worst-case 1m model)",
+            "delta": -10
+          },
+          {
+            "label": "Strong win rate & profitable lifetime",
+            "delta": 8
+          },
+          {
+            "label": "Amber cap: Narrow recent sample (verify before copying)",
+            "delta": -12
+          }
+        ],
+        "exTop1": {
+          "topTokenSymbol": "GOAT",
+          "topTokenAddress": "CzLSujWBLFsSjncfkh59rUFqvafWcY5tzedWJSuypump",
+          "topTokenPnlUsd": 2128784.62540429,
+          "topTokenSharePct": 31.3,
+          "realizedPnlExTop1Usd": 3815535.874519256,
+          "isOneHitWonder": false,
+          "profitableTokenCount": 15
+        },
+        "cadence": {
+          "uniqueTxCount": 7,
+          "spanHours": 0.45,
+          "spanSeconds": 1622,
+          "estimatedTradesPerDay": null,
+          "totalLifetimeSwaps": 1732,
+          "hasBurst": false,
+          "buyTxCount": 7,
+          "sellTxCount": 0,
+          "distinctTokenCount": 1,
+          "latestTradeAt": "2026-12-03T17:24:20Z",
+          "isSmallRecentSample": true
+        },
+        "preCopyChecks": {
+          "humanVsBot": {
+            "status": "warn",
+            "headline": "Narrow 1-token sample (verify cadence)",
+            "detail": "7 unique txs in 27m across 1 token — too narrow to confirm repeatable human copyability."
+          },
+          "skillVsOneHit": {
+            "status": "pass",
+            "headline": "Diversified across 15 winners (top-30 sample)",
+            "detail": "Total realized +$5.94M · Ex-Top1 +$3.82M across top-30 sampled tokens."
+          },
+          "cadenceAndFunding": {
+            "status": "warn",
+            "headline": "7 unique txs in 27m (narrow sample)",
+            "detail": "Recent sample is under 1 hour or has fewer than 2 txs; daily trade rate is not extrapolated."
+          },
+          "measuredDelay": {
+            "status": "warn",
+            "headline": "+30s median modeled drag: -2.96% (n=7/7 txs)",
+            "detail": "Modeled worst-case drag (incl. 35 bps fee floor) from aligned CoinGecko 1m pool candles (13 unmatched legs excluded)."
+          }
+        },
+        "lifetime": {
+          "realizedPnlUsd": 5944320.499923546,
+          "unrealizedPnlUsd": -2915407.315591661,
+          "totalTokens": 271,
+          "winRatePct": 55.6,
+          "closedTokenCount": 27,
+          "topWinners": [
+            {
+              "symbol": "GOAT",
+              "address": "CzLSujWBLFsSjncfkh59rUFqvafWcY5tzedWJSuypump",
+              "realizedPnlUsd": 2128784.62540429
+            },
+            {
+              "symbol": "STONK",
+              "address": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
+              "realizedPnlUsd": 1362072.558549821
+            },
+            {
+              "symbol": "$michi",
+              "address": "5mbK36SZ7J19An8jFochhQS4of8g6BwUjbeCSxBSoWdp",
+              "realizedPnlUsd": 1077551.3322552629
+            }
+          ],
+          "topLosers": [
+            {
+              "symbol": "vvaifu",
+              "address": "FQ1tyso61AH1tzodyJfSwmzsD3GToybbRNoZxUBz21p8",
+              "realizedPnlUsd": -149754.7915222246
+            },
+            {
+              "symbol": "BP",
+              "address": "BPxxfRCXkUVhig4HS1Lh7kZqV6SPJhzfEk4x6fVBjPCy",
+              "realizedPnlUsd": -145085.12912119072
+            },
+            {
+              "symbol": "HOOKED",
+              "address": "C1mBfBoDkwWfd6uTFZp62ARHLjeVp3bDpCDMfMZtPngE",
+              "realizedPnlUsd": -117230.13277933843
+            }
+          ]
+        },
+        "portfolio": {
+          "totalValueUsd": 19353.5601570527,
+          "totalHoldings": 494,
+          "unpricedLookalikeCount": 0,
+          "thinLiquidityCount": 14,
+          "topHoldings": [
+            {
+              "symbol": "LEAN",
+              "name": "Lean Client",
+              "address": "B2HU7PEkoKmhkMhfZa5tFN3YJdwLeLq6Fg85saoo111",
+              "valueUsd": 11867.4493933448,
+              "priceUsd": 0.0008827259288,
+              "h24ChangePct": -33.6999398564627,
+              "reserveUsd": 89300.74
+            },
+            {
+              "symbol": "SOL",
+              "name": "Solana",
+              "address": "11111111111111111111111111111111",
+              "valueUsd": 2585.31594328446,
+              "priceUsd": 68.393278836,
+              "h24ChangePct": 3.4341100668,
+              "reserveUsd": 16083120000
+            },
+            {
+              "symbol": "DRMR",
+              "name": "DerekMercer",
+              "address": "7Xgc5RacHtGzfhw2HukUBk5V986yBbvshr7rrCoopump",
+              "valueUsd": 1674.92042493857,
+              "priceUsd": 0.0001290120019,
+              "h24ChangePct": -13.1380575774115,
+              "reserveUsd": 39330.285
+            },
+            {
+              "symbol": "TRCH1",
+              "name": "DEATON",
+              "address": "DeatoN4UYU2B658Lh4ZV1VXy1u2ros32UEwnAtCRv4nB",
+              "valueUsd": 697.78970450755,
+              "priceUsd": 0.1394544318,
+              "h24ChangePct": -26.5714967150636,
+              "reserveUsd": 20862.467
+            },
+            {
+              "symbol": "TTWO",
+              "name": "Take-Two Interactive Software - Backpack",
+              "address": "TTWofwAge91oFhZs7kpQdyrVRkmevgM88xijGvQFbKo",
+              "valueUsd": 523.082867645298,
+              "priceUsd": 228.5273451668,
+              "h24ChangePct": -4.92097563895896,
+              "reserveUsd": 1426805
+            },
+            {
+              "symbol": "wNEAR",
+              "name": "Wrapped NEAR fungible token",
+              "address": "3ZLekZYq2qkZiSpnSvabjit34tUkjSwD1JFuW9as9wBG",
+              "valueUsd": 301.525347535015,
+              "priceUsd": 3.3558156222,
+              "h24ChangePct": 3.26850287,
+              "reserveUsd": 1777799.8
+            }
+          ]
+        },
+        "transfers": {
+          "recentInboundCount": 45,
+          "recentOutboundCount": 55,
+          "inboundFundedSymbols": []
+        },
+        "latencyPresets": [
+          {
+            "delaySec": 10,
+            "label": "+10s",
+            "avgDragBps": 125,
+            "medianDragBps": 142,
+            "medianDragPct": 1.42,
+            "dragPct": 1.42,
+            "estimatedCostPer1000Usd": 14,
+            "ohlcvMatchedCount": 7,
+            "modeledCount": 7,
+            "exactCandleCount": 7,
+            "carryForwardCount": 0
+          },
+          {
+            "delaySec": 30,
+            "label": "+30s",
+            "avgDragBps": 254,
+            "medianDragBps": 296,
+            "medianDragPct": 2.96,
+            "dragPct": 2.96,
+            "estimatedCostPer1000Usd": 30,
+            "ohlcvMatchedCount": 7,
+            "modeledCount": 7,
+            "exactCandleCount": 7,
+            "carryForwardCount": 0
+          },
+          {
+            "delaySec": 60,
+            "label": "+60s",
+            "avgDragBps": 279,
+            "medianDragBps": 296,
+            "medianDragPct": 2.96,
+            "dragPct": 2.96,
+            "estimatedCostPer1000Usd": 30,
+            "ohlcvMatchedCount": 7,
+            "modeledCount": 7,
+            "exactCandleCount": 7,
+            "carryForwardCount": 0
+          },
+          {
+            "delaySec": 180,
+            "label": "+3m",
+            "avgDragBps": 296,
+            "medianDragBps": 308,
+            "medianDragPct": 3.08,
+            "dragPct": 3.08,
+            "estimatedCostPer1000Usd": 31,
+            "ohlcvMatchedCount": 7,
+            "modeledCount": 7,
+            "exactCandleCount": 7,
+            "carryForwardCount": 0
+          }
+        ],
+        "recentTradesCount": 20,
+        "uniqueRecentTxCount": 7,
+        "uniqueMeasuredTxCount": 7,
+        "ohlcvMatchedTrades": 7,
+        "unmeasuredTrades": 13,
+        "modeledTrades": 7,
+        "replays": [
+          {
+            "id": "solana_477053604_3ixqduG8ctxf8mC2UoyGw7JWW2GqbYHYtvtCLr2wWKmqnMgRMsmL1wCArGoqZ5zmK184T5TbxsBguUKEq18gt7LU_18660162_1796318697",
+            "txHash": "3ixqduG8ctxf8mC2UoyGw7JWW2GqbYHYtvtCLr2wWKmqnMgRMsmL1wCArGoqZ5zmK184T5TbxsBguUKEq18gt7LU",
+            "timestamp": "2026-12-03T17:24:20Z",
+            "kind": "buy",
+            "tokenAddress": "So11111111111111111111111111111111111111112",
+            "tokenSymbol": "SOL",
+            "poolAddress": "7DyH4hFA9KY2Uf3ZC2fUGP9ATsLqAEq3pUpyJPA2Mjft",
+            "poolDex": "zerofi",
+            "volumeUsd": 1003.7006448,
+            "walletPriceUsd": 68.16,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477053604_3ixqduG8ctxf8mC2UoyGw7JWW2GqbYHYtvtCLr2wWKmqnMgRMsmL1wCArGoqZ5zmK184T5TbxsBguUKEq18gt7LU_18660161_1796318697",
+            "txHash": "3ixqduG8ctxf8mC2UoyGw7JWW2GqbYHYtvtCLr2wWKmqnMgRMsmL1wCArGoqZ5zmK184T5TbxsBguUKEq18gt7LU",
+            "timestamp": "2026-12-03T17:24:20Z",
+            "kind": "buy",
+            "tokenAddress": "So11111111111111111111111111111111111111112",
+            "tokenSymbol": "SOL",
+            "poolAddress": "BwNJma5cJzn9jobrsc4d7UuWHekjai1B7oUdRzRnVqAM",
+            "poolDex": "zerofi",
+            "volumeUsd": 125.45877216,
+            "walletPriceUsd": 68.16,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477053604_3ixqduG8ctxf8mC2UoyGw7JWW2GqbYHYtvtCLr2wWKmqnMgRMsmL1wCArGoqZ5zmK184T5TbxsBguUKEq18gt7LU_115_1796318715",
+            "txHash": "3ixqduG8ctxf8mC2UoyGw7JWW2GqbYHYtvtCLr2wWKmqnMgRMsmL1wCArGoqZ5zmK184T5TbxsBguUKEq18gt7LU",
+            "timestamp": "2026-12-03T17:24:20Z",
+            "kind": "buy",
+            "tokenAddress": "B2HU7PEkoKmhkMhfZa5tFN3YJdwLeLq6Fg85saoo111",
+            "tokenSymbol": "LEAN",
+            "poolAddress": "6VxucyJRTbi6WzX3wSZe4bpW5eHHC4EeJrCcsJXhynPw",
+            "poolDex": "meteora-damm-v2",
+            "volumeUsd": 1128.4062785849053,
+            "walletPriceUsd": 0.0011715292437733508,
+            "matchMode": "ohlcv_1m",
+            "delayedPriceBySec": {
+              "10": 0.0011881649590349324,
+              "30": 0.001206206509389042,
+              "60": 0.001206206509389042,
+              "180": 0.00120761234448157
+            },
+            "dragBpsBySec": {
+              "10": 142,
+              "30": 296,
+              "60": 296,
+              "180": 308
+            },
+            "candleResolutionBySec": {
+              "10": "exact",
+              "30": "exact",
+              "60": "exact",
+              "180": "exact"
+            }
+          },
+          {
+            "id": "solana_477053604_3ixqduG8ctxf8mC2UoyGw7JWW2GqbYHYtvtCLr2wWKmqnMgRMsmL1wCArGoqZ5zmK184T5TbxsBguUKEq18gt7LU_10_1796318715",
+            "txHash": "3ixqduG8ctxf8mC2UoyGw7JWW2GqbYHYtvtCLr2wWKmqnMgRMsmL1wCArGoqZ5zmK184T5TbxsBguUKEq18gt7LU",
+            "timestamp": "2026-12-03T17:24:20Z",
+            "kind": "sell",
+            "tokenAddress": "DeatoN4UYU2B658Lh4ZV1VXy1u2ros32UEwnAtCRv4nB",
+            "tokenSymbol": "TRCH1",
+            "poolAddress": "3SzQfN6DU4pTWEibAV5jVjZi2GXzp7sy2SHgWRKWX7nn",
+            "poolDex": "meteora-damm-v2",
+            "volumeUsd": 656.394466055012,
+            "walletPriceUsd": 0.11324569416969744,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477053282_2WYhpysQWF29L4tqUL4Jf7K6yVbapStWXKm5skBntbKBhoUgaj38pFZhUwFz8LmtVbxZgczgY5xXtsvgqxvaMTKz_18592114_1796318679",
+            "txHash": "2WYhpysQWF29L4tqUL4Jf7K6yVbapStWXKm5skBntbKBhoUgaj38pFZhUwFz8LmtVbxZgczgY5xXtsvgqxvaMTKz",
+            "timestamp": "2026-12-03T17:23:12Z",
+            "kind": "buy",
+            "tokenAddress": "So11111111111111111111111111111111111111112",
+            "tokenSymbol": "SOL",
+            "poolAddress": "7DyH4hFA9KY2Uf3ZC2fUGP9ATsLqAEq3pUpyJPA2Mjft",
+            "poolDex": "zerofi",
+            "volumeUsd": 999.75477004,
+            "walletPriceUsd": 68.17,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477053282_2WYhpysQWF29L4tqUL4Jf7K6yVbapStWXKm5skBntbKBhoUgaj38pFZhUwFz8LmtVbxZgczgY5xXtsvgqxvaMTKz_115_1796318679",
+            "txHash": "2WYhpysQWF29L4tqUL4Jf7K6yVbapStWXKm5skBntbKBhoUgaj38pFZhUwFz8LmtVbxZgczgY5xXtsvgqxvaMTKz",
+            "timestamp": "2026-12-03T17:23:12Z",
+            "kind": "buy",
+            "tokenAddress": "B2HU7PEkoKmhkMhfZa5tFN3YJdwLeLq6Fg85saoo111",
+            "tokenSymbol": "LEAN",
+            "poolAddress": "6VxucyJRTbi6WzX3wSZe4bpW5eHHC4EeJrCcsJXhynPw",
+            "poolDex": "meteora-damm-v2",
+            "volumeUsd": 1197.878347179255,
+            "walletPriceUsd": 0.0012022981881112144,
+            "matchMode": "ohlcv_1m",
+            "delayedPriceBySec": {
+              "10": 0.0012139604805358932,
+              "30": 0.001222737257309105,
+              "60": 0.0012251418536853274,
+              "180": 0.0012251418536853274
+            },
+            "dragBpsBySec": {
+              "10": 97,
+              "30": 170,
+              "60": 190,
+              "180": 190
+            },
+            "candleResolutionBySec": {
+              "10": "exact",
+              "30": "exact",
+              "60": "exact",
+              "180": "exact"
+            }
+          },
+          {
+            "id": "solana_477053282_2WYhpysQWF29L4tqUL4Jf7K6yVbapStWXKm5skBntbKBhoUgaj38pFZhUwFz8LmtVbxZgczgY5xXtsvgqxvaMTKz_10_1796318679",
+            "txHash": "2WYhpysQWF29L4tqUL4Jf7K6yVbapStWXKm5skBntbKBhoUgaj38pFZhUwFz8LmtVbxZgczgY5xXtsvgqxvaMTKz",
+            "timestamp": "2026-12-03T17:23:12Z",
+            "kind": "sell",
+            "tokenAddress": "DeatoN4UYU2B658Lh4ZV1VXy1u2ros32UEwnAtCRv4nB",
+            "tokenSymbol": "TRCH1",
+            "poolAddress": "3SzQfN6DU4pTWEibAV5jVjZi2GXzp7sy2SHgWRKWX7nn",
+            "poolDex": "meteora-damm-v2",
+            "volumeUsd": 697.4951463563019,
+            "walletPriceUsd": 0.12012961797935269,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477051253_4wwvjaZJc7TQTQv13RYmuKX7C5a7t6Los8mibvyUb4amdhnWWVAkpBnSD784w3Nn3oSzZtcVsfBsKr4A7RnJjBXP_31815613_1796318160",
+            "txHash": "4wwvjaZJc7TQTQv13RYmuKX7C5a7t6Los8mibvyUb4amdhnWWVAkpBnSD784w3Nn3oSzZtcVsfBsKr4A7RnJjBXP",
+            "timestamp": "2026-12-03T17:15:56Z",
+            "kind": "buy",
+            "tokenAddress": "So11111111111111111111111111111111111111112",
+            "tokenSymbol": "SOL",
+            "poolAddress": "BwNJma5cJzn9jobrsc4d7UuWHekjai1B7oUdRzRnVqAM",
+            "poolDex": "zerofi",
+            "volumeUsd": 166.5678904,
+            "walletPriceUsd": 68.05,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477051253_4wwvjaZJc7TQTQv13RYmuKX7C5a7t6Los8mibvyUb4amdhnWWVAkpBnSD784w3Nn3oSzZtcVsfBsKr4A7RnJjBXP_31815612_1796318160",
+            "txHash": "4wwvjaZJc7TQTQv13RYmuKX7C5a7t6Los8mibvyUb4amdhnWWVAkpBnSD784w3Nn3oSzZtcVsfBsKr4A7RnJjBXP",
+            "timestamp": "2026-12-03T17:15:56Z",
+            "kind": "buy",
+            "tokenAddress": "So11111111111111111111111111111111111111112",
+            "tokenSymbol": "SOL",
+            "poolAddress": "7DyH4hFA9KY2Uf3ZC2fUGP9ATsLqAEq3pUpyJPA2Mjft",
+            "poolDex": "zerofi",
+            "volumeUsd": 999.48199325,
+            "walletPriceUsd": 68.05,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477051253_4wwvjaZJc7TQTQv13RYmuKX7C5a7t6Los8mibvyUb4amdhnWWVAkpBnSD784w3Nn3oSzZtcVsfBsKr4A7RnJjBXP_115_1796318161",
+            "txHash": "4wwvjaZJc7TQTQv13RYmuKX7C5a7t6Los8mibvyUb4amdhnWWVAkpBnSD784w3Nn3oSzZtcVsfBsKr4A7RnJjBXP",
+            "timestamp": "2026-12-03T17:15:56Z",
+            "kind": "buy",
+            "tokenAddress": "B2HU7PEkoKmhkMhfZa5tFN3YJdwLeLq6Fg85saoo111",
+            "tokenSymbol": "LEAN",
+            "poolAddress": "6VxucyJRTbi6WzX3wSZe4bpW5eHHC4EeJrCcsJXhynPw",
+            "poolDex": "meteora-damm-v2",
+            "volumeUsd": 1165.7617002571187,
+            "walletPriceUsd": 0.0011619735845372484,
+            "matchMode": "ohlcv_1m",
+            "delayedPriceBySec": {
+              "10": 0.001171036978496639,
+              "30": 0.0011781250173623161,
+              "60": 0.0011781250173623161,
+              "180": 0.0011781250173623161
+            },
+            "dragBpsBySec": {
+              "10": 78,
+              "30": 139,
+              "60": 139,
+              "180": 139
+            },
+            "candleResolutionBySec": {
+              "10": "exact",
+              "30": "exact",
+              "60": "exact",
+              "180": "exact"
+            }
+          },
+          {
+            "id": "solana_477051253_4wwvjaZJc7TQTQv13RYmuKX7C5a7t6Los8mibvyUb4amdhnWWVAkpBnSD784w3Nn3oSzZtcVsfBsKr4A7RnJjBXP_10_1796318161",
+            "txHash": "4wwvjaZJc7TQTQv13RYmuKX7C5a7t6Los8mibvyUb4amdhnWWVAkpBnSD784w3Nn3oSzZtcVsfBsKr4A7RnJjBXP",
+            "timestamp": "2026-12-03T17:15:56Z",
+            "kind": "sell",
+            "tokenAddress": "DeatoN4UYU2B658Lh4ZV1VXy1u2ros32UEwnAtCRv4nB",
+            "tokenSymbol": "TRCH1",
+            "poolAddress": "3SzQfN6DU4pTWEibAV5jVjZi2GXzp7sy2SHgWRKWX7nn",
+            "poolDex": "meteora-damm-v2",
+            "volumeUsd": 678.5672595407449,
+            "walletPriceUsd": 0.11699044196465581,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477050781_4PHSkyHVpKmH93gxzb2HLrxjmJxvoTJxJZbCBNqJ5wZA7U4LdRfe868pA5s4Z8e4J8XCnpHNYyS1sKaLM151zVMc_112_1796318061",
+            "txHash": "4PHSkyHVpKmH93gxzb2HLrxjmJxvoTJxJZbCBNqJ5wZA7U4LdRfe868pA5s4Z8e4J8XCnpHNYyS1sKaLM151zVMc",
+            "timestamp": "2026-12-03T17:14:15Z",
+            "kind": "buy",
+            "tokenAddress": "B2HU7PEkoKmhkMhfZa5tFN3YJdwLeLq6Fg85saoo111",
+            "tokenSymbol": "LEAN",
+            "poolAddress": "6VxucyJRTbi6WzX3wSZe4bpW5eHHC4EeJrCcsJXhynPw",
+            "poolDex": "meteora-damm-v2",
+            "volumeUsd": 1240.420329880427,
+            "walletPriceUsd": 0.001108266667690723,
+            "matchMode": "ohlcv_1m",
+            "delayedPriceBySec": {
+              "10": 0.0011303211743777684,
+              "30": 0.0011595794144048034,
+              "60": 0.0011768683744207786,
+              "180": 0.0011768683744207786
+            },
+            "dragBpsBySec": {
+              "10": 199,
+              "30": 463,
+              "60": 619,
+              "180": 619
+            },
+            "candleResolutionBySec": {
+              "10": "exact",
+              "30": "exact",
+              "60": "exact",
+              "180": "exact"
+            }
+          },
+          {
+            "id": "solana_477050781_4PHSkyHVpKmH93gxzb2HLrxjmJxvoTJxJZbCBNqJ5wZA7U4LdRfe868pA5s4Z8e4J8XCnpHNYyS1sKaLM151zVMc_15_1796318062",
+            "txHash": "4PHSkyHVpKmH93gxzb2HLrxjmJxvoTJxJZbCBNqJ5wZA7U4LdRfe868pA5s4Z8e4J8XCnpHNYyS1sKaLM151zVMc",
+            "timestamp": "2026-12-03T17:14:15Z",
+            "kind": "sell",
+            "tokenAddress": "DeatoN4UYU2B658Lh4ZV1VXy1u2ros32UEwnAtCRv4nB",
+            "tokenSymbol": "TRCH1",
+            "poolAddress": "3SzQfN6DU4pTWEibAV5jVjZi2GXzp7sy2SHgWRKWX7nn",
+            "poolDex": "meteora-damm-v2",
+            "volumeUsd": 722.8694835266422,
+            "walletPriceUsd": 0.12447842363723473,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477047990_2Mh5Votu3VDqJ8a7CpdrqGESepWmfM2ow13M4qFYod9f4UM8vxSjVNv6CCJuRRqy2Px5D3pY5Rr1QF5TtkwXF6FJ_13_1796317456",
+            "txHash": "2Mh5Votu3VDqJ8a7CpdrqGESepWmfM2ow13M4qFYod9f4UM8vxSjVNv6CCJuRRqy2Px5D3pY5Rr1QF5TtkwXF6FJ",
+            "timestamp": "2026-12-03T17:04:14Z",
+            "kind": "buy",
+            "tokenAddress": "B2HU7PEkoKmhkMhfZa5tFN3YJdwLeLq6Fg85saoo111",
+            "tokenSymbol": "LEAN",
+            "poolAddress": "86FbfpLQCjAuZ3utsmzN8TqKnbZWzjF7jhRbC9mvUxCh",
+            "poolDex": "meteora",
+            "volumeUsd": 1240.389505675758,
+            "walletPriceUsd": 0.0011536162629066902,
+            "matchMode": "ohlcv_1m",
+            "delayedPriceBySec": {
+              "10": 0.0011576539198268638,
+              "30": 0.0011576539198268638,
+              "60": 0.0011576539198268638,
+              "180": 0.0011576539198268638
+            },
+            "dragBpsBySec": {
+              "10": 35,
+              "30": 35,
+              "60": 35,
+              "180": 35
+            },
+            "candleResolutionBySec": {
+              "10": "exact",
+              "30": "exact",
+              "60": "exact",
+              "180": "exact"
+            }
+          },
+          {
+            "id": "solana_477047990_2Mh5Votu3VDqJ8a7CpdrqGESepWmfM2ow13M4qFYod9f4UM8vxSjVNv6CCJuRRqy2Px5D3pY5Rr1QF5TtkwXF6FJ_1_1796317457",
+            "txHash": "2Mh5Votu3VDqJ8a7CpdrqGESepWmfM2ow13M4qFYod9f4UM8vxSjVNv6CCJuRRqy2Px5D3pY5Rr1QF5TtkwXF6FJ",
+            "timestamp": "2026-12-03T17:04:14Z",
+            "kind": "sell",
+            "tokenAddress": "DeatoN4UYU2B658Lh4ZV1VXy1u2ros32UEwnAtCRv4nB",
+            "tokenSymbol": "TRCH1",
+            "poolAddress": "3SzQfN6DU4pTWEibAV5jVjZi2GXzp7sy2SHgWRKWX7nn",
+            "poolDex": "meteora-damm-v2",
+            "volumeUsd": 723.1640425523632,
+            "walletPriceUsd": 0.12452914682312852,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477046904_22Q2hCZjK9ktwQzYBx1ggfUW8omRckyr5WHbgXTSkobwQrUQNCjJX1HjaarhCprBezui4WWvRjyhTZgdtbBbS4QS_31721915_1796317224",
+            "txHash": "22Q2hCZjK9ktwQzYBx1ggfUW8omRckyr5WHbgXTSkobwQrUQNCjJX1HjaarhCprBezui4WWvRjyhTZgdtbBbS4QS",
+            "timestamp": "2026-12-03T17:00:19Z",
+            "kind": "buy",
+            "tokenAddress": "So11111111111111111111111111111111111111112",
+            "tokenSymbol": "SOL",
+            "poolAddress": "7DyH4hFA9KY2Uf3ZC2fUGP9ATsLqAEq3pUpyJPA2Mjft",
+            "poolDex": "zerofi",
+            "volumeUsd": 999.84662272,
+            "walletPriceUsd": 68.48,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477046904_22Q2hCZjK9ktwQzYBx1ggfUW8omRckyr5WHbgXTSkobwQrUQNCjJX1HjaarhCprBezui4WWvRjyhTZgdtbBbS4QS_115_1796317224",
+            "txHash": "22Q2hCZjK9ktwQzYBx1ggfUW8omRckyr5WHbgXTSkobwQrUQNCjJX1HjaarhCprBezui4WWvRjyhTZgdtbBbS4QS",
+            "timestamp": "2026-12-03T17:00:19Z",
+            "kind": "buy",
+            "tokenAddress": "B2HU7PEkoKmhkMhfZa5tFN3YJdwLeLq6Fg85saoo111",
+            "tokenSymbol": "LEAN",
+            "poolAddress": "6VxucyJRTbi6WzX3wSZe4bpW5eHHC4EeJrCcsJXhynPw",
+            "poolDex": "meteora-damm-v2",
+            "volumeUsd": 1333.3263947524088,
+            "walletPriceUsd": 0.0010446683195404396,
+            "matchMode": "ohlcv_1m",
+            "delayedPriceBySec": {
+              "10": 0.0010609651453252706,
+              "30": 0.0010789334404213658,
+              "60": 0.0010789334404213658,
+              "180": 0.0010843657156829763
+            },
+            "dragBpsBySec": {
+              "10": 156,
+              "30": 328,
+              "60": 328,
+              "180": 380
+            },
+            "candleResolutionBySec": {
+              "10": "exact",
+              "30": "exact",
+              "60": "exact",
+              "180": "exact"
+            }
+          },
+          {
+            "id": "solana_477046904_22Q2hCZjK9ktwQzYBx1ggfUW8omRckyr5WHbgXTSkobwQrUQNCjJX1HjaarhCprBezui4WWvRjyhTZgdtbBbS4QS_10_1796317224",
+            "txHash": "22Q2hCZjK9ktwQzYBx1ggfUW8omRckyr5WHbgXTSkobwQrUQNCjJX1HjaarhCprBezui4WWvRjyhTZgdtbBbS4QS",
+            "timestamp": "2026-12-03T17:00:19Z",
+            "kind": "sell",
+            "tokenAddress": "DeatoN4UYU2B658Lh4ZV1VXy1u2ros32UEwnAtCRv4nB",
+            "tokenSymbol": "TRCH1",
+            "poolAddress": "3SzQfN6DU4pTWEibAV5jVjZi2GXzp7sy2SHgWRKWX7nn",
+            "poolDex": "meteora-damm-v2",
+            "volumeUsd": 788.7027281042647,
+            "walletPriceUsd": 0.13399392741422086,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477046056_3Ku3UiLL8MMgRa7HBWDXNuFPXJsirMvekwdy1RxzdzTz1vrLhsMnu5z3RavyWj9fLkKqAjhA9hLxgmRR1fXd9LGt_112_1796317047",
+            "txHash": "3Ku3UiLL8MMgRa7HBWDXNuFPXJsirMvekwdy1RxzdzTz1vrLhsMnu5z3RavyWj9fLkKqAjhA9hLxgmRR1fXd9LGt",
+            "timestamp": "2026-12-03T16:57:18Z",
+            "kind": "buy",
+            "tokenAddress": "B2HU7PEkoKmhkMhfZa5tFN3YJdwLeLq6Fg85saoo111",
+            "tokenSymbol": "LEAN",
+            "poolAddress": "6VxucyJRTbi6WzX3wSZe4bpW5eHHC4EeJrCcsJXhynPw",
+            "poolDex": "meteora-damm-v2",
+            "volumeUsd": 1495.8750052809282,
+            "walletPriceUsd": 0.001031942597427335,
+            "matchMode": "ohlcv_1m",
+            "delayedPriceBySec": {
+              "10": 0.001048969650284886,
+              "30": 0.0010678541998178062,
+              "60": 0.0010678541998178062,
+              "180": 0.001073013912804943
+            },
+            "dragBpsBySec": {
+              "10": 165,
+              "30": 348,
+              "60": 348,
+              "180": 398
+            },
+            "candleResolutionBySec": {
+              "10": "exact",
+              "30": "exact",
+              "60": "exact",
+              "180": "exact"
+            }
+          },
+          {
+            "id": "solana_477046056_3Ku3UiLL8MMgRa7HBWDXNuFPXJsirMvekwdy1RxzdzTz1vrLhsMnu5z3RavyWj9fLkKqAjhA9hLxgmRR1fXd9LGt_19_1796317047",
+            "txHash": "3Ku3UiLL8MMgRa7HBWDXNuFPXJsirMvekwdy1RxzdzTz1vrLhsMnu5z3RavyWj9fLkKqAjhA9hLxgmRR1fXd9LGt",
+            "timestamp": "2026-12-03T16:57:18Z",
+            "kind": "buy",
+            "tokenAddress": "So11111111111111111111111111111111111111112",
+            "tokenSymbol": "SOL",
+            "poolAddress": "8sKQHfjNhvmAw94PhfvfMcytmqW6jmxvwieYyzXCCPu",
+            "poolDex": "humidifi",
+            "volumeUsd": 1495.8750052809278,
+            "walletPriceUsd": 68.49699436906587,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          }
+        ]
+      },
+      "xray": [
+        {
+          "label": "Wallet Lifetime PnL",
+          "endpoint": "/onchain/wallets/AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk/pnl?networks=solana&sort=total_buy_usd_desc&per_page=30",
+          "latencyMs": 999,
+          "fetchedAt": "2026-12-04T04:53:14.348Z",
+          "docsUrl": "https://docs.coingecko.com/reference/wallet-pnl",
+          "ok": true,
+          "note": "Zero-key demo snapshot (2026-12-03)"
+        },
+        {
+          "label": "Wallet DEX Trades",
+          "endpoint": "/onchain/networks/solana/wallets/AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk/trades",
+          "latencyMs": 921,
+          "fetchedAt": "2026-12-04T04:53:14.270Z",
+          "docsUrl": "https://docs.coingecko.com/reference/wallet-trades",
+          "ok": true,
+          "note": "Zero-key demo snapshot (2026-12-03)"
+        },
+        {
+          "label": "Wallet Token Transfers",
+          "endpoint": "/onchain/networks/solana/wallets/AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk/transfers",
+          "latencyMs": 919,
+          "fetchedAt": "2026-12-04T04:53:14.268Z",
+          "docsUrl": "https://docs.coingecko.com/reference/wallet-token-transfers",
+          "ok": true,
+          "note": "Zero-key demo snapshot (2026-12-03)"
+        },
+        {
+          "label": "Wallet Token Balances",
+          "endpoint": "/onchain/wallets/AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk/balances?networks=solana&per_page=50",
+          "latencyMs": 1905,
+          "fetchedAt": "2026-12-04T04:53:15.255Z",
+          "docsUrl": "https://docs.coingecko.com/reference/wallet-token-balances",
+          "ok": true,
+          "note": "Zero-key demo snapshot (2026-12-03)"
+        },
+        {
+          "label": "Pool 1m OHLCV (6Vxu...ynPw)",
+          "endpoint": "/onchain/networks/solana/pools/6VxucyJRTbi6WzX3wSZe4bpW5eHHC4EeJrCcsJXhynPw/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796319260&include_empty_intervals=true",
+          "latencyMs": 784,
+          "fetchedAt": "2026-12-04T04:53:16.043Z",
+          "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
+          "ok": true,
+          "note": "Pre-verified showdown snapshot"
+        },
+        {
+          "label": "Pool 1m OHLCV (86Fb...UxCh)",
+          "endpoint": "/onchain/networks/solana/pools/86FbfpLQCjAuZ3utsmzN8TqKnbZWzjF7jhRbC9mvUxCh/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796318054&include_empty_intervals=true",
+          "latencyMs": 698,
+          "fetchedAt": "2026-12-04T04:53:16.746Z",
+          "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
+          "ok": true,
+          "note": "Pre-verified showdown snapshot"
+        }
+      ]
+    },
+    "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq": {
+      "audit": {
+        "walletAddress": "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
+        "fetchedAt": "2026-12-04T04:53:24.006Z",
+        "copyabilityScore": 75,
+        "verdictLabel": "Copyable Cadence",
+        "verdictTone": "green",
+        "knownOperator": null,
+        "coverage": {
+          "pnl": "ok",
+          "trades": "ok",
+          "transfers": "ok",
+          "balances": "ok",
+          "ohlcvRequested": 8,
+          "ohlcvUsablePools": 8,
           "ohlcvErroredPools": 0,
           "ohlcvSkippedBudget": false,
           "pricedTradeCount": 17,
-          "ohlcvMatchedTradeCount": 4,
-          "degraded": true,
-          "missingSources": [
-            "1m OHLCV Fill Coverage (1/9 unique txs)"
-          ]
+          "ohlcvMatchedTradeCount": 8,
+          "degraded": false,
+          "missingSources": []
         },
         "flags": [
-          "Partial upstream coverage (1m OHLCV Fill Coverage (1/9 unique txs)); green Copyable status withheld",
           "One-hit wonder: 74% of positive top-30 PnL came from $STONK (ex-Top1: +$487.7K)"
         ],
         "scoreBreakdown": [
@@ -41,10 +974,6 @@
           {
             "label": "One-hit wonder (74% from $STONK)",
             "delta": -15
-          },
-          {
-            "label": "Partial coverage cap (incomplete 1m candle / upstream checks)",
-            "delta": -6
           }
         ],
         "exTop1": {
@@ -52,7 +981,7 @@
           "topTokenAddress": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
           "topTokenPnlUsd": 1634789.877564308,
           "topTokenSharePct": 73.8,
-          "realizedPnlExTop1Usd": 487669.8101284036,
+          "realizedPnlExTop1Usd": 487669.81012840266,
           "isOneHitWonder": true,
           "profitableTokenCount": 17
         },
@@ -62,7 +991,12 @@
           "spanSeconds": 47957,
           "estimatedTradesPerDay": 16.2,
           "totalLifetimeSwaps": 4500,
-          "hasBurst": false
+          "hasBurst": false,
+          "buyTxCount": 0,
+          "sellTxCount": 9,
+          "distinctTokenCount": 8,
+          "latestTradeAt": "2026-12-01T16:57:34Z",
+          "isSmallRecentSample": false
         },
         "preCopyChecks": {
           "humanVsBot": {
@@ -81,14 +1015,14 @@
             "detail": "Approx. 16.2 txs/day pace · No inbound dump matches."
           },
           "measuredDelay": {
-            "status": "warn",
-            "headline": "+30s 1m-candle est: -0.40% (low sample n=1/9 txs)",
-            "detail": "Only 1 of 9 unique txs matched 1m OHLCV candles (11%). Green status withheld until >=40% of recent txs match."
+            "status": "pass",
+            "headline": "+30s median modeled drag: -0.41% (n=8/9 txs)",
+            "detail": "Modeled worst-case drag (incl. 35 bps fee floor) from aligned CoinGecko 1m pool candles (9 unmatched legs excluded)."
           }
         },
         "lifetime": {
-          "realizedPnlUsd": 2122459.6876927116,
-          "unrealizedPnlUsd": -732051.3871851263,
+          "realizedPnlUsd": 2122459.6876927107,
+          "unrealizedPnlUsd": -724640.5830099579,
           "totalTokens": 590,
           "winRatePct": 65.4,
           "closedTokenCount": 26,
@@ -128,7 +1062,7 @@
           ]
         },
         "portfolio": {
-          "totalValueUsd": 28434.2513035926,
+          "totalValueUsd": 27584.3977373577,
           "totalHoldings": 74,
           "unpricedLookalikeCount": 0,
           "thinLiquidityCount": 20,
@@ -137,55 +1071,55 @@
               "symbol": "MONEROCHAN",
               "name": "Monero-Chan",
               "address": "39HqgQ18g9R33sUfKq1TjX4sbKrgTb4YntnBCFhURJvy",
-              "valueUsd": 5222.70795228491,
-              "priceUsd": 0.0002098351963,
-              "h24ChangePct": -11.4080078772828,
-              "reserveUsd": 22126.252
+              "valueUsd": 5429.82961854,
+              "priceUsd": 0.000218156821,
+              "h24ChangePct": -22.2885709537199,
+              "reserveUsd": 22735.355
             },
             {
               "symbol": "COCKROACH",
               "name": "cockroach",
               "address": "H4KUxsEgCp2yDpFvyDuGM5k6XevSKKrrKUxZ3Zr6nyJc",
-              "valueUsd": 3778.12800490994,
-              "priceUsd": 0.0001176850161,
-              "h24ChangePct": -1.0206201070883,
-              "reserveUsd": 19882.693
-            },
-            {
-              "symbol": "BAG",
-              "name": "BAG",
-              "address": "4RbsHw9H3EayjgfWXq2KaLvbREFua8wkER3gdLViLK3T",
-              "valueUsd": 3400.12533606833,
-              "priceUsd": 0.0001187303351,
-              "h24ChangePct": 8.9727285074,
-              "reserveUsd": 14459.536
+              "valueUsd": 3592.5896970502,
+              "priceUsd": 0.0001119056781,
+              "h24ChangePct": -10.2841215296546,
+              "reserveUsd": 19136.076
             },
             {
               "symbol": "Impeach",
               "name": "Impeach",
               "address": "F2xQeTCTqnczXxXQaBWAfDpUnpxn4wQHRPSqvUYJpump",
-              "valueUsd": 2283.9519515101,
-              "priceUsd": 0.000091005699,
-              "h24ChangePct": -1.63028126256614,
-              "reserveUsd": 13598.755
+              "valueUsd": 2709.46981241684,
+              "priceUsd": 0.0001079607625,
+              "h24ChangePct": 14.1516959903,
+              "reserveUsd": 15225.741
+            },
+            {
+              "symbol": "BAG",
+              "name": "BAG",
+              "address": "4RbsHw9H3EayjgfWXq2KaLvbREFua8wkER3gdLViLK3T",
+              "valueUsd": 2344.05264253328,
+              "priceUsd": 0.00008185291077,
+              "h24ChangePct": -39.1371619362303,
+              "reserveUsd": 11796.001
             },
             {
               "symbol": "AMD",
               "name": "A Meme Dog",
               "address": "DDmGnuvroxVrb7CSyjYcezFU8gnAfhKasg4ZZezmpump",
-              "valueUsd": 2089.42993876886,
-              "priceUsd": 0.0001260780569,
-              "h24ChangePct": -0.448248465622109,
-              "reserveUsd": 23649.393
+              "valueUsd": 1933.52552987052,
+              "priceUsd": 0.0001166706465,
+              "h24ChangePct": -21.9397787218624,
+              "reserveUsd": 22706.191
             },
             {
               "symbol": "FROGE",
               "name": "Froge",
               "address": "GhuEi5AWtZaWuAda4ysJwMTzU8oMdjiL1bz6eziptT2p",
-              "valueUsd": 1677.0995138645,
-              "priceUsd": 0.0000780025501,
-              "h24ChangePct": -2.54020014898547,
-              "reserveUsd": 21437.09
+              "valueUsd": 1715.65263316152,
+              "priceUsd": 0.00007979567066,
+              "h24ChangePct": -2.39298295783742,
+              "reserveUsd": 23435.77
             }
           ]
         },
@@ -198,46 +1132,62 @@
           {
             "delaySec": 10,
             "label": "+10s",
-            "avgDragBps": 37,
+            "avgDragBps": 163,
+            "medianDragBps": 37,
+            "medianDragPct": 0.37,
             "dragPct": 0.37,
             "estimatedCostPer1000Usd": 4,
-            "ohlcvMatchedCount": 4,
-            "modeledCount": 0
+            "ohlcvMatchedCount": 8,
+            "modeledCount": 8,
+            "exactCandleCount": 6,
+            "carryForwardCount": 2
           },
           {
             "delaySec": 30,
             "label": "+30s",
-            "avgDragBps": 40,
-            "dragPct": 0.4,
+            "avgDragBps": 348,
+            "medianDragBps": 41,
+            "medianDragPct": 0.41,
+            "dragPct": 0.41,
             "estimatedCostPer1000Usd": 4,
-            "ohlcvMatchedCount": 4,
-            "modeledCount": 0
+            "ohlcvMatchedCount": 8,
+            "modeledCount": 8,
+            "exactCandleCount": 6,
+            "carryForwardCount": 2
           },
           {
             "delaySec": 60,
             "label": "+60s",
-            "avgDragBps": 41,
+            "avgDragBps": 400,
+            "medianDragBps": 41,
+            "medianDragPct": 0.41,
             "dragPct": 0.41,
             "estimatedCostPer1000Usd": 4,
-            "ohlcvMatchedCount": 4,
-            "modeledCount": 0
+            "ohlcvMatchedCount": 8,
+            "modeledCount": 6,
+            "exactCandleCount": 6,
+            "carryForwardCount": 0
           },
           {
             "delaySec": 180,
             "label": "+3m",
-            "avgDragBps": 49,
-            "dragPct": 0.49,
-            "estimatedCostPer1000Usd": 5,
-            "ohlcvMatchedCount": 4,
-            "modeledCount": 0
+            "avgDragBps": 413,
+            "medianDragBps": 69,
+            "medianDragPct": 0.69,
+            "dragPct": 0.69,
+            "estimatedCostPer1000Usd": 7,
+            "ohlcvMatchedCount": 8,
+            "modeledCount": 4,
+            "exactCandleCount": 4,
+            "carryForwardCount": 0
           }
         ],
         "recentTradesCount": 17,
         "uniqueRecentTxCount": 9,
-        "uniqueMeasuredTxCount": 1,
-        "ohlcvMatchedTrades": 4,
-        "unmeasuredTrades": 13,
-        "modeledTrades": 0,
+        "uniqueMeasuredTxCount": 8,
+        "ohlcvMatchedTrades": 8,
+        "unmeasuredTrades": 9,
+        "modeledTrades": 8,
         "replays": [
           {
             "id": "solana_476241175_4Ekd3u8AhQYZ7GUK9Mtp3RvmH3ANBtKyhnNyhAKYmfHxZoGxn1XNRXA22dhf1BhPPjznPgFEy8pakEXo8z5oSo7h_44254128_1796144336",
@@ -262,6 +1212,12 @@
               "30": 40,
               "60": 41,
               "180": 49
+            },
+            "candleResolutionBySec": {
+              "10": "exact",
+              "30": "exact",
+              "60": "exact",
+              "180": "exact"
             }
           },
           {
@@ -275,18 +1231,24 @@
             "poolDex": "zerofi",
             "volumeUsd": 476.98623668,
             "walletPriceUsd": 73.31,
-            "matchMode": "ohlcv_1m",
+            "matchMode": "unmeasured",
             "delayedPriceBySec": {
-              "10": 73.566585,
-              "30": 73.566585,
-              "60": 73.566585,
-              "180": 73.566585
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
             },
             "dragBpsBySec": {
-              "10": 35,
-              "30": 35,
-              "60": 35,
-              "180": 35
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
@@ -300,18 +1262,24 @@
             "poolDex": "orca",
             "volumeUsd": 120.41285159847669,
             "walletPriceUsd": 140.0190417183218,
-            "matchMode": "ohlcv_1m",
+            "matchMode": "unmeasured",
             "delayedPriceBySec": {
-              "10": 139.31894650973018,
-              "30": 139.05291033046538,
-              "60": 139.01090461794988,
-              "180": 139.01090461794988
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
             },
             "dragBpsBySec": {
-              "10": 50,
-              "30": 69,
-              "60": 72,
-              "180": 72
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
@@ -325,18 +1293,24 @@
             "poolDex": "byreal",
             "volumeUsd": 121.02024326550689,
             "walletPriceUsd": 140.7514910364519,
-            "matchMode": "ohlcv_1m",
+            "matchMode": "unmeasured",
             "delayedPriceBySec": {
-              "10": 140.04773358126965,
-              "30": 139.79438089740404,
-              "60": 139.72400515188582,
-              "180": 139.72400515188582
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
             },
             "dragBpsBySec": {
-              "10": 50,
-              "30": 68,
-              "60": 73,
-              "180": 73
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
@@ -362,6 +1336,12 @@
               "30": null,
               "60": null,
               "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
@@ -375,18 +1355,24 @@
             "poolDex": "humidifi",
             "volumeUsd": 1079.493695884948,
             "walletPriceUsd": 0.002922918341046784,
-            "matchMode": "unmeasured",
+            "matchMode": "ohlcv_1m",
             "delayedPriceBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
+              "10": 0.0029121035431849108,
+              "30": 0.0029109343758484925,
+              "60": 0.0029109343758484925,
+              "180": 0.0028969043678114675
             },
             "dragBpsBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
+              "10": 37,
+              "30": 41,
+              "60": 41,
+              "180": 89
+            },
+            "candleResolutionBySec": {
+              "10": "exact",
+              "30": "exact",
+              "60": "exact",
+              "180": "exact"
             }
           },
           {
@@ -400,18 +1386,24 @@
             "poolDex": "humidifi",
             "volumeUsd": 1312.4948296644209,
             "walletPriceUsd": 242.46504880991606,
-            "matchMode": "unmeasured",
+            "matchMode": "ohlcv_1m",
             "delayedPriceBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
+              "10": 241.61642113908135,
+              "30": 241.61642113908135,
+              "60": 241.61642113908135,
+              "180": 241.61642113908135
             },
             "dragBpsBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
+              "10": 35,
+              "30": 35,
+              "60": 35,
+              "180": 35
+            },
+            "candleResolutionBySec": {
+              "10": "exact",
+              "30": "exact",
+              "60": "exact",
+              "180": "exact"
             }
           },
           {
@@ -437,6 +1429,12 @@
               "30": null,
               "60": null,
               "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
@@ -450,18 +1448,24 @@
             "poolDex": "raydium",
             "volumeUsd": 227.6796504214358,
             "walletPriceUsd": 0.000023617430277639772,
-            "matchMode": "unmeasured",
+            "matchMode": "ohlcv_1m",
             "delayedPriceBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
+              "10": 0.000022138979142259524,
+              "30": 0.00002012441233957685,
+              "60": 0.00002012441233957685,
+              "180": 0.00002012441233957685
             },
             "dragBpsBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
+              "10": 626,
+              "30": 1479,
+              "60": 1479,
+              "180": 1479
+            },
+            "candleResolutionBySec": {
+              "10": "exact",
+              "30": "exact",
+              "60": "exact",
+              "180": "exact"
             }
           },
           {
@@ -487,6 +1491,12 @@
               "30": null,
               "60": null,
               "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
@@ -495,23 +1505,29 @@
             "timestamp": "2026-12-01T03:54:08Z",
             "kind": "sell",
             "tokenAddress": "4B8CdHPZ8ng1CtMP2Jk2W8wGAwJ5nJnap1deVsz2pump",
-            "tokenSymbol": "4B8CdH",
+            "tokenSymbol": "BUTTHOLE",
             "poolAddress": "GEc5NcEhDr85aUvjESEvz22jWj6kkMQsgtd6aNJPdDGf",
             "poolDex": "pumpswap",
             "volumeUsd": 243.98962497439072,
             "walletPriceUsd": 0.0000213945286348667,
-            "matchMode": "unmeasured",
+            "matchMode": "ohlcv_1m",
             "delayedPriceBySec": {
-              "10": null,
-              "30": null,
+              "10": 0.000021319647784644668,
+              "30": 0.000021319647784644668,
               "60": null,
               "180": null
             },
             "dragBpsBySec": {
-              "10": null,
-              "30": null,
+              "10": 35,
+              "30": 35,
               "60": null,
               "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "carry_forward",
+              "30": "carry_forward",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
@@ -537,6 +1553,12 @@
               "30": null,
               "60": null,
               "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
@@ -550,18 +1572,24 @@
             "poolDex": "raydium-clmm",
             "volumeUsd": 2396.120354168052,
             "walletPriceUsd": 0.033786101019536295,
-            "matchMode": "unmeasured",
+            "matchMode": "ohlcv_1m",
             "delayedPriceBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
+              "10": 0.03366784966596792,
+              "30": 0.03366784966596792,
+              "60": 0.03366784966596792,
               "180": null
             },
             "dragBpsBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
+              "10": 35,
+              "30": 35,
+              "60": 35,
               "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "exact",
+              "30": "exact",
+              "60": "exact",
+              "180": "missing"
             }
           },
           {
@@ -587,6 +1615,12 @@
               "30": null,
               "60": null,
               "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
@@ -595,23 +1629,29 @@
             "timestamp": "2026-12-01T03:38:37Z",
             "kind": "sell",
             "tokenAddress": "9a13W5HdqE95g3YE8Dk9wCHPucrCH33h6BTfdFvRpump",
-            "tokenSymbol": "9a13W5",
+            "tokenSymbol": "plumber",
             "poolAddress": "HqyxyL1kgKijYfswbKR8tnTd1GX1AZbHFwRf3KJaqEq9",
             "poolDex": "pumpswap",
             "volumeUsd": 304.84579283948324,
             "walletPriceUsd": 0.000016953861234583464,
-            "matchMode": "unmeasured",
+            "matchMode": "ohlcv_1m",
             "delayedPriceBySec": {
-              "10": null,
-              "30": null,
+              "10": 0.000016675817910336297,
+              "30": 0.000016362171477496502,
               "60": null,
               "180": null
             },
             "dragBpsBySec": {
-              "10": null,
-              "30": null,
+              "10": 164,
+              "30": 349,
               "60": null,
               "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "carry_forward",
+              "30": "carry_forward",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
@@ -637,6 +1677,12 @@
               "30": null,
               "60": null,
               "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
@@ -645,23 +1691,29 @@
             "timestamp": "2026-12-01T03:38:17Z",
             "kind": "sell",
             "tokenAddress": "2s9ycNwMgVCB4SWtXmTu14w1ospd88MVYZdHLVEHLdVC",
-            "tokenSymbol": "2s9ycN",
+            "tokenSymbol": "SKYNET",
             "poolAddress": "FVGTd1d9B14Pru6siQvPaHtAp1qmDKjthZgK6aBoU5r9",
             "poolDex": "raydium",
             "volumeUsd": 1289.472986999737,
             "walletPriceUsd": 0.00007374062182085927,
-            "matchMode": "unmeasured",
+            "matchMode": "ohlcv_1m",
             "delayedPriceBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
+              "10": 0.00007127031098986049,
+              "30": 0.00006807734206501728,
+              "60": 0.00006807734206501728,
               "180": null
             },
             "dragBpsBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
+              "10": 335,
+              "30": 768,
+              "60": 768,
               "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "exact",
+              "30": "exact",
+              "60": "exact",
+              "180": "missing"
             }
           }
         ]
@@ -670,8 +1722,8 @@
         {
           "label": "Wallet Lifetime PnL",
           "endpoint": "/onchain/wallets/GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq/pnl?networks=solana&sort=total_buy_usd_desc&per_page=30",
-          "latencyMs": 1386,
-          "fetchedAt": "2026-12-03T15:28:53.582Z",
+          "latencyMs": 728,
+          "fetchedAt": "2026-12-04T04:53:17.482Z",
           "docsUrl": "https://docs.coingecko.com/reference/wallet-pnl",
           "ok": true,
           "note": "Zero-key demo snapshot (2026-12-03)"
@@ -679,8 +1731,8 @@
         {
           "label": "Wallet DEX Trades",
           "endpoint": "/onchain/networks/solana/wallets/GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq/trades",
-          "latencyMs": 940,
-          "fetchedAt": "2026-12-03T15:28:53.135Z",
+          "latencyMs": 676,
+          "fetchedAt": "2026-12-04T04:53:17.431Z",
           "docsUrl": "https://docs.coingecko.com/reference/wallet-trades",
           "ok": true,
           "note": "Zero-key demo snapshot (2026-12-03)"
@@ -688,8 +1740,8 @@
         {
           "label": "Wallet Token Transfers",
           "endpoint": "/onchain/networks/solana/wallets/GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq/transfers",
-          "latencyMs": 1717,
-          "fetchedAt": "2026-12-03T15:28:53.913Z",
+          "latencyMs": 1008,
+          "fetchedAt": "2026-12-04T04:53:17.763Z",
           "docsUrl": "https://docs.coingecko.com/reference/wallet-token-transfers",
           "ok": true,
           "note": "Zero-key demo snapshot (2026-12-03)"
@@ -697,54 +1749,90 @@
         {
           "label": "Wallet Token Balances",
           "endpoint": "/onchain/wallets/GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq/balances?networks=solana&per_page=50",
-          "latencyMs": 1154,
-          "fetchedAt": "2026-12-03T15:28:53.350Z",
+          "latencyMs": 918,
+          "fetchedAt": "2026-12-04T04:53:17.673Z",
           "docsUrl": "https://docs.coingecko.com/reference/wallet-token-balances",
           "ok": true,
           "note": "Zero-key demo snapshot (2026-12-03)"
         },
         {
+          "label": "Pool 1m OHLCV (7a8x...Ao49)",
+          "endpoint": "/onchain/networks/solana/pools/7a8xxAJBELDo6P9dikSYctdw6ce8F4mWr3ahcAD8Ao49/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796097278&include_empty_intervals=true",
+          "latencyMs": 734,
+          "fetchedAt": "2026-12-04T04:53:18.498Z",
+          "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
+          "ok": true,
+          "note": "Pre-verified showdown snapshot"
+        },
+        {
+          "label": "Pool 1m OHLCV (FTEJ...Grer)",
+          "endpoint": "/onchain/networks/solana/pools/FTEJTxD6p28JxEDY1h3SGCpV7dkpiSS2xeJBgUraGrer/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796144745&include_empty_intervals=true",
+          "latencyMs": 762,
+          "fetchedAt": "2026-12-04T04:53:19.260Z",
+          "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
+          "ok": true,
+          "note": "Pre-verified showdown snapshot"
+        },
+        {
+          "label": "Pool 1m OHLCV (FVGT...U5r9)",
+          "endpoint": "/onchain/networks/solana/pools/FVGTd1d9B14Pru6siQvPaHtAp1qmDKjthZgK6aBoU5r9/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796096897&include_empty_intervals=true",
+          "latencyMs": 763,
+          "fetchedAt": "2026-12-04T04:53:20.023Z",
+          "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
+          "ok": true,
+          "note": "Pre-verified showdown snapshot"
+        },
+        {
+          "label": "Pool 1m OHLCV (HyKb...rFnZ)",
+          "endpoint": "/onchain/networks/solana/pools/HyKbc1vUxNL9xJC2Q44qdGiuKC1Ey95KNdokfHivrFnZ/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796144771&include_empty_intervals=true",
+          "latencyMs": 728,
+          "fetchedAt": "2026-12-04T04:53:20.751Z",
+          "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
+          "ok": true,
+          "note": "Pre-verified showdown snapshot"
+        },
+        {
           "label": "Pool 1m OHLCV (Csio...ZeCt)",
-          "endpoint": "/onchain/networks/solana/pools/CsioJDbZethDNdy6M6HV5ECeowF8zm7BFvTBcb7FZeCt/ohlcv/minute?aggregate=1&limit=100&before_timestamp=1796144854&include_empty_intervals=true",
-          "latencyMs": 668,
-          "fetchedAt": "2026-12-03T15:28:54.581Z",
+          "endpoint": "/onchain/networks/solana/pools/CsioJDbZethDNdy6M6HV5ECeowF8zm7BFvTBcb7FZeCt/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796144854&include_empty_intervals=true",
+          "latencyMs": 891,
+          "fetchedAt": "2026-12-04T04:53:21.642Z",
           "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
           "ok": true,
-          "note": "Zero-key demo snapshot (2026-12-03)"
+          "note": "Pre-verified showdown snapshot"
         },
         {
-          "label": "Pool 1m OHLCV (7DyH...Mjft)",
-          "endpoint": "/onchain/networks/solana/pools/7DyH4hFA9KY2Uf3ZC2fUGP9ATsLqAEq3pUpyJPA2Mjft/ohlcv/minute?aggregate=1&limit=100&before_timestamp=1796144854&include_empty_intervals=true",
-          "latencyMs": 671,
-          "fetchedAt": "2026-12-03T15:28:55.252Z",
+          "label": "Pool 1m OHLCV (Hqyx...qEq9)",
+          "endpoint": "/onchain/networks/solana/pools/HqyxyL1kgKijYfswbKR8tnTd1GX1AZbHFwRf3KJaqEq9/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796096917&include_empty_intervals=true",
+          "latencyMs": 759,
+          "fetchedAt": "2026-12-04T04:53:22.401Z",
           "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
           "ok": true,
-          "note": "Zero-key demo snapshot (2026-12-03)"
+          "note": "Pre-verified showdown snapshot"
         },
         {
-          "label": "Pool 1m OHLCV (ASAx...M5W2)",
-          "endpoint": "/onchain/networks/solana/pools/ASAxmEaTT1HFe3mVC3zbKDE4tuB28W7732XQrEMBM5W2/ohlcv/minute?aggregate=1&limit=100&before_timestamp=1796144854&include_empty_intervals=true",
-          "latencyMs": 685,
-          "fetchedAt": "2026-12-03T15:28:55.937Z",
+          "label": "Pool 1m OHLCV (GEc5...dDGf)",
+          "endpoint": "/onchain/networks/solana/pools/GEc5NcEhDr85aUvjESEvz22jWj6kkMQsgtd6aNJPdDGf/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796097848&include_empty_intervals=true",
+          "latencyMs": 848,
+          "fetchedAt": "2026-12-04T04:53:23.249Z",
           "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
           "ok": true,
-          "note": "Zero-key demo snapshot (2026-12-03)"
+          "note": "Pre-verified showdown snapshot"
         },
         {
-          "label": "Pool 1m OHLCV (7u3S...NJnN)",
-          "endpoint": "/onchain/networks/solana/pools/7u3Sxhz2dpBTk7P9fgsnTeHA1rv2Es5R5rewaW7iNJnN/ohlcv/minute?aggregate=1&limit=100&before_timestamp=1796144854&include_empty_intervals=true",
-          "latencyMs": 646,
-          "fetchedAt": "2026-12-03T15:28:56.583Z",
+          "label": "Pool 1m OHLCV (CnHq...b7zf)",
+          "endpoint": "/onchain/networks/solana/pools/CnHqem7jPbjA5p2xHBGPHQG7E9NkZWcQr9q6R9YWb7zf/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796097858&include_empty_intervals=true",
+          "latencyMs": 755,
+          "fetchedAt": "2026-12-04T04:53:24.005Z",
           "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
           "ok": true,
-          "note": "Zero-key demo snapshot (2026-12-03)"
+          "note": "Pre-verified showdown snapshot"
         }
       ]
     },
     "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51": {
       "audit": {
         "walletAddress": "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51",
-        "fetchedAt": "2026-12-03T15:29:05.146Z",
+        "fetchedAt": "2026-12-04T04:53:30.736Z",
         "copyabilityScore": 12,
         "verdictLabel": "Do Not Copy · App Relayer",
         "verdictTone": "red",
@@ -760,18 +1848,18 @@
           "trades": "ok",
           "transfers": "ok",
           "balances": "ok",
-          "ohlcvRequested": 4,
-          "ohlcvUsablePools": 4,
+          "ohlcvRequested": 8,
+          "ohlcvUsablePools": 8,
           "ohlcvErroredPools": 0,
           "ohlcvSkippedBudget": false,
           "pricedTradeCount": 20,
-          "ohlcvMatchedTradeCount": 9,
+          "ohlcvMatchedTradeCount": 13,
           "degraded": false,
           "missingSources": []
         },
         "flags": [
           "Not a trader: FOMO App Relayer Co-Signer co-signs orders for many app users across 10 pools.",
-          "Severe +30s modeled slippage drag (4.69% across 5 unique txs)",
+          "Elevated +30s modeled median drag (-3.29% across 10 unique txs)",
           "High-frequency burst detected (6+ distinct tx swaps under 2 minutes)"
         ],
         "scoreBreakdown": [
@@ -780,8 +1868,8 @@
             "delta": 82
           },
           {
-            "label": "Severe +30s OHLCV drag",
-            "delta": -22
+            "label": "Elevated +30s modeled drag (worst-case 1m model)",
+            "delta": -10
           },
           {
             "label": "6+ distinct tx swaps inside 2 minutes",
@@ -789,121 +1877,117 @@
           },
           {
             "label": "Hard cap: Shared App Relayer",
-            "delta": -23
+            "delta": -35
           }
         ],
         "exTop1": {
           "topTokenSymbol": "STONK",
           "topTokenAddress": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
-          "topTokenPnlUsd": 9334651.91811329,
-          "topTokenSharePct": 23.9,
-          "realizedPnlExTop1Usd": 137756026.7214739,
+          "topTokenPnlUsd": 9351772.86005814,
+          "topTokenSharePct": 24,
+          "realizedPnlExTop1Usd": 137819617.17385525,
           "isOneHitWonder": false,
           "profitableTokenCount": 24
         },
         "cadence": {
-          "uniqueTxCount": 8,
+          "uniqueTxCount": 11,
           "spanHours": 0,
           "spanSeconds": 4,
           "estimatedTradesPerDay": null,
-          "totalLifetimeSwaps": 7096580,
-          "hasBurst": true
+          "totalLifetimeSwaps": 7146155,
+          "hasBurst": true,
+          "buyTxCount": 5,
+          "sellTxCount": 6,
+          "distinctTokenCount": 7,
+          "latestTradeAt": "2026-12-04T04:53:20Z",
+          "isSmallRecentSample": false
         },
         "preCopyChecks": {
           "humanVsBot": {
             "status": "fail",
             "headline": "FOMO App Relayer Co-Signer",
-            "detail": "Shared app co-signer across 10 pools (7,096,580 sampled swaps). Its PnL mixes many end-users, not one human trader."
+            "detail": "Shared app co-signer across 10 pools (7,146,155 sampled swaps). Its PnL mixes many end-users, not one human trader."
           },
           "skillVsOneHit": {
             "status": "fail",
             "headline": "Aggregated operator PnL (not 1 trader)",
-            "detail": "Headline +$147.09M combines fills from thousands of app users; repeatable skill check does not apply."
+            "detail": "Headline +$147.17M combines fills from thousands of app users; repeatable skill check does not apply."
           },
           "cadenceAndFunding": {
             "status": "fail",
-            "headline": "Burst pace: 8 txs in 4s",
+            "headline": "Burst pace: 11 txs in 4s",
             "detail": "6+ distinct transactions landed inside 2 minutes — manual copy-trading cannot match this execution burst."
           },
           "measuredDelay": {
-            "status": "fail",
-            "headline": "+30s 1m-candle est: -4.69% (n=5/8 txs)",
-            "detail": "Modeled worst-case drag (incl. 35 bps fee floor) from aligned CoinGecko 1m pool candles (11 unmatched legs excluded)."
+            "status": "warn",
+            "headline": "+30s median modeled drag: -3.29% (n=10/11 txs)",
+            "detail": "Modeled worst-case drag (incl. 35 bps fee floor) from aligned CoinGecko 1m pool candles (7 unmatched legs excluded)."
           }
         },
         "lifetime": {
-          "realizedPnlUsd": 147090678.6395872,
-          "unrealizedPnlUsd": -58624320.83304338,
-          "totalTokens": 302026,
+          "realizedPnlUsd": 147171390.03391337,
+          "unrealizedPnlUsd": -58670819.5671857,
+          "totalTokens": 302767,
           "winRatePct": 85.7,
           "closedTokenCount": 28,
           "topWinners": [
             {
               "symbol": "STONK",
               "address": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
-              "realizedPnlUsd": 9334651.91811329
+              "realizedPnlUsd": 9351772.86005814
             },
             {
               "symbol": "ZCAT",
               "address": "HcRLc9VDgjLeK154xDawfb1dmVJ98DoSqcwTHGqiDeJR",
-              "realizedPnlUsd": 5930414.082534872
+              "realizedPnlUsd": 5927303.524384402
             },
             {
               "symbol": "ZEC",
               "address": "A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS",
-              "realizedPnlUsd": 3738548.882663175
+              "realizedPnlUsd": 3799670.33042567
             }
           ],
           "topLosers": [
             {
               "symbol": "ORE",
               "address": "oreoU2P8bN6jkk3jbaiVxYnG1dCXcYxwhwyK9jSybcp",
-              "realizedPnlUsd": -734256.8058194637
+              "realizedPnlUsd": -734263.7388168032
             },
             {
               "symbol": "WBTC",
               "address": "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh",
-              "realizedPnlUsd": -157554.7318030101
+              "realizedPnlUsd": -153974.33917643162
             },
             {
               "symbol": "MET",
               "address": "METvsvVRapdj9cFLzq4Tr43xK4tAjQfwX76z3n6mWQL",
-              "realizedPnlUsd": -31696.446285938448
+              "realizedPnlUsd": -31697.403533076536
             }
           ]
         },
         "portfolio": {
-          "totalValueUsd": 342962.15692639,
-          "totalHoldings": 1846,
+          "totalValueUsd": 335036.174384938,
+          "totalHoldings": 1847,
           "unpricedLookalikeCount": 0,
-          "thinLiquidityCount": 7,
+          "thinLiquidityCount": 6,
           "topHoldings": [
             {
               "symbol": "SOL",
               "name": "Solana",
               "address": "11111111111111111111111111111111",
-              "valueUsd": 339047.167677955,
-              "priceUsd": 66.507141549,
-              "h24ChangePct": 1.1198048763,
-              "reserveUsd": 16080162000
+              "valueUsd": 331420.492963115,
+              "priceUsd": 68.393278836,
+              "h24ChangePct": 3.4341100668,
+              "reserveUsd": 16083120000
             },
             {
               "symbol": "USDC",
               "name": "USD Coin",
               "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-              "valueUsd": 2624.60131032395,
-              "priceUsd": 0.9999936552,
-              "h24ChangePct": -0.320864715826652,
-              "reserveUsd": 306666300
-            },
-            {
-              "symbol": "XMAS",
-              "name": "xmas inu",
-              "address": "8NCVy1vpbu5TqyUGKXAK1rJfi8qDjZg9QAc15iuLERY",
-              "valueUsd": 319.77984108,
-              "priceUsd": 0.001142070861,
-              "h24ChangePct": 54.5439549989,
-              "reserveUsd": 421.2483
+              "valueUsd": 2630.68261654705,
+              "priceUsd": 1.0023106805,
+              "h24ChangePct": -0.294390130380678,
+              "reserveUsd": 302368260
             },
             {
               "symbol": "Short",
@@ -918,208 +2002,511 @@
               "symbol": "CASH",
               "name": "CASH",
               "address": "CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH",
-              "valueUsd": 175.902884665942,
-              "priceUsd": 0.9997447633,
-              "h24ChangePct": -0.645773324593254,
-              "reserveUsd": 938177.5
+              "valueUsd": 175.654230195173,
+              "priceUsd": 0.9983315346,
+              "h24ChangePct": 0.00158978859,
+              "reserveUsd": 979025.56
             },
             {
               "symbol": "JUP",
               "name": "Jupiter",
               "address": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
-              "valueUsd": 59.1624318356685,
-              "priceUsd": 0.2236862282,
-              "h24ChangePct": -5.64962356609008,
-              "reserveUsd": 3246744.2
+              "valueUsd": 61.7260494873809,
+              "priceUsd": 0.2333789664,
+              "h24ChangePct": 2.3289993755,
+              "reserveUsd": 3244748.5
+            },
+            {
+              "symbol": "SOL",
+              "name": "Wrapped SOL",
+              "address": "So11111111111111111111111111111111111111112",
+              "valueUsd": 49.2763304762563,
+              "priceUsd": 68.393278836,
+              "h24ChangePct": 3.4341100668,
+              "reserveUsd": 16083120000
             }
           ]
         },
         "transfers": {
-          "recentInboundCount": 81,
-          "recentOutboundCount": 19,
+          "recentInboundCount": 86,
+          "recentOutboundCount": 14,
           "inboundFundedSymbols": []
         },
         "latencyPresets": [
           {
             "delaySec": 10,
             "label": "+10s",
-            "avgDragBps": 227,
-            "dragPct": 2.27,
-            "estimatedCostPer1000Usd": 23,
-            "ohlcvMatchedCount": 9,
-            "modeledCount": 0
+            "avgDragBps": 445,
+            "medianDragBps": 171,
+            "medianDragPct": 1.71,
+            "dragPct": 1.71,
+            "estimatedCostPer1000Usd": 17,
+            "ohlcvMatchedCount": 13,
+            "modeledCount": 10,
+            "exactCandleCount": 0,
+            "carryForwardCount": 10
           },
           {
             "delaySec": 30,
             "label": "+30s",
-            "avgDragBps": 469,
-            "dragPct": 4.69,
-            "estimatedCostPer1000Usd": 47,
-            "ohlcvMatchedCount": 9,
-            "modeledCount": 0
+            "avgDragBps": 648,
+            "medianDragBps": 329,
+            "medianDragPct": 3.29,
+            "dragPct": 3.29,
+            "estimatedCostPer1000Usd": 33,
+            "ohlcvMatchedCount": 13,
+            "modeledCount": 10,
+            "exactCandleCount": 0,
+            "carryForwardCount": 10
           },
           {
             "delaySec": 60,
             "label": "+60s",
-            "avgDragBps": 512,
-            "dragPct": 5.12,
-            "estimatedCostPer1000Usd": 51,
-            "ohlcvMatchedCount": 9,
-            "modeledCount": 0
+            "avgDragBps": null,
+            "medianDragBps": null,
+            "medianDragPct": null,
+            "dragPct": null,
+            "estimatedCostPer1000Usd": null,
+            "ohlcvMatchedCount": 0,
+            "modeledCount": 0,
+            "exactCandleCount": 0,
+            "carryForwardCount": 0
           },
           {
             "delaySec": 180,
             "label": "+3m",
-            "avgDragBps": 512,
-            "dragPct": 5.12,
-            "estimatedCostPer1000Usd": 51,
-            "ohlcvMatchedCount": 9,
-            "modeledCount": 0
+            "avgDragBps": null,
+            "medianDragBps": null,
+            "medianDragPct": null,
+            "dragPct": null,
+            "estimatedCostPer1000Usd": null,
+            "ohlcvMatchedCount": 0,
+            "modeledCount": 0,
+            "exactCandleCount": 0,
+            "carryForwardCount": 0
           }
         ],
         "recentTradesCount": 20,
-        "uniqueRecentTxCount": 8,
-        "uniqueMeasuredTxCount": 5,
-        "ohlcvMatchedTrades": 9,
-        "unmeasuredTrades": 11,
-        "modeledTrades": 0,
+        "uniqueRecentTxCount": 11,
+        "uniqueMeasuredTxCount": 10,
+        "ohlcvMatchedTrades": 13,
+        "unmeasuredTrades": 7,
+        "modeledTrades": 13,
         "replays": [
           {
-            "id": "solana_477021347_2dy97wcgWnXF9MFmiyjb3zsqXg28kUmNGekyraXjz83fpKSK1TNptNBVBuhhE2VN4D2Z7yaUY6Z6GXQNNktXn24q_112_1796311729",
-            "txHash": "2dy97wcgWnXF9MFmiyjb3zsqXg28kUmNGekyraXjz83fpKSK1TNptNBVBuhhE2VN4D2Z7yaUY6Z6GXQNNktXn24q",
-            "timestamp": "2026-12-03T15:28:47Z",
+            "id": "solana_477246467_22Ezzy3J2f5cT3qoctGWnpKzwooeHn2kiBMUFCRky8Yk9puSuYFTwcggELErknz9YqsuFhE4RxM5xizSXGeLCeJn_19_1796360003",
+            "txHash": "22Ezzy3J2f5cT3qoctGWnpKzwooeHn2kiBMUFCRky8Yk9puSuYFTwcggELErknz9YqsuFhE4RxM5xizSXGeLCeJn",
+            "timestamp": "2026-12-04T04:53:20Z",
             "kind": "buy",
-            "tokenAddress": "476MWyHnzcUc2jAnBxdqVBFZpArT3VGGwPsUHjnjA3GC",
-            "tokenSymbol": "LMEOW",
-            "poolAddress": "3L2AUWc7d8pxWULDwwmadJrkVhjwr1sXMXNyg3CDJ3Ev",
-            "poolDex": "raydium",
-            "volumeUsd": 1.90061348473036,
-            "walletPriceUsd": 0.00047217022561952653,
+            "tokenAddress": "D1sm1V3pHGTv32ugeXoer4a91xqfuh4jJBYQwePSKVez",
+            "tokenSymbol": "KMS",
+            "poolAddress": "ECUmeKBNdHa7UE8KMh5YbHwR9jFtyidL5dSC951ippo8",
+            "poolDex": "pumpswap",
+            "volumeUsd": 1.8786384807576808,
+            "walletPriceUsd": 0.00001798955919382954,
             "matchMode": "ohlcv_1m",
             "delayedPriceBySec": {
-              "10": 0.0004738228214091949,
-              "30": 0.0004738228214091949,
-              "60": 0.0004738228214091949,
-              "180": 0.0004738228214091949
+              "10": 0.000018052522651007945,
+              "30": 0.000018052522651007945,
+              "60": null,
+              "180": null
             },
             "dragBpsBySec": {
               "10": 35,
               "30": 35,
-              "60": 35,
-              "180": 35
-            }
-          },
-          {
-            "id": "solana_477021347_2dy97wcgWnXF9MFmiyjb3zsqXg28kUmNGekyraXjz83fpKSK1TNptNBVBuhhE2VN4D2Z7yaUY6Z6GXQNNktXn24q_19_1796311729",
-            "txHash": "2dy97wcgWnXF9MFmiyjb3zsqXg28kUmNGekyraXjz83fpKSK1TNptNBVBuhhE2VN4D2Z7yaUY6Z6GXQNNktXn24q",
-            "timestamp": "2026-12-03T15:28:47Z",
-            "kind": "buy",
-            "tokenAddress": "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs",
-            "tokenSymbol": "WETH",
-            "poolAddress": "3nLR2KnqC4ZHmPbjJgZCmfKazPjyxZEeqQv77sctcs4P",
-            "poolDex": "pancakeswap-v3-solana",
-            "volumeUsd": 1.897156626628771,
-            "walletPriceUsd": 1595.885383863096,
-            "matchMode": "ohlcv_1m",
-            "delayedPriceBySec": {
-              "10": 1601.470982706617,
-              "30": 1601.470982706617,
-              "60": 1601.470982706617,
-              "180": 1601.470982706617
+              "60": null,
+              "180": null
             },
-            "dragBpsBySec": {
-              "10": 35,
-              "30": 35,
-              "60": 35,
-              "180": 35
+            "candleResolutionBySec": {
+              "10": "carry_forward",
+              "30": "carry_forward",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
-            "id": "solana_477021347_2dy97wcgWnXF9MFmiyjb3zsqXg28kUmNGekyraXjz83fpKSK1TNptNBVBuhhE2VN4D2Z7yaUY6Z6GXQNNktXn24q_16_1796311729",
-            "txHash": "2dy97wcgWnXF9MFmiyjb3zsqXg28kUmNGekyraXjz83fpKSK1TNptNBVBuhhE2VN4D2Z7yaUY6Z6GXQNNktXn24q",
-            "timestamp": "2026-12-03T15:28:47Z",
-            "kind": "buy",
-            "tokenAddress": "So11111111111111111111111111111111111111112",
-            "tokenSymbol": "SOL",
-            "poolAddress": "8sLbNZoA1cfnvMJLPfp98ZLAnFSYCFApfJKMbiXNLwxj",
-            "poolDex": "raydium-clmm",
-            "volumeUsd": 1.1723151636719393,
-            "walletPriceUsd": 67.0492420166044,
-            "matchMode": "ohlcv_1m",
-            "delayedPriceBySec": {
-              "10": 67.28391436366252,
-              "30": 67.28391436366252,
-              "60": 67.28391436366252,
-              "180": 67.28391436366252
-            },
-            "dragBpsBySec": {
-              "10": 35,
-              "30": 35,
-              "60": 35,
-              "180": 35
-            }
-          },
-          {
-            "id": "solana_477021346_62sQ2nMbxTCc69FJD3m26GaQFUHaGegbw4x3TBBUCMkCZ34J9b5cx4iJ3EjP9TeLywpuXE6S1DeVNwaBqCsQVaRf_10_1796311730",
-            "txHash": "62sQ2nMbxTCc69FJD3m26GaQFUHaGegbw4x3TBBUCMkCZ34J9b5cx4iJ3EjP9TeLywpuXE6S1DeVNwaBqCsQVaRf",
-            "timestamp": "2026-12-03T15:28:47Z",
+            "id": "solana_477246465_4W42GH6y9jPxM6QuqRuRPh36AWPWmz8GBs51r4QC5UH27XeY2itkXVdBf6vRQZPfzouA23H1CcT4seFYCJZh7yE4_17_1796360002",
+            "txHash": "4W42GH6y9jPxM6QuqRuRPh36AWPWmz8GBs51r4QC5UH27XeY2itkXVdBf6vRQZPfzouA23H1CcT4seFYCJZh7yE4",
+            "timestamp": "2026-12-04T04:53:19Z",
             "kind": "sell",
-            "tokenAddress": "476MWyHnzcUc2jAnBxdqVBFZpArT3VGGwPsUHjnjA3GC",
-            "tokenSymbol": "LMEOW",
-            "poolAddress": "3L2AUWc7d8pxWULDwwmadJrkVhjwr1sXMXNyg3CDJ3Ev",
+            "tokenAddress": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
+            "tokenSymbol": "STONK",
+            "poolAddress": "98T82C2aQXYBG72NfpWbtssV21J1VvxTE2fM7ixyyNmf",
             "poolDex": "raydium",
-            "volumeUsd": 3.84510455733854,
-            "walletPriceUsd": 0.00047217022561952653,
+            "volumeUsd": 157.89259925471887,
+            "walletPriceUsd": 0.052888540241734235,
             "matchMode": "ohlcv_1m",
             "delayedPriceBySec": {
-              "10": 0.00047051762982985824,
-              "30": 0.00047051762982985824,
-              "60": 0.00047051762982985824,
-              "180": 0.00047051762982985824
+              "10": 0.05269814149686399,
+              "30": 0.05269814149686399,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": 36,
+              "30": 36,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "carry_forward",
+              "30": "carry_forward",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477246465_4W42GH6y9jPxM6QuqRuRPh36AWPWmz8GBs51r4QC5UH27XeY2itkXVdBf6vRQZPfzouA23H1CcT4seFYCJZh7yE4_14_1796360002",
+            "txHash": "4W42GH6y9jPxM6QuqRuRPh36AWPWmz8GBs51r4QC5UH27XeY2itkXVdBf6vRQZPfzouA23H1CcT4seFYCJZh7yE4",
+            "timestamp": "2026-12-04T04:53:19Z",
+            "kind": "buy",
+            "tokenAddress": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
+            "tokenSymbol": "STONK",
+            "poolAddress": "G4G5SzkbLFMhoSgHiQNeyJFt75sSDsL1rD8LVyT5xZbU",
+            "poolDex": "raydium-clmm",
+            "volumeUsd": 60.032100925354804,
+            "walletPriceUsd": 0.05267625276364545,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477246465_4W42GH6y9jPxM6QuqRuRPh36AWPWmz8GBs51r4QC5UH27XeY2itkXVdBf6vRQZPfzouA23H1CcT4seFYCJZh7yE4_11_1796360002",
+            "txHash": "4W42GH6y9jPxM6QuqRuRPh36AWPWmz8GBs51r4QC5UH27XeY2itkXVdBf6vRQZPfzouA23H1CcT4seFYCJZh7yE4",
+            "timestamp": "2026-12-04T04:53:19Z",
+            "kind": "buy",
+            "tokenAddress": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
+            "tokenSymbol": "STONK",
+            "poolAddress": "5BQCndqT4ZHv4PDqVX4kXD2rZNLfDb64akKd1ATrVwsz",
+            "poolDex": "orca",
+            "volumeUsd": 97.20231742287675,
+            "walletPriceUsd": 0.052663021616118716,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477246465_44CQN3yE1nEB92DvMW3oPE15DoVYTFsCRQ6TJpGrrBVW9prkYXMkoWHVbHMVXnC6NYaf54BtzUjAwCfb1PyYDDqj_19_1796360002",
+            "txHash": "44CQN3yE1nEB92DvMW3oPE15DoVYTFsCRQ6TJpGrrBVW9prkYXMkoWHVbHMVXnC6NYaf54BtzUjAwCfb1PyYDDqj",
+            "timestamp": "2026-12-04T04:53:19Z",
+            "kind": "buy",
+            "tokenAddress": "3W8yKeJM2pnGbyzuncpcC6JkMfvxfbbUSTHADPBpostq",
+            "tokenSymbol": "postq",
+            "poolAddress": "E521THehGNFAEykwdJrojw75iHdRxBEN6jZGvw1SPrjj",
+            "poolDex": "pumpswap",
+            "volumeUsd": 51.689295746887204,
+            "walletPriceUsd": 0.00006349198699636179,
+            "matchMode": "ohlcv_1m",
+            "delayedPriceBySec": {
+              "10": 0.00006543484179845046,
+              "30": 0.0000674411885875355,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": 306,
+              "30": 622,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "carry_forward",
+              "30": "carry_forward",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477246463_3hezaANBEVkhvRzejmsYNvpwSW7KJG8wPbQ5gEJJqcwcpRFCpZGDgoYZtqBZ5rEDSUG8HpQN6oKZajTX622eobf_115_1796360001",
+            "txHash": "3hezaANBEVkhvRzejmsYNvpwSW7KJG8wPbQ5gEJJqcwcpRFCpZGDgoYZtqBZ5rEDSUG8HpQN6oKZajTX622eobf",
+            "timestamp": "2026-12-04T04:53:19Z",
+            "kind": "buy",
+            "tokenAddress": "7SL2VnfYsChvog5oQY9Nmtqu1wceaMiQzWoqoLQpump",
+            "tokenSymbol": "NIO",
+            "poolAddress": "B1ZJJDY63cZabq2HdG3tfYLHi56wvJuNZibJSdVtFKLr",
+            "poolDex": "meteora",
+            "volumeUsd": 62.1231607518363,
+            "walletPriceUsd": 0.0009830186826844908,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477246463_3hezaANBEVkhvRzejmsYNvpwSW7KJG8wPbQ5gEJJqcwcpRFCpZGDgoYZtqBZ5rEDSUG8HpQN6oKZajTX622eobf_19_1796360002",
+            "txHash": "3hezaANBEVkhvRzejmsYNvpwSW7KJG8wPbQ5gEJJqcwcpRFCpZGDgoYZtqBZ5rEDSUG8HpQN6oKZajTX622eobf",
+            "timestamp": "2026-12-04T04:53:19Z",
+            "kind": "buy",
+            "tokenAddress": "7SL2VnfYsChvog5oQY9Nmtqu1wceaMiQzWoqoLQpump",
+            "tokenSymbol": "NIO",
+            "poolAddress": "B4Wmjc6PvjCtU3qSVS3eTT9Mr4M5V5jBkRQctWANTc71",
+            "poolDex": "pumpswap",
+            "volumeUsd": 131.0309458309279,
+            "walletPriceUsd": 0.0009746559601289923,
+            "matchMode": "ohlcv_1m",
+            "delayedPriceBySec": {
+              "10": 0.0009780672559894438,
+              "30": 0.0009780672559894438,
+              "60": null,
+              "180": null
             },
             "dragBpsBySec": {
               "10": 35,
               "30": 35,
-              "60": 35,
-              "180": 35
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "carry_forward",
+              "30": "carry_forward",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
-            "id": "solana_477021342_5gajQQ15qYRs7cbVYDxxnAkUrattFsA3LVwDevd8iUjL2crzkcLwBteT2mSa2T4gKiSiiNkR3Ux7Da48fbL8kpDg_17_1796311729",
-            "txHash": "5gajQQ15qYRs7cbVYDxxnAkUrattFsA3LVwDevd8iUjL2crzkcLwBteT2mSa2T4gKiSiiNkR3Ux7Da48fbL8kpDg",
-            "timestamp": "2026-12-03T15:28:46Z",
+            "id": "solana_477246462_5esZGgqW9Rymjj9pu8VXQ5aKhZA56xa7Qfuux4P8AqwL1BWVJrdHMgE7uxSLHqU8Gf9RpFQmWa4J9YuVe22bGhGk_17_1796360001",
+            "txHash": "5esZGgqW9Rymjj9pu8VXQ5aKhZA56xa7Qfuux4P8AqwL1BWVJrdHMgE7uxSLHqU8Gf9RpFQmWa4J9YuVe22bGhGk",
+            "timestamp": "2026-12-04T04:53:19Z",
+            "kind": "sell",
+            "tokenAddress": "AwkjRLtSeoJ3mjdxATSpkG2z9oW4JP9L9dheqTp2pump",
+            "tokenSymbol": "Jordglob",
+            "poolAddress": "VckAqED2ji98SHfKnzMhkj7VdsYh1GmJExrsX2NjDRt",
+            "poolDex": "meteora",
+            "volumeUsd": 0.02666533434208306,
+            "walletPriceUsd": 0.00014177146556209618,
+            "matchMode": "unmeasured",
+            "delayedPriceBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477246462_5esZGgqW9Rymjj9pu8VXQ5aKhZA56xa7Qfuux4P8AqwL1BWVJrdHMgE7uxSLHqU8Gf9RpFQmWa4J9YuVe22bGhGk_11_1796360001",
+            "txHash": "5esZGgqW9Rymjj9pu8VXQ5aKhZA56xa7Qfuux4P8AqwL1BWVJrdHMgE7uxSLHqU8Gf9RpFQmWa4J9YuVe22bGhGk",
+            "timestamp": "2026-12-04T04:53:19Z",
+            "kind": "sell",
+            "tokenAddress": "AwkjRLtSeoJ3mjdxATSpkG2z9oW4JP9L9dheqTp2pump",
+            "tokenSymbol": "Jordglob",
+            "poolAddress": "EsghL3sRhB8GjgjPV2Jv5hfmYjY5VskBR6s9Kf1pkLmR",
+            "poolDex": "pumpswap",
+            "volumeUsd": 2.6354209824371475,
+            "walletPriceUsd": 0.00014153263805725578,
+            "matchMode": "ohlcv_1m",
+            "delayedPriceBySec": {
+              "10": 0.0001410372738240554,
+              "30": 0.0001410372738240554,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": 35,
+              "30": 35,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "carry_forward",
+              "30": "carry_forward",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477246454_4zqvRa8M4myRbngDQu3RVqzvDNXzxmfttX91WYJTqdj7CnDJKTnskstftBiSjZTaUPaJgYmXhJQb7WxfA3PMm6VZ_113_1796360000",
+            "txHash": "4zqvRa8M4myRbngDQu3RVqzvDNXzxmfttX91WYJTqdj7CnDJKTnskstftBiSjZTaUPaJgYmXhJQb7WxfA3PMm6VZ",
+            "timestamp": "2026-12-04T04:53:17Z",
+            "kind": "buy",
+            "tokenAddress": "AYN8KM1syGYEZ2S8WuD18qhxukPGKToHbVbzvBBLpump",
+            "tokenSymbol": "ELONCOIN",
+            "poolAddress": "2uzLkaDCRHJc7vhaoYexkoSqaQP7rmvTw4FcQU95uJC3",
+            "poolDex": "pump-fun",
+            "volumeUsd": 9.094067882322063,
+            "walletPriceUsd": 0.000006091318636394698,
+            "matchMode": "ohlcv_1m",
+            "delayedPriceBySec": {
+              "10": 0.000007614148295493372,
+              "30": 0.000007614148295493372,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": 2500,
+              "30": 2500,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "carry_forward",
+              "30": "carry_forward",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477246454_4zqvRa8M4myRbngDQu3RVqzvDNXzxmfttX91WYJTqdj7CnDJKTnskstftBiSjZTaUPaJgYmXhJQb7WxfA3PMm6VZ_19_1796360000",
+            "txHash": "4zqvRa8M4myRbngDQu3RVqzvDNXzxmfttX91WYJTqdj7CnDJKTnskstftBiSjZTaUPaJgYmXhJQb7WxfA3PMm6VZ",
+            "timestamp": "2026-12-04T04:53:17Z",
+            "kind": "buy",
+            "tokenAddress": "DERgiqWBynxd5sXLKqka1zqwDhFWREzgYBhk1piLpump",
+            "tokenSymbol": "ELON",
+            "poolAddress": "HTdwhUnhvNFwYjZNVrvtFZGY2fkcuk6vd7R2bL7PcXZg",
+            "poolDex": "pumpswap",
+            "volumeUsd": 8.055883719942523,
+            "walletPriceUsd": 0.00009223062641946731,
+            "matchMode": "ohlcv_1m",
+            "delayedPriceBySec": {
+              "10": 0.00010323374015130975,
+              "30": 0.00011528828302433414,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": 1193,
+              "30": 2500,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "carry_forward",
+              "30": "carry_forward",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477246454_4zqvRa8M4myRbngDQu3RVqzvDNXzxmfttX91WYJTqdj7CnDJKTnskstftBiSjZTaUPaJgYmXhJQb7WxfA3PMm6VZ_15_1796360000",
+            "txHash": "4zqvRa8M4myRbngDQu3RVqzvDNXzxmfttX91WYJTqdj7CnDJKTnskstftBiSjZTaUPaJgYmXhJQb7WxfA3PMm6VZ",
+            "timestamp": "2026-12-04T04:53:17Z",
             "kind": "sell",
             "tokenAddress": "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij",
             "tokenSymbol": "cbBTC",
-            "poolAddress": "7ubS3GccjhQY99AYNKXjNJqnXjaokEdfdV915xnCb96r",
-            "poolDex": "meteora",
-            "volumeUsd": 12.583934621680791,
-            "walletPriceUsd": 53927.29642888704,
-            "matchMode": "ohlcv_1m",
+            "poolAddress": "4v8ufj8Hj7UvFgtofQJAtzUud5xomwZfEqfCTHZ4wM72",
+            "poolDex": "orca",
+            "volumeUsd": 8.077421852435325,
+            "walletPriceUsd": 51831.50572661272,
+            "matchMode": "unmeasured",
             "delayedPriceBySec": {
-              "10": 53738.55089138594,
-              "30": 53738.55089138594,
-              "60": 53738.55089138594,
-              "180": 53738.55089138594
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
             },
             "dragBpsBySec": {
-              "10": 35,
-              "30": 35,
-              "60": 35,
-              "180": 35
+              "10": null,
+              "30": null,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
-            "id": "solana_477021342_5gajQQ15qYRs7cbVYDxxnAkUrattFsA3LVwDevd8iUjL2crzkcLwBteT2mSa2T4gKiSiiNkR3Ux7Da48fbL8kpDg_14_1796311729",
-            "txHash": "5gajQQ15qYRs7cbVYDxxnAkUrattFsA3LVwDevd8iUjL2crzkcLwBteT2mSa2T4gKiSiiNkR3Ux7Da48fbL8kpDg",
-            "timestamp": "2026-12-03T15:28:46Z",
+            "id": "solana_477246454_2LSigpeFhwjgMqiMvdg84rtCqaNg93cy4PCLfw19uaroMFboybhwSDdeW93MvoMf8ZK5LzPLML6xVr4wzzioEQC6_21_1796360000",
+            "txHash": "2LSigpeFhwjgMqiMvdg84rtCqaNg93cy4PCLfw19uaroMFboybhwSDdeW93MvoMf8ZK5LzPLML6xVr4wzzioEQC6",
+            "timestamp": "2026-12-04T04:53:17Z",
+            "kind": "sell",
+            "tokenAddress": "3W8yKeJM2pnGbyzuncpcC6JkMfvxfbbUSTHADPBpostq",
+            "tokenSymbol": "postq",
+            "poolAddress": "E521THehGNFAEykwdJrojw75iHdRxBEN6jZGvw1SPrjj",
+            "poolDex": "pumpswap",
+            "volumeUsd": 369.14609584274353,
+            "walletPriceUsd": 0.00006539018792818107,
+            "matchMode": "ohlcv_1m",
+            "delayedPriceBySec": {
+              "10": 0.0000625457147533052,
+              "30": 0.00005909965184949005,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": 435,
+              "30": 962,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "carry_forward",
+              "30": "carry_forward",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477246453_3SjmBhTspiPxaxdVyWz8QY2YpZUxYbmMo21RbkRCUUVV5KBcXYA19eDCV12qYqLpUGoqoNFtxtaibvbmMVq3T8Sk_110_1796360000",
+            "txHash": "3SjmBhTspiPxaxdVyWz8QY2YpZUxYbmMo21RbkRCUUVV5KBcXYA19eDCV12qYqLpUGoqoNFtxtaibvbmMVq3T8Sk",
+            "timestamp": "2026-12-04T04:53:17Z",
             "kind": "buy",
             "tokenAddress": "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij",
             "tokenSymbol": "cbBTC",
             "poolAddress": "4v8ufj8Hj7UvFgtofQJAtzUud5xomwZfEqfCTHZ4wM72",
             "poolDex": "orca",
-            "volumeUsd": 15.839488582181135,
-            "walletPriceUsd": 53803.38807954635,
+            "volumeUsd": 13.646208149137276,
+            "walletPriceUsd": 51831.50572661272,
             "matchMode": "unmeasured",
             "delayedPriceBySec": {
               "10": null,
@@ -1132,344 +2519,180 @@
               "30": null,
               "60": null,
               "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
-            "id": "solana_477021342_5gajQQ15qYRs7cbVYDxxnAkUrattFsA3LVwDevd8iUjL2crzkcLwBteT2mSa2T4gKiSiiNkR3Ux7Da48fbL8kpDg_11_1796311729",
-            "txHash": "5gajQQ15qYRs7cbVYDxxnAkUrattFsA3LVwDevd8iUjL2crzkcLwBteT2mSa2T4gKiSiiNkR3Ux7Da48fbL8kpDg",
-            "timestamp": "2026-12-03T15:28:46Z",
+            "id": "solana_477246453_3SjmBhTspiPxaxdVyWz8QY2YpZUxYbmMo21RbkRCUUVV5KBcXYA19eDCV12qYqLpUGoqoNFtxtaibvbmMVq3T8Sk_12_1796360000",
+            "txHash": "3SjmBhTspiPxaxdVyWz8QY2YpZUxYbmMo21RbkRCUUVV5KBcXYA19eDCV12qYqLpUGoqoNFtxtaibvbmMVq3T8Sk",
+            "timestamp": "2026-12-04T04:53:17Z",
             "kind": "sell",
-            "tokenAddress": "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh",
-            "tokenSymbol": "WBTC",
-            "poolAddress": "55BrDTCLWayM16GwrMEQU57o4PTm6ceF9wavSdNZcEiy",
-            "poolDex": "orca",
-            "volumeUsd": 2.0418636478827707,
-            "walletPriceUsd": 53733.25389165186,
-            "matchMode": "unmeasured",
-            "delayedPriceBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
-            },
-            "dragBpsBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
-            }
-          },
-          {
-            "id": "solana_477021340_mR3oETmnw1DPF4UEBieLKjz6oBjvHDFguScvMpySJjHCS9tWx9voGNcu4kRP8hnaLZebuNGLMLuNCGZCjgtw1v4_120_1796311728",
-            "txHash": "mR3oETmnw1DPF4UEBieLKjz6oBjvHDFguScvMpySJjHCS9tWx9voGNcu4kRP8hnaLZebuNGLMLuNCGZCjgtw1v4",
-            "timestamp": "2026-12-03T15:28:46Z",
-            "kind": "buy",
-            "tokenAddress": "476MWyHnzcUc2jAnBxdqVBFZpArT3VGGwPsUHjnjA3GC",
-            "tokenSymbol": "LMEOW",
-            "poolAddress": "3L2AUWc7d8pxWULDwwmadJrkVhjwr1sXMXNyg3CDJ3Ev",
-            "poolDex": "raydium",
-            "volumeUsd": 3.293629762619779,
-            "walletPriceUsd": 0.0004409456044221587,
+            "tokenAddress": "AYN8KM1syGYEZ2S8WuD18qhxukPGKToHbVbzvBBLpump",
+            "tokenSymbol": "ELONCOIN",
+            "poolAddress": "2uzLkaDCRHJc7vhaoYexkoSqaQP7rmvTw4FcQU95uJC3",
+            "poolDex": "pump-fun",
+            "volumeUsd": 13.139767243140135,
+            "walletPriceUsd": 0.000005604040019634382,
             "matchMode": "ohlcv_1m",
             "delayedPriceBySec": {
-              "10": 0.0004565550788187032,
-              "30": 0.0004768385766221224,
-              "60": 0.0004768385766221224,
-              "180": 0.0004768385766221224
-            },
-            "dragBpsBySec": {
-              "10": 354,
-              "30": 814,
-              "60": 814,
-              "180": 814
-            }
-          },
-          {
-            "id": "solana_477021340_mR3oETmnw1DPF4UEBieLKjz6oBjvHDFguScvMpySJjHCS9tWx9voGNcu4kRP8hnaLZebuNGLMLuNCGZCjgtw1v4_115_1796311728",
-            "txHash": "mR3oETmnw1DPF4UEBieLKjz6oBjvHDFguScvMpySJjHCS9tWx9voGNcu4kRP8hnaLZebuNGLMLuNCGZCjgtw1v4",
-            "timestamp": "2026-12-03T15:28:46Z",
-            "kind": "buy",
-            "tokenAddress": "476MWyHnzcUc2jAnBxdqVBFZpArT3VGGwPsUHjnjA3GC",
-            "tokenSymbol": "LMEOW",
-            "poolAddress": "EUXoiMXUqoyBPucYMAiN8J9E3zAg6zF6r41RXorKtZ7B",
-            "poolDex": "meteora-damm-v2",
-            "volumeUsd": 0.08476343287312399,
-            "walletPriceUsd": 0.0004312008378516488,
-            "matchMode": "unmeasured",
-            "delayedPriceBySec": {
-              "10": null,
-              "30": null,
+              "10": 0.000005584425879565662,
+              "30": 0.000005584425879565662,
               "60": null,
               "180": null
-            },
-            "dragBpsBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
-            }
-          },
-          {
-            "id": "solana_477021340_mR3oETmnw1DPF4UEBieLKjz6oBjvHDFguScvMpySJjHCS9tWx9voGNcu4kRP8hnaLZebuNGLMLuNCGZCjgtw1v4_19_1796311728",
-            "txHash": "mR3oETmnw1DPF4UEBieLKjz6oBjvHDFguScvMpySJjHCS9tWx9voGNcu4kRP8hnaLZebuNGLMLuNCGZCjgtw1v4",
-            "timestamp": "2026-12-03T15:28:46Z",
-            "kind": "buy",
-            "tokenAddress": "476MWyHnzcUc2jAnBxdqVBFZpArT3VGGwPsUHjnjA3GC",
-            "tokenSymbol": "LMEOW",
-            "poolAddress": "FJoHUGeGPLcki3zMHYeXXB44UatfTaXfckZMB9nxijMB",
-            "poolDex": "meteora",
-            "volumeUsd": 8.39156876583614,
-            "walletPriceUsd": 0.00047218939114557977,
-            "matchMode": "unmeasured",
-            "delayedPriceBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
-            },
-            "dragBpsBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
-            }
-          },
-          {
-            "id": "solana_477021340_mR3oETmnw1DPF4UEBieLKjz6oBjvHDFguScvMpySJjHCS9tWx9voGNcu4kRP8hnaLZebuNGLMLuNCGZCjgtw1v4_15_1796311729",
-            "txHash": "mR3oETmnw1DPF4UEBieLKjz6oBjvHDFguScvMpySJjHCS9tWx9voGNcu4kRP8hnaLZebuNGLMLuNCGZCjgtw1v4",
-            "timestamp": "2026-12-03T15:28:46Z",
-            "kind": "buy",
-            "tokenAddress": "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs",
-            "tokenSymbol": "WETH",
-            "poolAddress": "3nLR2KnqC4ZHmPbjJgZCmfKazPjyxZEeqQv77sctcs4P",
-            "poolDex": "pancakeswap-v3-solana",
-            "volumeUsd": 3.2887773227287664,
-            "walletPriceUsd": 1596.5248464672936,
-            "matchMode": "ohlcv_1m",
-            "delayedPriceBySec": {
-              "10": 1602.1126834299293,
-              "30": 1602.1126834299293,
-              "60": 1602.1126834299293,
-              "180": 1602.1126834299293
             },
             "dragBpsBySec": {
               "10": 35,
               "30": 35,
-              "60": 35,
-              "180": 35
-            }
-          },
-          {
-            "id": "solana_477021332_4N3BYEhM2jr4UgX2y9GvAhSDdCx4jp62ybjaeXpVuXgkA22rzjw5hjwJfttjuiyUb7fyUo7u4fpP6srp3gxeosBU_19_1796311730",
-            "txHash": "4N3BYEhM2jr4UgX2y9GvAhSDdCx4jp62ybjaeXpVuXgkA22rzjw5hjwJfttjuiyUb7fyUo7u4fpP6srp3gxeosBU",
-            "timestamp": "2026-12-03T15:28:44Z",
-            "kind": "buy",
-            "tokenAddress": "476MWyHnzcUc2jAnBxdqVBFZpArT3VGGwPsUHjnjA3GC",
-            "tokenSymbol": "LMEOW",
-            "poolAddress": "FJoHUGeGPLcki3zMHYeXXB44UatfTaXfckZMB9nxijMB",
-            "poolDex": "meteora",
-            "volumeUsd": 98.46677392149803,
-            "walletPriceUsd": 0.00042630545172813795,
-            "matchMode": "unmeasured",
-            "delayedPriceBySec": {
-              "10": null,
-              "30": null,
               "60": null,
               "180": null
             },
-            "dragBpsBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
+            "candleResolutionBySec": {
+              "10": "carry_forward",
+              "30": "carry_forward",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
-            "id": "solana_477021332_2rDB2miCQLNNP29H6NHiDpmgdHeT9qd4DtQifqySiyWs3mLGaZ8SxtaCNmgSo1ZnE3gEi8pS8RVY1CRgYHrDrJ5s_111_1796311729",
-            "txHash": "2rDB2miCQLNNP29H6NHiDpmgdHeT9qd4DtQifqySiyWs3mLGaZ8SxtaCNmgSo1ZnE3gEi8pS8RVY1CRgYHrDrJ5s",
-            "timestamp": "2026-12-03T15:28:44Z",
+            "id": "solana_477246453_3SjmBhTspiPxaxdVyWz8QY2YpZUxYbmMo21RbkRCUUVV5KBcXYA19eDCV12qYqLpUGoqoNFtxtaibvbmMVq3T8Sk_11_1796360000",
+            "txHash": "3SjmBhTspiPxaxdVyWz8QY2YpZUxYbmMo21RbkRCUUVV5KBcXYA19eDCV12qYqLpUGoqoNFtxtaibvbmMVq3T8Sk",
+            "timestamp": "2026-12-04T04:53:17Z",
             "kind": "sell",
-            "tokenAddress": "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs",
-            "tokenSymbol": "WETH",
-            "poolAddress": "AU971DrPyhhrpRnmEBp5pDTWL2ny7nofb5vYBjDJkR2E",
-            "poolDex": "orca",
-            "volumeUsd": 2.838865954954009,
-            "walletPriceUsd": 1595.9982656003738,
-            "matchMode": "unmeasured",
-            "delayedPriceBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
-            },
-            "dragBpsBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
-            }
-          },
-          {
-            "id": "solana_477021332_2rDB2miCQLNNP29H6NHiDpmgdHeT9qd4DtQifqySiyWs3mLGaZ8SxtaCNmgSo1ZnE3gEi8pS8RVY1CRgYHrDrJ5s_13_1796311729",
-            "txHash": "2rDB2miCQLNNP29H6NHiDpmgdHeT9qd4DtQifqySiyWs3mLGaZ8SxtaCNmgSo1ZnE3gEi8pS8RVY1CRgYHrDrJ5s",
-            "timestamp": "2026-12-03T15:28:44Z",
-            "kind": "sell",
-            "tokenAddress": "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs",
-            "tokenSymbol": "WETH",
-            "poolAddress": "3nLR2KnqC4ZHmPbjJgZCmfKazPjyxZEeqQv77sctcs4P",
-            "poolDex": "pancakeswap-v3-solana",
-            "volumeUsd": 0.5450992074208189,
-            "walletPriceUsd": 1595.817107034425,
+            "tokenAddress": "DERgiqWBynxd5sXLKqka1zqwDhFWREzgYBhk1piLpump",
+            "tokenSymbol": "ELON",
+            "poolAddress": "HTdwhUnhvNFwYjZNVrvtFZGY2fkcuk6vd7R2bL7PcXZg",
+            "poolDex": "pumpswap",
+            "volumeUsd": 13.649069334579508,
+            "walletPriceUsd": 0.00010134570142526635,
             "matchMode": "ohlcv_1m",
             "delayedPriceBySec": {
-              "10": 1588.955093474177,
-              "30": 1587.5188580778458,
-              "60": 1587.0401129457357,
-              "180": 1587.0401129457357
+              "10": 0.00009722093137725801,
+              "30": 0.00009213337716570964,
+              "60": null,
+              "180": null
             },
             "dragBpsBySec": {
-              "10": 43,
-              "30": 52,
-              "60": 55,
-              "180": 55
+              "10": 407,
+              "30": 909,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "carry_forward",
+              "30": "carry_forward",
+              "60": "missing",
+              "180": "missing"
             }
           },
           {
-            "id": "solana_477021332_2rDB2miCQLNNP29H6NHiDpmgdHeT9qd4DtQifqySiyWs3mLGaZ8SxtaCNmgSo1ZnE3gEi8pS8RVY1CRgYHrDrJ5s_10_1796311729",
-            "txHash": "2rDB2miCQLNNP29H6NHiDpmgdHeT9qd4DtQifqySiyWs3mLGaZ8SxtaCNmgSo1ZnE3gEi8pS8RVY1CRgYHrDrJ5s",
-            "timestamp": "2026-12-03T15:28:44Z",
+            "id": "solana_477246452_52n3VKNG17mHNWrCG1Pg33TJoCoT1doyWEMhbozWpVsRBFYmNwK3LnYVh8sFVarX6BAvswn79bTrs9eCTW39Eadz_35999710_1796359998",
+            "txHash": "52n3VKNG17mHNWrCG1Pg33TJoCoT1doyWEMhbozWpVsRBFYmNwK3LnYVh8sFVarX6BAvswn79bTrs9eCTW39Eadz",
+            "timestamp": "2026-12-04T04:53:17Z",
             "kind": "sell",
-            "tokenAddress": "476MWyHnzcUc2jAnBxdqVBFZpArT3VGGwPsUHjnjA3GC",
-            "tokenSymbol": "LMEOW",
-            "poolAddress": "3L2AUWc7d8pxWULDwwmadJrkVhjwr1sXMXNyg3CDJ3Ev",
-            "poolDex": "raydium",
-            "volumeUsd": 3.2595916459319105,
-            "walletPriceUsd": 0.0004071190705682296,
-            "matchMode": "ohlcv_1m",
-            "delayedPriceBySec": {
-              "10": 0.00037951639758370363,
-              "30": 0.0003490231791981432,
-              "60": 0.00034031083108798313,
-              "180": 0.00034031083108798313
-            },
-            "dragBpsBySec": {
-              "10": 678,
-              "30": 1427,
-              "60": 1641,
-              "180": 1641
-            }
-          },
-          {
-            "id": "solana_477021331_57uEDzt6coLSfBPSrwLKHp3CXUMMotp4kvirHJ84mAQSvQr1v42GZ9czHJvd9hr6wPQoBNodNNYyv3AtWe1RDyJr_111_1796311729",
-            "txHash": "57uEDzt6coLSfBPSrwLKHp3CXUMMotp4kvirHJ84mAQSvQr1v42GZ9czHJvd9hr6wPQoBNodNNYyv3AtWe1RDyJr",
-            "timestamp": "2026-12-03T15:28:44Z",
-            "kind": "sell",
-            "tokenAddress": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
-            "tokenSymbol": "STONK",
-            "poolAddress": "5BQCndqT4ZHv4PDqVX4kXD2rZNLfDb64akKd1ATrVwsz",
-            "poolDex": "orca",
-            "volumeUsd": 61.74629389420948,
-            "walletPriceUsd": 0.05978227445231329,
-            "matchMode": "unmeasured",
-            "delayedPriceBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
-            },
-            "dragBpsBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
-            }
-          },
-          {
-            "id": "solana_477021331_57uEDzt6coLSfBPSrwLKHp3CXUMMotp4kvirHJ84mAQSvQr1v42GZ9czHJvd9hr6wPQoBNodNNYyv3AtWe1RDyJr_17_1796311729",
-            "txHash": "57uEDzt6coLSfBPSrwLKHp3CXUMMotp4kvirHJ84mAQSvQr1v42GZ9czHJvd9hr6wPQoBNodNNYyv3AtWe1RDyJr",
-            "timestamp": "2026-12-03T15:28:44Z",
-            "kind": "sell",
-            "tokenAddress": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
-            "tokenSymbol": "STONK",
-            "poolAddress": "tqeNC7ANhBfJWqyLQjoFvJXrEHiknGyr5tBGV4aSs6C",
-            "poolDex": "raydium-clmm",
-            "volumeUsd": 0.6171953129332551,
-            "walletPriceUsd": 0.05975636311484966,
-            "matchMode": "unmeasured",
-            "delayedPriceBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
-            },
-            "dragBpsBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
-            }
-          },
-          {
-            "id": "solana_477021331_57uEDzt6coLSfBPSrwLKHp3CXUMMotp4kvirHJ84mAQSvQr1v42GZ9czHJvd9hr6wPQoBNodNNYyv3AtWe1RDyJr_11_1796311729",
-            "txHash": "57uEDzt6coLSfBPSrwLKHp3CXUMMotp4kvirHJ84mAQSvQr1v42GZ9czHJvd9hr6wPQoBNodNNYyv3AtWe1RDyJr",
-            "timestamp": "2026-12-03T15:28:44Z",
-            "kind": "sell",
-            "tokenAddress": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
-            "tokenSymbol": "STONK",
-            "poolAddress": "zxTpi4BtaWX3mgdAPoezkMD1hxx8CdeCfrqXMWvSCLX",
-            "poolDex": "meteora",
-            "volumeUsd": 61.23258103956575,
-            "walletPriceUsd": 0.05988373911184102,
-            "matchMode": "unmeasured",
-            "delayedPriceBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
-            },
-            "dragBpsBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
-            }
-          },
-          {
-            "id": "solana_477021328_4AgQzaqMBFKHSwYhmCSmjoZfwcbPj4udbcNy8x92LrMtCdpfJP5wJFjxvVq1KgAaqN3WtTqJGvTNv4pK3PSEVwhN_110_1796311729",
-            "txHash": "4AgQzaqMBFKHSwYhmCSmjoZfwcbPj4udbcNy8x92LrMtCdpfJP5wJFjxvVq1KgAaqN3WtTqJGvTNv4pK3PSEVwhN",
-            "timestamp": "2026-12-03T15:28:43Z",
-            "kind": "buy",
-            "tokenAddress": "9cRCn9rGT8V2imeM2BaKs13yhMEais3ruM3rPvTGpump",
-            "tokenSymbol": "ANSEM",
-            "poolAddress": "6e7V9eegCHw997T72MxgwwJipZ6GJyZF8NvjkzT1rvpN",
-            "poolDex": "meteora",
-            "volumeUsd": 99.17140607772855,
-            "walletPriceUsd": 0.01758580495045423,
-            "matchMode": "unmeasured",
-            "delayedPriceBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
-            },
-            "dragBpsBySec": {
-              "10": null,
-              "30": null,
-              "60": null,
-              "180": null
-            }
-          },
-          {
-            "id": "solana_477021328_4AgQzaqMBFKHSwYhmCSmjoZfwcbPj4udbcNy8x92LrMtCdpfJP5wJFjxvVq1KgAaqN3WtTqJGvTNv4pK3PSEVwhN_17_1796311730",
-            "txHash": "4AgQzaqMBFKHSwYhmCSmjoZfwcbPj4udbcNy8x92LrMtCdpfJP5wJFjxvVq1KgAaqN3WtTqJGvTNv4pK3PSEVwhN",
-            "timestamp": "2026-12-03T15:28:43Z",
-            "kind": "buy",
             "tokenAddress": "So11111111111111111111111111111111111111112",
             "tokenSymbol": "SOL",
-            "poolAddress": "3nMFwZXwY1s1M5s8vYAHqd4wGs4iSxXE4LRoUMMYqEgF",
-            "poolDex": "raydium-clmm",
-            "volumeUsd": 9.444964828539746,
-            "walletPriceUsd": 67.0492420166044,
+            "poolAddress": "6zCEiNtoKzwUHfAT3bVaM1hzypuG5qF2KkPPP3tXyEN1",
+            "poolDex": "defituna",
+            "volumeUsd": 7.87249656064,
+            "walletPriceUsd": 67.52,
+            "matchMode": "ohlcv_1m",
+            "delayedPriceBySec": {
+              "10": 67.28368,
+              "30": 67.28368,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": 35,
+              "30": 35,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "carry_forward",
+              "30": "carry_forward",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477246451_2hfQXMkoPHh618t51iJP3sCdKuFQ4f7G9JJxx7Jy6Rym42CzWkVPjCxsTzJn9vtqtTfFfCDanNfgvfYjZd92cMpC_115_1796359999",
+            "txHash": "2hfQXMkoPHh618t51iJP3sCdKuFQ4f7G9JJxx7Jy6Rym42CzWkVPjCxsTzJn9vtqtTfFfCDanNfgvfYjZd92cMpC",
+            "timestamp": "2026-12-04T04:53:16Z",
+            "kind": "buy",
+            "tokenAddress": "AYN8KM1syGYEZ2S8WuD18qhxukPGKToHbVbzvBBLpump",
+            "tokenSymbol": "ELONCOIN",
+            "poolAddress": "2uzLkaDCRHJc7vhaoYexkoSqaQP7rmvTw4FcQU95uJC3",
+            "poolDex": "pump-fun",
+            "volumeUsd": 20.67983735643012,
+            "walletPriceUsd": 0.000005908787122682412,
+            "matchMode": "ohlcv_1m",
+            "delayedPriceBySec": {
+              "10": 0.000007385983903353015,
+              "30": 0.000007385983903353015,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": 2500,
+              "30": 2500,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "carry_forward",
+              "30": "carry_forward",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477246451_2hfQXMkoPHh618t51iJP3sCdKuFQ4f7G9JJxx7Jy6Rym42CzWkVPjCxsTzJn9vtqtTfFfCDanNfgvfYjZd92cMpC_111_1796359998",
+            "txHash": "2hfQXMkoPHh618t51iJP3sCdKuFQ4f7G9JJxx7Jy6Rym42CzWkVPjCxsTzJn9vtqtTfFfCDanNfgvfYjZd92cMpC",
+            "timestamp": "2026-12-04T04:53:16Z",
+            "kind": "buy",
+            "tokenAddress": "DERgiqWBynxd5sXLKqka1zqwDhFWREzgYBhk1piLpump",
+            "tokenSymbol": "ELON",
+            "poolAddress": "HTdwhUnhvNFwYjZNVrvtFZGY2fkcuk6vd7R2bL7PcXZg",
+            "poolDex": "pumpswap",
+            "volumeUsd": 21.694809562563396,
+            "walletPriceUsd": 0.00010534400603473937,
+            "matchMode": "ohlcv_1m",
+            "delayedPriceBySec": {
+              "10": 0.00011191747201130711,
+              "30": 0.00011916513962649717,
+              "60": null,
+              "180": null
+            },
+            "dragBpsBySec": {
+              "10": 624,
+              "30": 1312,
+              "60": null,
+              "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "carry_forward",
+              "30": "carry_forward",
+              "60": "missing",
+              "180": "missing"
+            }
+          },
+          {
+            "id": "solana_477246449_23ExXNWVAw3khzAxovj52nT4KVsMRH1XN81M6vLUKzFWaKCy1gD5wopMakz6vcjVRBP4aTGNbxUgKhLCd3s5Mc5N_113_1796360000",
+            "txHash": "23ExXNWVAw3khzAxovj52nT4KVsMRH1XN81M6vLUKzFWaKCy1gD5wopMakz6vcjVRBP4aTGNbxUgKhLCd3s5Mc5N",
+            "timestamp": "2026-12-04T04:53:16Z",
+            "kind": "sell",
+            "tokenAddress": "So11111111111111111111111111111111111111112",
+            "tokenSymbol": "SOL",
+            "poolAddress": "83v8iPyZihDEjDdY8RdZddyZNyUtXngz69Lgo9Kt5d6d",
+            "poolDex": "orca",
+            "volumeUsd": 1.6181068905362914,
+            "walletPriceUsd": 67.5743029369824,
             "matchMode": "unmeasured",
             "delayedPriceBySec": {
               "10": null,
@@ -1482,6 +2705,12 @@
               "30": null,
               "60": null,
               "180": null
+            },
+            "candleResolutionBySec": {
+              "10": "missing",
+              "30": "missing",
+              "60": "missing",
+              "180": "missing"
             }
           }
         ]
@@ -1490,8 +2719,8 @@
         {
           "label": "Wallet Lifetime PnL",
           "endpoint": "/onchain/wallets/AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51/pnl?networks=solana&sort=total_buy_usd_desc&per_page=30",
-          "latencyMs": 1230,
-          "fetchedAt": "2026-12-03T15:28:57.879Z",
+          "latencyMs": 971,
+          "fetchedAt": "2026-12-04T04:53:25.016Z",
           "docsUrl": "https://docs.coingecko.com/reference/wallet-pnl",
           "ok": true,
           "note": "Zero-key demo snapshot (2026-12-03)"
@@ -1499,8 +2728,8 @@
         {
           "label": "Wallet DEX Trades",
           "endpoint": "/onchain/networks/solana/wallets/AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51/trades",
-          "latencyMs": 1095,
-          "fetchedAt": "2026-12-03T15:28:57.744Z",
+          "latencyMs": 1127,
+          "fetchedAt": "2026-12-04T04:53:25.172Z",
           "docsUrl": "https://docs.coingecko.com/reference/wallet-trades",
           "ok": true,
           "note": "Zero-key demo snapshot (2026-12-03)"
@@ -1508,8 +2737,8 @@
         {
           "label": "Wallet Token Transfers",
           "endpoint": "/onchain/networks/solana/wallets/AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51/transfers",
-          "latencyMs": 1509,
-          "fetchedAt": "2026-12-03T15:28:58.158Z",
+          "latencyMs": 927,
+          "fetchedAt": "2026-12-04T04:53:24.972Z",
           "docsUrl": "https://docs.coingecko.com/reference/wallet-token-transfers",
           "ok": true,
           "note": "Zero-key demo snapshot (2026-12-03)"
@@ -1517,47 +2746,83 @@
         {
           "label": "Wallet Token Balances",
           "endpoint": "/onchain/wallets/AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51/balances?networks=solana&per_page=50",
-          "latencyMs": 3486,
-          "fetchedAt": "2026-12-03T15:29:00.135Z",
+          "latencyMs": 890,
+          "fetchedAt": "2026-12-04T04:53:24.935Z",
           "docsUrl": "https://docs.coingecko.com/reference/wallet-token-balances",
           "ok": true,
           "note": "Zero-key demo snapshot (2026-12-03)"
         },
         {
-          "label": "Pool 1m OHLCV (3L2A...J3Ev)",
-          "endpoint": "/onchain/networks/solana/pools/3L2AUWc7d8pxWULDwwmadJrkVhjwr1sXMXNyg3CDJ3Ev/ohlcv/minute?aggregate=1&limit=100&before_timestamp=1796312327&include_empty_intervals=true",
-          "latencyMs": 819,
-          "fetchedAt": "2026-12-03T15:29:00.954Z",
+          "label": "Pool 1m OHLCV (E521...Prjj)",
+          "endpoint": "/onchain/networks/solana/pools/E521THehGNFAEykwdJrojw75iHdRxBEN6jZGvw1SPrjj/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796360599&include_empty_intervals=true",
+          "latencyMs": 675,
+          "fetchedAt": "2026-12-04T04:53:25.847Z",
           "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
           "ok": true,
-          "note": "Zero-key demo snapshot (2026-12-03)"
+          "note": "Pre-verified showdown snapshot"
         },
         {
-          "label": "Pool 1m OHLCV (3nLR...cs4P)",
-          "endpoint": "/onchain/networks/solana/pools/3nLR2KnqC4ZHmPbjJgZCmfKazPjyxZEeqQv77sctcs4P/ohlcv/minute?aggregate=1&limit=100&before_timestamp=1796312327&include_empty_intervals=true",
-          "latencyMs": 1406,
-          "fetchedAt": "2026-12-03T15:29:02.360Z",
+          "label": "Pool 1m OHLCV (HTdw...cXZg)",
+          "endpoint": "/onchain/networks/solana/pools/HTdwhUnhvNFwYjZNVrvtFZGY2fkcuk6vd7R2bL7PcXZg/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796360597&include_empty_intervals=true",
+          "latencyMs": 632,
+          "fetchedAt": "2026-12-04T04:53:26.479Z",
           "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
           "ok": true,
-          "note": "Zero-key demo snapshot (2026-12-03)"
+          "note": "Pre-verified showdown snapshot"
         },
         {
-          "label": "Pool 1m OHLCV (8sLb...Lwxj)",
-          "endpoint": "/onchain/networks/solana/pools/8sLbNZoA1cfnvMJLPfp98ZLAnFSYCFApfJKMbiXNLwxj/ohlcv/minute?aggregate=1&limit=100&before_timestamp=1796312327&include_empty_intervals=true",
-          "latencyMs": 1655,
-          "fetchedAt": "2026-12-03T15:29:04.015Z",
+          "label": "Pool 1m OHLCV (98T8...yNmf)",
+          "endpoint": "/onchain/networks/solana/pools/98T82C2aQXYBG72NfpWbtssV21J1VvxTE2fM7ixyyNmf/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796360599&include_empty_intervals=true",
+          "latencyMs": 729,
+          "fetchedAt": "2026-12-04T04:53:27.209Z",
           "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
           "ok": true,
-          "note": "Zero-key demo snapshot (2026-12-03)"
+          "note": "Pre-verified showdown snapshot"
         },
         {
-          "label": "Pool 1m OHLCV (7ubS...b96r)",
-          "endpoint": "/onchain/networks/solana/pools/7ubS3GccjhQY99AYNKXjNJqnXjaokEdfdV915xnCb96r/ohlcv/minute?aggregate=1&limit=100&before_timestamp=1796312326&include_empty_intervals=true",
-          "latencyMs": 1121,
-          "fetchedAt": "2026-12-03T15:29:05.136Z",
+          "label": "Pool 1m OHLCV (B4Wm...Tc71)",
+          "endpoint": "/onchain/networks/solana/pools/B4Wmjc6PvjCtU3qSVS3eTT9Mr4M5V5jBkRQctWANTc71/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796360599&include_empty_intervals=true",
+          "latencyMs": 741,
+          "fetchedAt": "2026-12-04T04:53:27.951Z",
           "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
           "ok": true,
-          "note": "Zero-key demo snapshot (2026-12-03)"
+          "note": "Pre-verified showdown snapshot"
+        },
+        {
+          "label": "Pool 1m OHLCV (2uzL...uJC3)",
+          "endpoint": "/onchain/networks/solana/pools/2uzLkaDCRHJc7vhaoYexkoSqaQP7rmvTw4FcQU95uJC3/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796360597&include_empty_intervals=true",
+          "latencyMs": 660,
+          "fetchedAt": "2026-12-04T04:53:28.611Z",
+          "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
+          "ok": true,
+          "note": "Pre-verified showdown snapshot"
+        },
+        {
+          "label": "Pool 1m OHLCV (6zCE...yEN1)",
+          "endpoint": "/onchain/networks/solana/pools/6zCEiNtoKzwUHfAT3bVaM1hzypuG5qF2KkPPP3tXyEN1/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796360597&include_empty_intervals=true",
+          "latencyMs": 726,
+          "fetchedAt": "2026-12-04T04:53:29.337Z",
+          "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
+          "ok": true,
+          "note": "Pre-verified showdown snapshot"
+        },
+        {
+          "label": "Pool 1m OHLCV (Esgh...kLmR)",
+          "endpoint": "/onchain/networks/solana/pools/EsghL3sRhB8GjgjPV2Jv5hfmYjY5VskBR6s9Kf1pkLmR/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796360599&include_empty_intervals=true",
+          "latencyMs": 638,
+          "fetchedAt": "2026-12-04T04:53:29.975Z",
+          "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
+          "ok": true,
+          "note": "Pre-verified showdown snapshot"
+        },
+        {
+          "label": "Pool 1m OHLCV (ECUm...ppo8)",
+          "endpoint": "/onchain/networks/solana/pools/ECUmeKBNdHa7UE8KMh5YbHwR9jFtyidL5dSC951ippo8/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=1796360600&include_empty_intervals=true",
+          "latencyMs": 761,
+          "fetchedAt": "2026-12-04T04:53:30.736Z",
+          "docsUrl": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
+          "ok": true,
+          "note": "Pre-verified showdown snapshot"
         }
       ]
     }

@@ -899,6 +899,24 @@ export function getDemoWalletAddresses(): string[] {
   return Object.keys(demoWallets.wallets);
 }
 
+export function getDemoWalletsSnapshotAt(): string {
+  return demoWallets.snapshotAt;
+}
+
+export function getShowdownWalletSnapshots(
+  addresses: string[]
+): Record<string, { audit: WalletAuditResult; xray: ApiXrayTrace[] }> {
+  const out: Record<string, { audit: WalletAuditResult; xray: ApiXrayTrace[] }> =
+    {};
+  for (const addr of addresses) {
+    const entry = getDemoWalletAudit(addr);
+    if (entry) {
+      out[addr] = entry;
+    }
+  }
+  return out;
+}
+
 export function getDemoTrending(): {
   items: Array<{
     tokenAddress: string;
