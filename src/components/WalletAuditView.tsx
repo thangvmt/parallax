@@ -28,9 +28,12 @@ import {
   buildGmgnWalletUrl,
   buildSolscanAccountUrl,
   buildSolscanTxUrl,
+  derivePoolFlowSummary,
+  evaluateCopySizeCapacity,
   formatCompactUsd,
   formatTicker,
   formatTokenPriceUsd,
+  resolvePresetSideStats,
   summarizeUniqueTradeReplays,
 } from "@/lib/forensics";
 import { exportWalletReceiptPng } from "@/lib/export-receipt";
@@ -115,6 +118,7 @@ export function WalletAuditView({
   const [selectedDelaySec, setSelectedDelaySec] =
     useState<LatencyPresetSeconds>(30);
   const [copySizeUsd, setCopySizeUsd] = useState<number>(1000);
+  const [sideFilter, setSideFilter] = useState<"all" | "buy" | "sell">("all");
   const [showAllRawLegs, setShowAllRawLegs] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
 
@@ -128,65 +132,6 @@ export function WalletAuditView({
       unmaskAbortRef.current?.abort();
     };
   }, []);
-
-  const replaySummary = useMemo(
-    () => summarizeUniqueTradeReplays(audit.replays, selectedDelaySec),
-    [audit.replays, selectedDelaySec]
-  );
-  const displayedReplays = showAllRawLegs
-    ? audit.replays
-    : replaySummary.uniqueReplays;
-
-  const activePreset =
-    audit.latencyPresets.find((p) => p.delaySec === selectedDelaySec) ??
-    audit.latencyPresets[1];
-
-  const activeDragBps =
-    activePreset.medianDragBps ??
-    replaySummary.medianDragBps ??
-    activePreset.avgDragBps;
-  const activeDragPct =
-    activeDragBps !== null
-      ? Math.round((activeDragBps / 100) * 100) / 100
-      : activePreset.dragPct;
-  const activePresetSampleCount =
-    typeof activePreset.modeledCount === "number"
-      ? activePreset.modeledCount
-      : replaySummary.measuredCount;
-  const activeMeanPct =
-    activePreset.avgDragBps !== null
-      ? Math.round((activePreset.avgDragBps / 100) * 100) / 100
-      : null;
-
-  const curvePoints = useMemo(() => {
-    const baseFeePct = BASE_EXECUTION_FEE_BPS / 100;
-    const pts: Array<{
-      delaySec: LatencyPresetSeconds | null;
-      label: string;
-      dragPct: number;
-    }> = [{ delaySec: null, label: "+0s (0.35% fee)", dragPct: baseFeePct }];
-    for (const sec of DELAY_OPTIONS) {
-      const p = audit.latencyPresets.find((x) => x.delaySec === sec);
-      const valPct = p?.medianDragPct ?? p?.dragPct ?? null;
-      if (p && valPct !== null) {
-        pts.push({ delaySec: sec, label: p.label, dragPct: valPct });
-      }
-    }
-    return pts;
-  }, [audit.latencyPresets]);
-
-  const maxCurveDragPct = useMemo(() => {
-    const peak = curvePoints.reduce(
-      (acc, pt) => Math.max(acc, pt.dragPct),
-      0
-    );
-    return Math.max(0.5, peak * 1.28);
-  }, [curvePoints]);
-
-  const estimatedDragDollars =
-    activeDragBps !== null
-      ? Math.round((copySizeUsd * activeDragBps) / 10_000)
-      : null;
 
   const mixCounts = useMemo(() => {
     let buy = audit.cadence.buyTxCount;
@@ -206,6 +151,125 @@ export function WalletAuditView({
     }
     return { buy, sell, distinct, latestTs };
   }, [audit.cadence, audit.replays]);
+
+  const effectiveSideFilter: "all" | "buy" | "sell" =
+    (sideFilter === "buy" && mixCounts.buy === 0) ||
+    (sideFilter === "sell" && mixCounts.sell === 0)
+      ? "all"
+      : sideFilter;
+
+  const replaySummary = useMemo(
+    () =>
+      summarizeUniqueTradeReplays(
+        audit.replays,
+        selectedDelaySec,
+        effectiveSideFilter
+      ),
+    [audit.replays, selectedDelaySec, effectiveSideFilter]
+  );
+  const displayedReplays = useMemo(() => {
+    if (!showAllRawLegs) {
+      return replaySummary.uniqueReplays;
+    }
+    if (effectiveSideFilter === "all") {
+      return audit.replays;
+    }
+    return audit.replays.filter((r) => r.kind === effectiveSideFilter);
+  }, [audit.replays, effectiveSideFilter, replaySummary.uniqueReplays, showAllRawLegs]);
+
+  const activePreset =
+    audit.latencyPresets.find((p) => p.delaySec === selectedDelaySec) ??
+    audit.latencyPresets[1];
+
+  const sideStats = useMemo(
+    () => resolvePresetSideStats(audit, selectedDelaySec),
+    [audit, selectedDelaySec]
+  );
+  const side30Stats = useMemo(
+    () => resolvePresetSideStats(audit, 30),
+    [audit]
+  );
+  const poolFlow = useMemo(() => derivePoolFlowSummary(audit), [audit]);
+  const copyCapacity = useMemo(
+    () => evaluateCopySizeCapacity(copySizeUsd, poolFlow.medianCandleVolumeUsd),
+    [copySizeUsd, poolFlow.medianCandleVolumeUsd]
+  );
+
+  const activeDragBps =
+    effectiveSideFilter === "buy"
+      ? sideStats.buyMedianDragBps
+      : effectiveSideFilter === "sell"
+        ? sideStats.sellMedianDragBps
+        : activePreset.medianDragBps ??
+          replaySummary.medianDragBps ??
+          activePreset.avgDragBps;
+  const activeDragPct =
+    activeDragBps !== null
+      ? Math.round((activeDragBps / 100) * 100) / 100
+      : effectiveSideFilter === "all"
+        ? activePreset.dragPct
+        : null;
+  const activePresetSampleCount =
+    effectiveSideFilter === "buy"
+      ? sideStats.buyModeledCount
+      : effectiveSideFilter === "sell"
+        ? sideStats.sellModeledCount
+        : typeof activePreset.modeledCount === "number"
+          ? activePreset.modeledCount
+          : replaySummary.measuredCount;
+  const activeMeanPct = useMemo(() => {
+    if (effectiveSideFilter === "all") {
+      return activePreset.avgDragBps !== null
+        ? Math.round((activePreset.avgDragBps / 100) * 100) / 100
+        : null;
+    }
+    const vals = replaySummary.uniqueReplays
+      .map((r) => r.dragBpsBySec[selectedDelaySec])
+      .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+    if (vals.length === 0) return null;
+    const meanBps = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+    return Math.round((meanBps / 100) * 100) / 100;
+  }, [
+    activePreset.avgDragBps,
+    effectiveSideFilter,
+    replaySummary.uniqueReplays,
+    selectedDelaySec,
+  ]);
+
+  const curvePoints = useMemo(() => {
+    const baseFeePct = BASE_EXECUTION_FEE_BPS / 100;
+    const pts: Array<{
+      delaySec: LatencyPresetSeconds | null;
+      label: string;
+      dragPct: number;
+    }> = [{ delaySec: null, label: "+0s (0.35% fee)", dragPct: baseFeePct }];
+    for (const sec of DELAY_OPTIONS) {
+      const p = audit.latencyPresets.find((x) => x.delaySec === sec);
+      const valPct =
+        effectiveSideFilter === "buy"
+          ? resolvePresetSideStats(audit, sec).buyMedianDragPct
+          : effectiveSideFilter === "sell"
+            ? resolvePresetSideStats(audit, sec).sellMedianDragPct
+            : p?.medianDragPct ?? p?.dragPct ?? null;
+      if (p && valPct !== null) {
+        pts.push({ delaySec: sec, label: p.label, dragPct: valPct });
+      }
+    }
+    return pts;
+  }, [audit, effectiveSideFilter]);
+
+  const maxCurveDragPct = useMemo(() => {
+    const peak = curvePoints.reduce(
+      (acc, pt) => Math.max(acc, pt.dragPct),
+      0
+    );
+    return Math.max(0.5, peak * 1.28);
+  }, [curvePoints]);
+
+  const estimatedDragDollars =
+    activeDragBps !== null
+      ? Math.round((copySizeUsd * activeDragBps) / 10_000)
+      : null;
 
   const toneColors =
     audit.verdictTone === "green"
@@ -687,6 +751,32 @@ export function WalletAuditView({
                 ))}
               </div>
             </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-[11px] tabular-nums">
+              <span className="font-semibold text-slate-600">
+                Typical 1m pool flow:{" "}
+                <span className="font-mono font-bold text-[#181C2E]">
+                  {poolFlow.medianCandleVolumeUsd !== null
+                    ? `${formatCompactUsd(poolFlow.medianCandleVolumeUsd)}/min`
+                    : "N/A"}
+                </span>
+              </span>
+              {copyCapacity.status === "exceeds" ? (
+                <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 font-bold text-rose-700">
+                  Size {copyCapacity.shareOf1mVolPct}% of 1m flow · linear cost understates impact
+                </span>
+              ) : copyCapacity.status === "tight" ? (
+                <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-bold text-amber-800">
+                  ~{Math.round(copyCapacity.shareOf1mVolPct ?? 0)}% of 1m flow · watch slippage
+                </span>
+              ) : copyCapacity.status === "ok" ? (
+                <span className="font-semibold text-emerald-700">
+                  Within 1m flow ({copyCapacity.shareOf1mVolPct}%)
+                </span>
+              ) : (
+                <span className="text-slate-400">Volume guard unavailable</span>
+              )}
+            </div>
           </div>
 
           <div className="border-t border-slate-100 pt-3 space-y-2">
@@ -921,9 +1011,48 @@ export function WalletAuditView({
               Modeled adverse entry/exit drag vs. wallet fill across discrete delay presets (+0s 0.35% fee floor to +3m, worst-case model · discrete presets, not linear time).
             </p>
           </div>
-          <span className="rounded-full bg-[#EEF0FF] border border-indigo-200 px-3 py-1 font-mono text-[11px] font-bold text-[#4F5BFF]">
-            {audit.uniqueMeasuredTxCount} / {audit.uniqueRecentTxCount} unique swaps aligned (1m OHLCV)
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-1 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setSideFilter("all")}
+                className={`rounded-lg px-2.5 py-1 transition ${
+                  effectiveSideFilter === "all"
+                    ? "bg-[#181C2E] text-white"
+                    : "text-slate-600 hover:text-[#181C2E]"
+                }`}
+              >
+                All ({audit.uniqueMeasuredTxCount})
+              </button>
+              <button
+                type="button"
+                disabled={mixCounts.buy === 0}
+                onClick={() => setSideFilter("buy")}
+                className={`rounded-lg px-2.5 py-1 transition disabled:opacity-40 ${
+                  effectiveSideFilter === "buy"
+                    ? "bg-emerald-600 text-white"
+                    : "text-slate-600 hover:text-[#181C2E]"
+                }`}
+              >
+                Buy Entry ({side30Stats.buyModeledCount})
+              </button>
+              <button
+                type="button"
+                disabled={mixCounts.sell === 0}
+                onClick={() => setSideFilter("sell")}
+                className={`rounded-lg px-2.5 py-1 transition disabled:opacity-40 ${
+                  effectiveSideFilter === "sell"
+                    ? "bg-rose-600 text-white"
+                    : "text-slate-600 hover:text-[#181C2E]"
+                }`}
+              >
+                Sell Exit ({side30Stats.sellModeledCount})
+              </button>
+            </div>
+            <span className="rounded-full bg-[#EEF0FF] border border-indigo-200 px-3 py-1 font-mono text-[11px] font-bold text-[#4F5BFF]">
+              {audit.uniqueMeasuredTxCount} / {audit.uniqueRecentTxCount} unique swaps aligned (1m OHLCV)
+            </span>
+          </div>
         </div>
 
         {audit.uniqueMeasuredTxCount === 0 || curvePoints.length < 2 ? (
@@ -1072,11 +1201,17 @@ export function WalletAuditView({
             </div>
 
             <div className="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-1">
-              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 space-y-1">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Selected Median ({activePreset.label} on ${copySizeUsd.toLocaleString("en-US")})
+                  Selected Median ({activePreset.label} ·{" "}
+                  {effectiveSideFilter === "buy"
+                    ? "Buy Entry"
+                    : effectiveSideFilter === "sell"
+                      ? "Sell Exit"
+                      : "All Sides"}{" "}
+                  on ${copySizeUsd.toLocaleString("en-US")})
                 </div>
-                <div className="mt-1 flex items-baseline justify-between gap-2">
+                <div className="flex items-baseline justify-between gap-2">
                   <span className="text-lg font-extrabold text-rose-600">
                     {activeDragPct !== null
                       ? `-${activeDragPct.toFixed(2)}%`
@@ -1085,6 +1220,25 @@ export function WalletAuditView({
                   <span className="font-mono text-xs font-bold text-slate-700 whitespace-nowrap shrink-0">
                     {formatDragDollarCost(copySizeUsd, activeDragBps)} / trade
                   </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[11px] text-slate-500 pt-0.5">
+                  <span>
+                    Buy:{" "}
+                    {sideStats.buyMedianDragPct !== null
+                      ? `-${sideStats.buyMedianDragPct.toFixed(2)}% (${sideStats.buyModeledCount})`
+                      : `— (${sideStats.buyModeledCount})`}
+                    {" · "}Sell:{" "}
+                    {sideStats.sellMedianDragPct !== null
+                      ? `-${sideStats.sellMedianDragPct.toFixed(2)}% (${sideStats.sellModeledCount})`
+                      : `— (${sideStats.sellModeledCount})`}
+                  </span>
+                  {copyCapacity.status === "exceeds" || copyCapacity.status === "tight" ? (
+                    <span className="font-sans text-[10px] font-bold text-amber-700">
+                      {copyCapacity.status === "exceeds"
+                        ? "Size > 1m flow"
+                        : "Thin 1m flow"}
+                    </span>
+                  ) : null}
                 </div>
               </div>
 

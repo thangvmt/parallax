@@ -21,9 +21,12 @@ const forensics = await import(
 const {
   classifyTopTrader,
   computeNonLpTop10Pct,
+  derivePoolFlowSummary,
+  evaluateCopySizeCapacity,
   mergeOhlcvPoolData,
   parseCompareAddressesParam,
   rankComparedWallets,
+  resolvePresetSideStats,
   selectPrimaryOhlcvWindows,
   simulateWalletCopyLatency,
   summarizeTokenAudit,
@@ -2457,4 +2460,265 @@ test("August TKT-00880 Finding 1: narrow-sample cap catches <5 txs and 1-token <
   assert.equal(diversified.cadence.isSmallRecentSample, false);
   assert.equal(diversified.verdictTone, "green");
   assert.equal(diversified.verdictLabel, "Copyable Cadence");
+});
+
+test("poolFlow1m & evaluateCopySizeCapacity warn when copy size exceeds 1m pool flow", () => {
+  const tokenMint = "TokenPoolFlow1111111111111111111111111111111";
+  const poolAddr = "PoolFlow111111111111111111111111111111111111";
+  const usdcMint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const min0 = Math.floor(1_765_000_020 / 60) * 60;
+  const baseSec = min0 + 20;
+
+  const res = simulateWalletCopyLatency({
+    walletAddress: "WalletPoolFlow111111111111111111111111111111",
+    walletPnl: {
+      data: {
+        id: "WalletPoolFlow111111111111111111111111111111",
+        type: "wallet_pnl",
+        attributes: {
+          wallet_address: "WalletPoolFlow111111111111111111111111111111",
+          total_realized_pnl_usd: "45000",
+          total_unrealized_pnl_usd: "0",
+          total_tokens: 2,
+          networks: [{ network: "solana", realized_pnl_usd: "45000", unrealized_pnl_usd: "0", tokens: 2 }],
+          token_stats: [
+            {
+              network: "solana",
+              address: tokenMint,
+              name: "FLOW",
+              symbol: "FLOW",
+              decimals: 6,
+              realized_pnl_usd: "25000",
+              unrealized_pnl_usd: "0",
+              average_buy_price_usd: "1.00",
+              average_sell_price_usd: "1.10",
+              total_buy_count: 5,
+              total_sell_count: 5,
+              total_buy_token_amount: "1000",
+              total_sell_token_amount: "1000",
+              total_buy_usd: "1000",
+              total_sell_usd: "1100",
+            },
+            {
+              network: "solana",
+              address: "OtherMint1111111111111111111111111111111111",
+              name: "OTHER",
+              symbol: "OTHER",
+              decimals: 6,
+              realized_pnl_usd: "20000",
+              unrealized_pnl_usd: "0",
+              average_buy_price_usd: "1.00",
+              average_sell_price_usd: "1.20",
+              total_buy_count: 5,
+              total_sell_count: 5,
+              total_buy_token_amount: "1000",
+              total_sell_token_amount: "1000",
+              total_buy_usd: "1000",
+              total_sell_usd: "1200",
+            },
+          ],
+        },
+      },
+    },
+    walletTrades: {
+      data: [
+        {
+          id: "t1",
+          type: "trade",
+          attributes: {
+            tx_hash: "txflow1",
+            block_timestamp: new Date(baseSec * 1_000).toISOString(),
+            kind: "buy",
+            pool_address: poolAddr,
+            pool_dex: "raydium",
+            volume_in_usd: "800",
+            from_token_address: usdcMint,
+            from_token_symbol: "USDC",
+            to_token_address: tokenMint,
+            to_token_symbol: "FLOW",
+            price_from_in_usd: "1",
+            price_to_in_usd: "1.00",
+          },
+        },
+        {
+          id: "t2",
+          type: "trade",
+          attributes: {
+            tx_hash: "txflow2",
+            block_timestamp: new Date((baseSec + 180) * 1_000).toISOString(),
+            kind: "sell",
+            pool_address: poolAddr,
+            pool_dex: "raydium",
+            volume_in_usd: "900",
+            from_token_address: tokenMint,
+            from_token_symbol: "FLOW",
+            to_token_address: usdcMint,
+            to_token_symbol: "USDC",
+            price_from_in_usd: "1.10",
+            price_to_in_usd: "1",
+          },
+        },
+        {
+          id: "t3",
+          type: "trade",
+          attributes: {
+            tx_hash: "txflow3",
+            block_timestamp: new Date((baseSec + 360) * 1_000).toISOString(),
+            kind: "buy",
+            pool_address: poolAddr,
+            pool_dex: "raydium",
+            volume_in_usd: "700",
+            from_token_address: usdcMint,
+            from_token_symbol: "USDC",
+            to_token_address: tokenMint,
+            to_token_symbol: "FLOW",
+            price_from_in_usd: "1.05",
+            price_to_in_usd: "1",
+          },
+        },
+      ],
+    },
+    walletTransfers: { data: [] },
+    walletBalances: { data: { id: "WalletPoolFlow111111111111111111111111111111", type: "wallet_balance", attributes: { wallet_address: "WalletPoolFlow111111111111111111111111111111", total_value_usd: "1000", total_holdings: 1, balances: [] } } },
+    ohlcvByPool: {
+      [poolAddr]: {
+        baseAddress: tokenMint,
+        candles: [
+          [min0, 1.0, 1.04, 0.99, 1.02, 1_300],
+          [min0 + 60, 1.02, 1.05, 1.01, 1.03, 1_500],
+          [min0 + 180, 1.10, 1.12, 1.07, 1.08, 2_000],
+          [min0 + 240, 1.08, 1.09, 1.04, 1.06, 1_800],
+          [min0 + 360, 1.05, 1.07, 1.04, 1.06, 900],
+          [min0 + 420, 1.06, 1.08, 1.05, 1.07, 1_100],
+        ],
+      },
+    },
+  });
+
+  assert.equal(res.poolFlow1m?.sampleCount, 3);
+  assert.equal(res.poolFlow1m?.minCandleVolumeUsd, 900);
+  assert.equal(res.poolFlow1m?.medianCandleVolumeUsd, 1300);
+
+  const okCap = evaluateCopySizeCapacity(100, res.poolFlow1m?.medianCandleVolumeUsd);
+  assert.equal(okCap.status, "ok");
+
+  const tightCap = evaluateCopySizeCapacity(250, res.poolFlow1m?.medianCandleVolumeUsd);
+  assert.equal(tightCap.status, "tight");
+
+  const exceedsCap = evaluateCopySizeCapacity(1000, res.poolFlow1m?.medianCandleVolumeUsd);
+  assert.equal(exceedsCap.status, "exceeds");
+  assert.ok(exceedsCap.shareOf1mVolPct && exceedsCap.shareOf1mVolPct > 70);
+
+  assert.equal(evaluateCopySizeCapacity(1000, null).status, "unavailable");
+  assert.equal(evaluateCopySizeCapacity(1000, 0).status, "unavailable");
+
+  // Backward-compat: legacy audit without poolFlow1m derives it from replays
+  const legacyClone = { ...res };
+  delete legacyClone.poolFlow1m;
+  assert.equal(derivePoolFlowSummary(legacyClone).medianCandleVolumeUsd, 1300);
+});
+
+test("Buy Entry vs Sell Exit split separates side medians and falls back cleanly", () => {
+  const tokenMint = "TokenSplitTest111111111111111111111111111111";
+  const poolAddr = "PoolSplitTest1111111111111111111111111111111";
+  const usdcMint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const min0 = Math.floor(1_765_010_010 / 60) * 60;
+  const baseSec = min0 + 10;
+
+  const mixed = simulateWalletCopyLatency({
+    walletAddress: "WalletSplitMixed1111111111111111111111111111",
+    walletPnl: {
+      data: {
+        id: "WalletSplitMixed1111111111111111111111111111",
+        type: "wallet_pnl",
+        attributes: {
+          wallet_address: "WalletSplitMixed1111111111111111111111111111",
+          total_realized_pnl_usd: "12000",
+          total_unrealized_pnl_usd: "0",
+          total_tokens: 1,
+          networks: [{ network: "solana", realized_pnl_usd: "12000", unrealized_pnl_usd: "0", tokens: 1 }],
+          token_stats: [],
+        },
+      },
+    },
+    walletTrades: {
+      data: [
+        {
+          id: "b1",
+          type: "trade",
+          attributes: {
+            tx_hash: "txbuy1",
+            block_timestamp: new Date(baseSec * 1_000).toISOString(),
+            kind: "buy",
+            pool_address: poolAddr,
+            pool_dex: "raydium",
+            volume_in_usd: "500",
+            from_token_address: usdcMint,
+            from_token_symbol: "USDC",
+            to_token_address: tokenMint,
+            to_token_symbol: "SPLIT",
+            price_from_in_usd: "1",
+            price_to_in_usd: "1.00",
+          },
+        },
+        {
+          id: "s1",
+          type: "trade",
+          attributes: {
+            tx_hash: "txsell1",
+            block_timestamp: new Date((baseSec + 180) * 1_000).toISOString(),
+            kind: "sell",
+            pool_address: poolAddr,
+            pool_dex: "raydium",
+            volume_in_usd: "600",
+            from_token_address: tokenMint,
+            from_token_symbol: "SPLIT",
+            to_token_address: usdcMint,
+            to_token_symbol: "USDC",
+            price_from_in_usd: "1.20",
+            price_to_in_usd: "1",
+          },
+        },
+      ],
+    },
+    walletTransfers: { data: [] },
+    walletBalances: { data: { id: "WalletSplitMixed1111111111111111111111111111", type: "wallet_balance", attributes: { wallet_address: "WalletSplitMixed1111111111111111111111111111", total_value_usd: "500", total_holdings: 1, balances: [] } } },
+    ohlcvByPool: {
+      [poolAddr]: {
+        baseAddress: tokenMint,
+        candles: [
+          [min0, 1.0, 1.10, 0.99, 1.05, 5_000],
+          [min0 + 60, 1.05, 1.08, 1.03, 1.06, 4_000],
+          [min0 + 180, 1.20, 1.21, 1.18, 1.19, 6_000],
+          [min0 + 240, 1.19, 1.20, 1.18, 1.19, 5_500],
+        ],
+      },
+    },
+  });
+
+  const p30 = mixed.latencyPresets.find((p) => p.delaySec === 30);
+  assert.equal(p30.buyModeledCount, 1);
+  assert.equal(p30.sellModeledCount, 1);
+  assert.ok(p30.buyMedianDragBps > p30.sellMedianDragBps, "buy had ~10% wick vs ~1.5% sell drop");
+
+  const buyOnlySum = summarizeUniqueTradeReplays(mixed.replays, 30, "buy");
+  const sellOnlySum = summarizeUniqueTradeReplays(mixed.replays, 30, "sell");
+  assert.equal(buyOnlySum.measuredCount, 1);
+  assert.equal(sellOnlySum.measuredCount, 1);
+  assert.equal(buyOnlySum.medianDragBps, p30.buyMedianDragBps);
+  assert.equal(sellOnlySum.medianDragBps, p30.sellMedianDragBps);
+
+  // Backward-compat: legacy preset lacking buyModeledCount falls back to replay filtering
+  const legacyPresets = mixed.latencyPresets.map((p) => {
+    const copy = { ...p };
+    delete copy.buyModeledCount;
+    delete copy.sellModeledCount;
+    delete copy.buyMedianDragBps;
+    delete copy.sellMedianDragBps;
+    return copy;
+  });
+  const fallbackStats = resolvePresetSideStats({ ...mixed, latencyPresets: legacyPresets }, 30);
+  assert.equal(fallbackStats.buyModeledCount, 1);
+  assert.equal(fallbackStats.buyMedianDragBps, p30.buyMedianDragBps);
+  assert.equal(fallbackStats.sellMedianDragBps, p30.sellMedianDragBps);
 });

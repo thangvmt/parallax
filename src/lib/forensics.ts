@@ -597,6 +597,27 @@ export interface LatencyPresetSummary {
   modeledCount: number;
   exactCandleCount?: number;
   carryForwardCount?: number;
+  buyMedianDragBps?: number | null;
+  buyMedianDragPct?: number | null;
+  buyModeledCount?: number;
+  sellMedianDragBps?: number | null;
+  sellMedianDragPct?: number | null;
+  sellModeledCount?: number;
+}
+
+export interface PoolFlowSummary {
+  medianCandleVolumeUsd: number | null;
+  minCandleVolumeUsd: number | null;
+  sampleCount: number;
+}
+
+export type CopySizeCapacityStatus = "ok" | "tight" | "exceeds" | "unavailable";
+
+export interface CopySizeCapacityAssessment {
+  status: CopySizeCapacityStatus;
+  shareOf1mVolPct: number | null;
+  medianCandleVolumeUsd: number | null;
+  headline: string;
 }
 
 export interface TradeLatencyReplay {
@@ -610,6 +631,7 @@ export interface TradeLatencyReplay {
   poolDex: string;
   volumeUsd: number;
   walletPriceUsd: number | null;
+  candleVolumeUsd?: number | null;
   matchMode: "ohlcv_1m" | "unmeasured" | "unpriced";
   delayedPriceBySec: Record<LatencyPresetSeconds, number | null>;
   dragBpsBySec: Record<LatencyPresetSeconds, number | null>;
@@ -740,6 +762,7 @@ export interface WalletAuditResult {
     inboundFundedSymbols: string[];
   };
   latencyPresets: LatencyPresetSummary[];
+  poolFlow1m?: PoolFlowSummary;
   recentTradesCount: number;
   uniqueRecentTxCount: number;
   uniqueMeasuredTxCount: number;
@@ -2519,14 +2542,20 @@ export interface UniqueReplaySummary {
   worst: { dragBps: number; tokenSymbol: string } | null;
 }
 
-/**
- * Deduplicate trade replay legs by txHash (preferring OHLCV-measured non-benchmark
- * legs) and compute best, median, and worst drag stats for the active delay preset.
- */
-export function summarizeUniqueTradeReplays(
-  replays: TradeLatencyReplay[],
-  delaySec: LatencyPresetSeconds
-): UniqueReplaySummary {
+function computeMedianBps(sortedAsc: number[]): number | null {
+  if (sortedAsc.length === 0) return null;
+  const mid = Math.floor(sortedAsc.length / 2);
+  return sortedAsc.length % 2 === 1
+    ? sortedAsc[mid]
+    : Math.round((sortedAsc[mid - 1] + sortedAsc[mid]) / 2);
+}
+
+function bpsToPct(bps: number | null): number | null {
+  if (bps === null || !Number.isFinite(bps)) return null;
+  return Math.round((bps / 100) * 100) / 100;
+}
+
+function deduplicateReplaysByTx(replays: TradeLatencyReplay[]): TradeLatencyReplay[] {
   const byTx = new Map<string, TradeLatencyReplay>();
 
   for (let idx = 0; idx < replays.length; idx += 1) {
@@ -2552,7 +2581,24 @@ export function summarizeUniqueTradeReplays(
     }
   }
 
-  const uniqueReplays = Array.from(byTx.values());
+  return Array.from(byTx.values());
+}
+
+/**
+ * Deduplicate trade replay legs by txHash (preferring OHLCV-measured non-benchmark
+ * legs) and compute best, median, and worst drag stats for the active delay preset
+ * and optional trade side filter.
+ */
+export function summarizeUniqueTradeReplays(
+  replays: TradeLatencyReplay[],
+  delaySec: LatencyPresetSeconds,
+  sideFilter: "all" | "buy" | "sell" = "all"
+): UniqueReplaySummary {
+  const deduped = deduplicateReplaysByTx(replays);
+  const uniqueReplays =
+    sideFilter === "all"
+      ? deduped
+      : deduped.filter((r) => r.kind === sideFilter);
   const measured = uniqueReplays
     .map((r) => ({
       dragBps: r.dragBpsBySec[delaySec],
@@ -2574,11 +2620,7 @@ export function summarizeUniqueTradeReplays(
     };
   }
 
-  const mid = Math.floor(measured.length / 2);
-  const medianDragBps =
-    measured.length % 2 === 1
-      ? measured[mid].dragBps
-      : Math.round((measured[mid - 1].dragBps + measured[mid].dragBps) / 2);
+  const medianDragBps = computeMedianBps(measured.map((item) => item.dragBps));
 
   return {
     uniqueReplays,
@@ -2586,6 +2628,156 @@ export function summarizeUniqueTradeReplays(
     best: measured[0],
     medianDragBps,
     worst: measured[measured.length - 1],
+  };
+}
+
+function summarizePoolFlowFromReplays(
+  uniqueReplays: TradeLatencyReplay[]
+): PoolFlowSummary {
+  const volumes = uniqueReplays
+    .filter(
+      (r) =>
+        r.matchMode === "ohlcv_1m" &&
+        typeof r.candleVolumeUsd === "number" &&
+        Number.isFinite(r.candleVolumeUsd) &&
+        r.candleVolumeUsd > 0
+    )
+    .map((r) => r.candleVolumeUsd as number)
+    .sort((a, b) => a - b);
+
+  if (volumes.length === 0) {
+    return {
+      medianCandleVolumeUsd: null,
+      minCandleVolumeUsd: null,
+      sampleCount: 0,
+    };
+  }
+
+  const mid = Math.floor(volumes.length / 2);
+  const rawMedian =
+    volumes.length % 2 === 1
+      ? volumes[mid]
+      : (volumes[mid - 1] + volumes[mid]) / 2;
+
+  return {
+    medianCandleVolumeUsd: Math.round(rawMedian * 100) / 100,
+    minCandleVolumeUsd: Math.round(volumes[0] * 100) / 100,
+    sampleCount: volumes.length,
+  };
+}
+
+/**
+ * Returns the 1m pool USD volume summary for a wallet audit, falling back to
+ * deduplicated replay candle volumes for backward compatibility with older snapshots.
+ */
+export function derivePoolFlowSummary(audit: WalletAuditResult): PoolFlowSummary {
+  if (audit.poolFlow1m) {
+    return audit.poolFlow1m;
+  }
+  return summarizePoolFlowFromReplays(deduplicateReplaysByTx(audit.replays));
+}
+
+/**
+ * Evaluates a user's reference copy size against the median 1m USD pool volume
+ * observed on the wallet's aligned swaps (participation warning, not AMM simulation).
+ */
+export function evaluateCopySizeCapacity(
+  copySizeUsd: number,
+  medianCandleVolumeUsd: number | null | undefined
+): CopySizeCapacityAssessment {
+  if (
+    !Number.isFinite(copySizeUsd) ||
+    copySizeUsd <= 0 ||
+    typeof medianCandleVolumeUsd !== "number" ||
+    !Number.isFinite(medianCandleVolumeUsd) ||
+    medianCandleVolumeUsd <= 0
+  ) {
+    return {
+      status: "unavailable",
+      shareOf1mVolPct: null,
+      medianCandleVolumeUsd: null,
+      headline: "1m pool flow unavailable",
+    };
+  }
+
+  const shareOf1mVolPct =
+    Math.round((copySizeUsd / medianCandleVolumeUsd) * 1000) / 10;
+
+  if (shareOf1mVolPct >= 35) {
+    return {
+      status: "exceeds",
+      shareOf1mVolPct,
+      medianCandleVolumeUsd,
+      headline: `Exceeds typical 1m flow (${formatCompactUsd(medianCandleVolumeUsd)}/min) — linear cost understates impact`,
+    };
+  }
+
+  if (shareOf1mVolPct >= 10) {
+    return {
+      status: "tight",
+      shareOf1mVolPct,
+      medianCandleVolumeUsd,
+      headline: `~${Math.round(shareOf1mVolPct)}% of typical 1m flow (${formatCompactUsd(medianCandleVolumeUsd)}/min) — watch slippage`,
+    };
+  }
+
+  return {
+    status: "ok",
+    shareOf1mVolPct,
+    medianCandleVolumeUsd,
+    headline: `Within 1m flow (${formatCompactUsd(medianCandleVolumeUsd)}/min)`,
+  };
+}
+
+export interface PresetSideSplitStats {
+  buyMedianDragBps: number | null;
+  buyMedianDragPct: number | null;
+  buyModeledCount: number;
+  sellMedianDragBps: number | null;
+  sellMedianDragPct: number | null;
+  sellModeledCount: number;
+}
+
+/**
+ * Reads Buy Entry vs Sell Exit median drag metrics for `delaySec`, deriving them
+ * from deduplicated replays when reading older snapshot payloads.
+ */
+export function resolvePresetSideStats(
+  audit: WalletAuditResult,
+  delaySec: LatencyPresetSeconds
+): PresetSideSplitStats {
+  const preset = audit.latencyPresets.find((p) => p.delaySec === delaySec);
+  if (
+    preset &&
+    typeof preset.buyModeledCount === "number" &&
+    typeof preset.sellModeledCount === "number"
+  ) {
+    return {
+      buyMedianDragBps: preset.buyMedianDragBps ?? null,
+      buyMedianDragPct:
+        preset.buyMedianDragPct ?? bpsToPct(preset.buyMedianDragBps ?? null),
+      buyModeledCount: preset.buyModeledCount,
+      sellMedianDragBps: preset.sellMedianDragBps ?? null,
+      sellMedianDragPct:
+        preset.sellMedianDragPct ?? bpsToPct(preset.sellMedianDragBps ?? null),
+      sellModeledCount: preset.sellModeledCount,
+    };
+  }
+
+  const buySummary = summarizeUniqueTradeReplays(audit.replays, delaySec, "buy");
+  const sellSummary = summarizeUniqueTradeReplays(
+    audit.replays,
+    delaySec,
+    "sell"
+  );
+
+  return {
+    buyMedianDragBps: buySummary.medianDragBps,
+    buyMedianDragPct: bpsToPct(buySummary.medianDragBps),
+    buyModeledCount: buySummary.measuredCount,
+    sellMedianDragBps: sellSummary.medianDragBps,
+    sellMedianDragPct: bpsToPct(sellSummary.medianDragBps),
+    sellModeledCount: sellSummary.measuredCount,
   };
 }
 
@@ -3114,6 +3306,15 @@ export function simulateWalletCopyLatency(params: {
       symbolByMint.get(leg.tokenAddress) ||
       sanitizeDisplayText(leg.tokenAddress.slice(0, 6), "SPL", 16);
 
+    const rawCandleVol =
+      outcome.matchMode === "ohlcv_1m" && window?.c0 ? window.c0[5] : null;
+    const candleVolumeUsd =
+      typeof rawCandleVol === "number" &&
+      Number.isFinite(rawCandleVol) &&
+      rawCandleVol > 0
+        ? Math.round(rawCandleVol * 100) / 100
+        : null;
+
     return {
       id: item.id || `${a.tx_hash || "tx"}-${idx}`,
       txHash: typeof a.tx_hash === "string" ? a.tx_hash : "",
@@ -3125,6 +3326,7 @@ export function simulateWalletCopyLatency(params: {
       poolDex: sanitizeDisplayText(a.pool_dex, "solana", 24),
       volumeUsd,
       walletPriceUsd: leg.priceUsd,
+      candleVolumeUsd,
       matchMode: outcome.matchMode,
       delayedPriceBySec: outcome.delayedPriceBySec,
       dragBpsBySec: outcome.dragBpsBySec,
@@ -3136,25 +3338,8 @@ export function simulateWalletCopyLatency(params: {
     (r) => r.matchMode === "ohlcv_1m" && r.dragBpsBySec[10] !== null
   );
   // Deduplicate multi-leg router splits sharing one txHash before modeling slippage presets
-  const uniqueOhlcvByTx = new Map<string, TradeLatencyReplay>();
-  for (let idx = 0; idx < ohlcvReplays.length; idx += 1) {
-    const r = ohlcvReplays[idx];
-    const key = r.txHash || `row-${idx}`;
-    const prev = uniqueOhlcvByTx.get(key);
-    if (!prev) {
-      uniqueOhlcvByTx.set(key, r);
-      continue;
-    }
-    const prevIsBench = BENCHMARK_MINTS.has(prev.tokenAddress);
-    const currIsBench = BENCHMARK_MINTS.has(r.tokenAddress);
-    if (
-      (prevIsBench && !currIsBench) ||
-      (prevIsBench === currIsBench && r.volumeUsd > prev.volumeUsd)
-    ) {
-      uniqueOhlcvByTx.set(key, r);
-    }
-  }
-  const uniqueOhlcvReplays = Array.from(uniqueOhlcvByTx.values());
+  const uniqueOhlcvReplays = deduplicateReplaysByTx(ohlcvReplays);
+  const poolFlow1m = summarizePoolFlowFromReplays(uniqueOhlcvReplays);
   const ohlcvMatchedTrades = ohlcvReplays.length;
   const uniqueMeasuredTxCount = uniqueOhlcvReplays.length;
   const unmeasuredTrades = replays.filter(
@@ -3172,12 +3357,27 @@ export function simulateWalletCopyLatency(params: {
         .filter((v): v is number => typeof v === "number" && Number.isFinite(v))
         .sort((a, b) => a - b);
 
+      const buyValues = uniqueOhlcvReplays
+        .filter((r) => r.kind === "buy")
+        .map((r) => r.dragBpsBySec[delaySec])
+        .filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+        .sort((a, b) => a - b);
+
+      const sellValues = uniqueOhlcvReplays
+        .filter((r) => r.kind === "sell")
+        .map((r) => r.dragBpsBySec[delaySec])
+        .filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+        .sort((a, b) => a - b);
+
       const exactCandleCount = uniqueOhlcvReplays.filter(
         (r) => r.candleResolutionBySec?.[delaySec] === "exact"
       ).length;
       const carryForwardCount = uniqueOhlcvReplays.filter(
         (r) => r.candleResolutionBySec?.[delaySec] === "carry_forward"
       ).length;
+
+      const buyMedianDragBps = computeMedianBps(buyValues);
+      const sellMedianDragBps = computeMedianBps(sellValues);
 
       if (validValues.length === 0) {
         return {
@@ -3192,18 +3392,20 @@ export function simulateWalletCopyLatency(params: {
           modeledCount: 0,
           exactCandleCount: 0,
           carryForwardCount: 0,
+          buyMedianDragBps: null,
+          buyMedianDragPct: null,
+          buyModeledCount: 0,
+          sellMedianDragBps: null,
+          sellMedianDragPct: null,
+          sellModeledCount: 0,
         };
       }
 
       const avgDragBps = Math.round(
         validValues.reduce((acc, v) => acc + v, 0) / validValues.length
       );
-      const mid = Math.floor(validValues.length / 2);
-      const medianDragBps =
-        validValues.length % 2 === 1
-          ? validValues[mid]
-          : Math.round((validValues[mid - 1] + validValues[mid]) / 2);
-      const medianDragPct = Math.round((medianDragBps / 100) * 100) / 100;
+      const medianDragBps = computeMedianBps(validValues)!;
+      const medianDragPct = bpsToPct(medianDragBps)!;
 
       return {
         delaySec,
@@ -3217,6 +3419,12 @@ export function simulateWalletCopyLatency(params: {
         modeledCount: validValues.length,
         exactCandleCount,
         carryForwardCount,
+        buyMedianDragBps,
+        buyMedianDragPct: bpsToPct(buyMedianDragBps),
+        buyModeledCount: buyValues.length,
+        sellMedianDragBps,
+        sellMedianDragPct: bpsToPct(sellMedianDragBps),
+        sellModeledCount: sellValues.length,
       };
     }
   );
@@ -3879,6 +4087,7 @@ export function simulateWalletCopyLatency(params: {
       inboundFundedSymbols,
     },
     latencyPresets,
+    poolFlow1m,
     recentTradesCount: replays.length,
     uniqueRecentTxCount,
     uniqueMeasuredTxCount,

@@ -199,17 +199,17 @@ export function WalletConnectButton({
           onClick={openModal}
           className={
             isDark
-              ? "inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:border-[#4F5BFF] hover:bg-[#4F5BFF] transition"
-              : "inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#181C2E] shadow-xs hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+              ? "inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold text-white shadow-xs hover:border-[#4F5BFF] hover:bg-[#4F5BFF] transition whitespace-nowrap"
+              : "inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold text-[#181C2E] shadow-xs hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition whitespace-nowrap"
           }
         >
-          <Wallet className={isDark ? "h-3.5 w-3.5 text-emerald-300" : "h-3.5 w-3.5 text-[#4F5BFF]"} />
+          <Wallet className={isDark ? "h-3.5 w-3.5 text-emerald-300 shrink-0" : "h-3.5 w-3.5 text-[#4F5BFF] shrink-0"} />
           <span>Connect Wallet</span>
           <span
             className={
               isDark
-                ? "hidden sm:inline rounded-full border border-emerald-400/25 bg-emerald-400/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300"
-                : "hidden sm:inline rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-500"
+                ? "inline-flex rounded-full border border-emerald-400/25 bg-emerald-400/15 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold uppercase text-emerald-300"
+                : "inline-flex rounded-full bg-slate-100 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold uppercase text-slate-500"
             }
           >
             Read-Only

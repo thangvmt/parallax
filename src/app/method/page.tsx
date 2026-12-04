@@ -147,6 +147,21 @@ export default function MethodPage() {
               <code className="font-mono">+1m</code> sub-minute rows are tagged{" "}
               <em>1m Carry</em>.
             </li>
+            <li>
+              <strong>Buy Entry vs. Sell Exit Split &amp; 1m Pool Flow Guard:</strong>{" "}
+              Parallax computes separate median modeled drag for{" "}
+              <code className="font-mono">buy</code> entries and{" "}
+              <code className="font-mono">sell</code> exits (leaving either side{" "}
+              <code className="font-mono">null</code> when 0 aligned swaps exist
+              on that side) and extracts each aligned candle&apos;s 1-minute USD
+              volume (<code className="font-mono">ohlcv_list[5]</code>). When
+              your chosen reference copy size reaches{" "}
+              <code className="font-mono">&gt;= 10%</code> (<em>tight</em>) or{" "}
+              <code className="font-mono">&gt;= 35%</code> (<em>exceeds</em>) of
+              the wallet&apos;s typical 1m pool flow, Parallax warns that linear
+              dollar drag understates real price impact. This is a 1m volume
+              participation guard, not a simulated AMM/CLMM depth curve.
+            </li>
           </ul>
           <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-[#F2FCF6] p-3.5 text-xs text-emerald-900">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5" />

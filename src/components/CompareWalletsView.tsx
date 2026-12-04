@@ -27,10 +27,13 @@ import {
   type WalletAuditResult,
   buildGmgnWalletUrl,
   buildSolscanAccountUrl,
+  derivePoolFlowSummary,
+  evaluateCopySizeCapacity,
   formatCompactUsd,
   formatTicker,
   isBase58String,
   rankComparedWallets,
+  resolvePresetSideStats,
   summarizeUniqueTradeReplays,
 } from "@/lib/forensics";
 
@@ -1107,7 +1110,7 @@ export function CompareWalletsView({
             <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-2 text-xs text-amber-900 flex items-center gap-2">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
               <span>
-                Directional sample note: one candidate has a <strong>buy-only</strong> recent window while another has a <strong>sell-only</strong> recent window; compare entry vs. exit drag with sample size in mind.
+                Directional sample note: one candidate has a <strong>buy-only</strong> recent window while another has a <strong>sell-only</strong> recent window; compare the <strong>Buy Entry vs. Sell Exit</strong> split in the matrix below with sample size in mind.
               </span>
             </div>
           ) : null}
@@ -1535,6 +1538,13 @@ export function CompareWalletsView({
                     {selectedDelayLabel} Modeled Fill Drag (Median)
                   </td>
                   {ranking.entries.map((entry) => {
+                    const audit = auditByAddress.get(entry.walletAddress)!;
+                    const sideStats = resolvePresetSideStats(audit, selectedDelaySec);
+                    const poolFlow = derivePoolFlowSummary(audit);
+                    const capacity = evaluateCopySizeCapacity(
+                      copySizeUsd,
+                      poolFlow.medianCandleVolumeUsd
+                    );
                     const isLowest =
                       minMeasuredDragBps !== null &&
                       entry.eligibleWinner &&
@@ -1551,7 +1561,7 @@ export function CompareWalletsView({
                         className={`py-3 px-4 ${isWinner ? "bg-emerald-50/30" : ""}`}
                       >
                         {entry.selectedDelayDragPct !== null ? (
-                          <div>
+                          <div className="space-y-1">
                             <div
                               className={`font-extrabold ${
                                 isLowest && entry.eligibleWinner
@@ -1576,6 +1586,62 @@ export function CompareWalletsView({
                                 ? ` · mean -${(entry.selectedDelayMeanDragBps! / 100).toFixed(2)}%`
                                 : ""}
                             </div>
+                            <div className="font-mono text-[10px] text-slate-500">
+                              {sideStats.buyMedianDragPct !== null ? (
+                                <span>
+                                  Buy -{sideStats.buyMedianDragPct.toFixed(2)}% ({sideStats.buyModeledCount})
+                                </span>
+                              ) : (
+                                <span
+                                  className={
+                                    sideStats.sellModeledCount > 0
+                                      ? "font-semibold text-amber-700"
+                                      : "text-slate-400"
+                                  }
+                                >
+                                  No buys
+                                </span>
+                              )}
+                              {" · "}
+                              {sideStats.sellMedianDragPct !== null ? (
+                                <span>
+                                  Sell -{sideStats.sellMedianDragPct.toFixed(2)}% ({sideStats.sellModeledCount})
+                                </span>
+                              ) : (
+                                <span
+                                  className={
+                                    sideStats.buyModeledCount > 0
+                                      ? "font-semibold text-amber-700"
+                                      : "text-slate-400"
+                                  }
+                                >
+                                  No sells
+                                </span>
+                              )}
+                            </div>
+                            {capacity.status === "exceeds" ? (
+                              <div
+                                className="inline-flex rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700"
+                                title={capacity.headline}
+                              >
+                                1m flow {formatCompactUsd(capacity.medianCandleVolumeUsd)}/min · Size &gt; 1m flow
+                              </div>
+                            ) : capacity.status === "tight" ? (
+                              <div
+                                className="inline-flex rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800"
+                                title={capacity.headline}
+                              >
+                                1m flow {formatCompactUsd(capacity.medianCandleVolumeUsd)}/min · ~{Math.round(capacity.shareOf1mVolPct ?? 0)}% of 1m
+                              </div>
+                            ) : capacity.status === "ok" ? (
+                              <div className="font-mono text-[10px] text-slate-400">
+                                1m flow: {formatCompactUsd(capacity.medianCandleVolumeUsd)}/min
+                              </div>
+                            ) : (
+                              <div className="font-mono text-[10px] text-slate-400">
+                                1m flow: N/A
+                              </div>
+                            )}
                           </div>
                         ) : (
                           <span className="text-xs text-slate-400">No 1m candle</span>

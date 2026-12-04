@@ -14,7 +14,7 @@
 
 ## Screenshots
 
-| Forensic Command Hero & 3-Wallet Showdown (`0` Cold API Calls) | Copy-Delay Curve & Side-by-Side Matrix (`+10s` to `+3m`) |
+| Forensic Command Hero & 3-Wallet Showdown (`0` CoinGecko Calls on Load) | Copy-Delay Curve & Side-by-Side Matrix (`+10s` to `+3m`) |
 |---|---|
 | ![Parallax Command Hero and Compare Wallets](./docs/screenshots/compare-showdown.png) | ![Copy-Delay Model Curve and Forensic Matrix](./docs/screenshots/compare-curve.png) |
 
@@ -49,7 +49,7 @@ Parallax is a **100% greenfield build created during the December 1–15, 2026 h
 
 Captured live on **December 3, 2026** (`methodologyVersion 1.0.0`, reproducible via `npm run index:build`) across **30 qualifying Solana pools** (`600` Top-20 trader slots, `448` unique wallets):
 
-| Cohort | Pools | Slots | Uncopyable Slots | Headline PnL | Human-Copyable PnL | Uncopyable PnL Share |
+| Cohort | Pools | Slots | Uncopyable Slots | Headline PnL | Human PnL (Upper Bound) | Uncopyable PnL Share |
 |---|---:|---:|---:|---:|---:|---:|
 | **All 30 Qualifying Pools** | 30 | 600 | **508 (84.7%)** | **$3,822.71M** | **$187.85M** | **95.1%** |
 | **17 Solana Memecoins** | 17 | 340 | **249 (73.2%)** | **$1,743.63M** | **$187.07M** | **89.3%** |
@@ -66,7 +66,7 @@ Captured live on **December 3, 2026** (`methodologyVersion 1.0.0`, reproducible 
 
 Parallax runs out of the box with **no API keys required**, and behaves **fail-closed** when live keys are configured:
 
-- **Zero-API-Call Landing Snapshot (`/`):** Cold loads on `/` immediately render the verified 3-wallet `$STONK` showdown (`GZetT3...J2vq` `#1 Pick 75/100`, `AEtL29...U8Dk` `#2 68/100 Narrow Sample`, `AgmLJB...zN51` `12/100 Disqualified App Relayer`) from `src/data/demo-wallets.json` (`0` CoinGecko calls on load), with a `Pre-verified Snapshot · as of <timestamp> UTC` badge and an explicit **`Refresh Live Data`** button.
+- **Zero-CoinGecko-Call Landing Snapshot (`/`):** Cold loads on `/` immediately render the verified 3-wallet `$STONK` showdown (`GZetT3...J2vq` `#1 Pick 75/100`, `AEtL29...U8Dk` `#2 68/100 Narrow Sample`, `AgmLJB...zN51` `12/100 Disqualified App Relayer`) from `src/data/demo-wallets.json` (`0` CoinGecko calls on initial load; browser calls `/api/health` only), with a `Pre-verified Snapshot · as of <timestamp> UTC` badge and an explicit **`Refresh Live Data`** button.
 - **Zero-Key Demo Mode (when `COINGECKO_API_KEY` is unset):** Powers `/`, all 30 indexed pools on `/api/audit/token`, trending pools, and the 3 pre-verified showdown wallets on `/api/audit/wallet` offline from verified snapshot files.
 - **Live Fail-Closed Mode (when `COINGECKO_API_KEY` is set):** Queries CoinGecko live for arbitrary Solana tokens, tickers, and wallets without silently falling back to stale demo files on upstream error.
 
@@ -107,7 +107,7 @@ COINGECKO_API_KEY=your_coingecko_analyst_or_pro_key
 Optional verification & snapshot scripts:
 
 ```bash
-npm run probe        # Verify schemas across all 10 CoinGecko Onchain endpoints
+npm run probe        # Verify schemas across 10 core CoinGecko Onchain endpoints (11 total documented below)
 npm run index:build  # Rebuild the 30-pool empirical study snapshot
 npm run build        # Production Next.js build
 ```
@@ -116,7 +116,7 @@ npm run build        # Production Next.js build
 
 ## How CoinGecko API is Used
 
-All `COINGECKO_API_KEY` traffic is isolated server-side (`src/lib/coingecko.ts`) with strict host/redirect egress checks, per-IP rate limiting, request-level budgets, in-flight coalescing, SHA-256 keyed Upstash Redis L2 caching (`src/lib/rate-limit.ts`), and inspectable provenance via the in-app **API Trace** drawer:
+All `COINGECKO_API_KEY` traffic across the 11 CoinGecko Onchain endpoints below is isolated server-side (`src/lib/coingecko.ts`) with strict host/redirect egress checks, per-IP rate limiting, request-level budgets, in-flight coalescing, SHA-256 keyed Upstash Redis L2 caching (`src/lib/rate-limit.ts`), and inspectable provenance via the in-app **API Trace** drawer:
 
 - `/onchain/pools/megafilter` — screens active Solana pools with GT Score and liquidity/volume floors.
 - `/onchain/networks/solana/trending_pools` — powers live token discovery inside the Token Top 20 funnel.
