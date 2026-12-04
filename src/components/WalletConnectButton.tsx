@@ -15,6 +15,7 @@ import { isBase58String } from "@/lib/forensics";
 import {
   type DetectedSolanaWallet,
   discoverSolanaWallets,
+  formatWalletConnectError,
 } from "@/lib/wallet-connect";
 
 const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/i;
@@ -108,11 +109,7 @@ export function WalletConnectButton({
       if (attemptId !== connectAttemptRef.current) {
         return;
       }
-      setConnectError(
-        err instanceof Error
-          ? err.message
-          : `Could not read public address from ${wallet.name}.`
-      );
+      setConnectError(formatWalletConnectError(wallet.name, err));
     } finally {
       if (attemptId === connectAttemptRef.current) {
         setConnectingId(null);

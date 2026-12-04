@@ -63,8 +63,48 @@ interface InjectedLegacyProvider {
 interface SolanaWindowGlobals {
   phantom?: { solana?: InjectedLegacyProvider };
   solflare?: InjectedLegacyProvider;
-  backpack?: InjectedLegacyProvider;
+  backpack?: InjectedLegacyProvider & { solana?: InjectedLegacyProvider };
   solana?: InjectedLegacyProvider;
+}
+
+function getErrorCodeAndMessage(err: unknown): {
+  code: unknown;
+  message: string;
+} {
+  if (err && typeof err === "object") {
+    const obj = err as { code?: unknown; message?: unknown };
+    return {
+      code: obj.code,
+      message: typeof obj.message === "string" ? obj.message : "",
+    };
+  }
+  return {
+    code: undefined,
+    message: err instanceof Error ? err.message : typeof err === "string" ? err : "",
+  };
+}
+
+export function isUserRejectionError(err: unknown): boolean {
+  const { code, message } = getErrorCodeAndMessage(err);
+  if (code === 4001) return true;
+  return /user rejected|rejected the request|rejected by user|cancelled|canceled|denied/i.test(
+    message
+  );
+}
+
+export function formatWalletConnectError(
+  walletName: string,
+  err: unknown
+): string {
+  if (isUserRejectionError(err)) {
+    return `Connection request was rejected in ${walletName}.`;
+  }
+  const { message } = getErrorCodeAndMessage(err);
+  const trimmed = message.trim();
+  if (/unexpected error/i.test(trimmed)) {
+    return `${walletName} returned "Unexpected error" — unlock ${walletName}, make sure Solana is enabled under Active Networks, disconnect any stale site session in Connected Apps, or refresh this tab (multi-wallet conflicts with Backpack/MetaMask can also trigger this). You can also paste your public Solana address below.`;
+  }
+  return trimmed || `Could not read public address from ${walletName}.`;
 }
 
 function sanitizeWalletIconUrl(rawIcon: unknown): string | null {
@@ -121,7 +161,8 @@ export function pickSolanaStandardAccount(
 
 export function adaptStandardWallet(
   wallet: WalletStandardWallet,
-  idx = 0
+  idx = 0,
+  fallbackProvider?: InjectedLegacyProvider | null
 ): DetectedSolanaWallet | null {
   if (!isSolanaStandardWallet(wallet)) return null;
   const name =
@@ -131,6 +172,10 @@ export function adaptStandardWallet(
   const connectFeature = wallet.features?.["standard:connect"];
   const disconnectFeature = wallet.features?.["standard:disconnect"];
   const eventsFeature = wallet.features?.["standard:events"];
+  let usedFallback = false;
+
+  const hasStandardEvents = typeof eventsFeature?.on === "function";
+  const hasLegacyEvents = typeof fallbackProvider?.on === "function";
 
   return {
     id: `standard:${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
@@ -138,31 +183,108 @@ export function adaptStandardWallet(
     iconDataUrl: sanitizeWalletIconUrl(wallet.icon),
     connect: async () => {
       // Strictly read-only: only asks for publicKey via standard:connect, never requests any signatures
-      const res = await connectFeature!.connect();
-      const addr = pickSolanaStandardAccount(res?.accounts);
-      if (!addr) {
+      try {
+        const res = await connectFeature!.connect();
+        const addr =
+          pickSolanaStandardAccount(res?.accounts) ??
+          pickSolanaStandardAccount(wallet.accounts);
+        if (addr) {
+          usedFallback = false;
+          return addr;
+        }
         throw new Error("Wallet did not return a valid public Solana address.");
+      } catch (err) {
+        if (isUserRejectionError(err)) {
+          throw err;
+        }
+        if (fallbackProvider && typeof fallbackProvider.connect === "function") {
+          try {
+            const legacyRes = await fallbackProvider.connect();
+            const legacyAddr = normalizeSolanaAddress(
+              legacyRes?.publicKey ?? fallbackProvider.publicKey
+            );
+            if (legacyAddr) {
+              usedFallback = true;
+              return legacyAddr;
+            }
+          } catch (legacyErr) {
+            if (isUserRejectionError(legacyErr)) {
+              throw legacyErr;
+            }
+            const existingFallback = normalizeSolanaAddress(
+              fallbackProvider.publicKey
+            );
+            if (existingFallback) {
+              usedFallback = true;
+              return existingFallback;
+            }
+          }
+        }
+        const existingStandard = pickSolanaStandardAccount(wallet.accounts);
+        if (existingStandard) {
+          usedFallback = false;
+          return existingStandard;
+        }
+        throw err;
       }
-      return addr;
     },
     disconnect: async () => {
+      const ranFallback = usedFallback;
+      usedFallback = false;
+      if (ranFallback && typeof fallbackProvider?.disconnect === "function") {
+        await fallbackProvider.disconnect();
+      }
       if (typeof disconnectFeature?.disconnect === "function") {
-        await disconnectFeature.disconnect();
+        if (ranFallback) {
+          await disconnectFeature.disconnect().catch(() => {});
+        } else {
+          await disconnectFeature.disconnect();
+        }
       }
     },
     subscribe:
-      typeof eventsFeature?.on === "function"
-        ? (onChange) =>
-            eventsFeature.on!("change", (props) => {
-              if (
-                !props ||
-                !Object.prototype.hasOwnProperty.call(props, "accounts") ||
-                props.accounts === undefined
-              ) {
-                return;
+      hasStandardEvents || hasLegacyEvents
+        ? (onChange) => {
+            const cleanups: Array<() => void> = [];
+            if (hasStandardEvents) {
+              const unsubStd = eventsFeature!.on!("change", (props) => {
+                if (
+                  usedFallback ||
+                  !props ||
+                  !Object.prototype.hasOwnProperty.call(props, "accounts") ||
+                  props.accounts === undefined
+                ) {
+                  return;
+                }
+                onChange(pickSolanaStandardAccount(props.accounts));
+              });
+              if (typeof unsubStd === "function") {
+                cleanups.push(unsubStd);
               }
-              onChange(pickSolanaStandardAccount(props.accounts));
-            })
+            }
+            if (hasLegacyEvents && fallbackProvider) {
+              const onAcctChange = (pk: unknown) => {
+                if (!usedFallback) return;
+                onChange(normalizeSolanaAddress(pk));
+              };
+              const onDisconnect = () => {
+                if (!usedFallback) return;
+                usedFallback = false;
+                onChange(null);
+              };
+              fallbackProvider.on?.("accountChanged", onAcctChange);
+              fallbackProvider.on?.("disconnect", onDisconnect);
+              cleanups.push(() => {
+                fallbackProvider.off?.("accountChanged", onAcctChange);
+                fallbackProvider.off?.("disconnect", onDisconnect);
+              });
+            }
+            return () => {
+              for (const fn of cleanups) {
+                fn();
+              }
+            };
+          }
         : undefined,
   };
 }
@@ -227,10 +349,24 @@ export function discoverSolanaWallets(
   const byKey = new Map<string, DetectedSolanaWallet>();
   const standardWallets: WalletStandardWallet[] = [];
 
+  const resolveNamedLegacyProvider = (
+    walletName: string,
+    globals: SolanaWindowGlobals
+  ): InjectedLegacyProvider | undefined => {
+    const key = walletName.trim().toLowerCase();
+    if (key === "phantom") return globals.phantom?.solana;
+    if (key === "solflare") return globals.solflare;
+    if (key === "backpack") return globals.backpack?.solana ?? globals.backpack;
+    return undefined;
+  };
+
   const emit = () => {
     byKey.clear();
+    const g = window as unknown as SolanaWindowGlobals;
     standardWallets.forEach((w, idx) => {
-      const adapted = adaptStandardWallet(w, idx);
+      const rawName = typeof w?.name === "string" ? w.name : "";
+      const fallbackProvider = resolveNamedLegacyProvider(rawName, g);
+      const adapted = adaptStandardWallet(w, idx, fallbackProvider);
       if (adapted) {
         const key = adapted.name.toLowerCase();
         if (!byKey.has(key)) {
@@ -239,11 +375,10 @@ export function discoverSolanaWallets(
       }
     });
 
-    const g = window as unknown as SolanaWindowGlobals;
     const legacyCandidates: Array<[InjectedLegacyProvider | undefined, string, string]> = [
       [g.phantom?.solana, "phantom", "Phantom"],
       [g.solflare, "solflare", "Solflare"],
-      [g.backpack, "backpack", "Backpack"],
+      [g.backpack?.solana ?? g.backpack, "backpack", "Backpack"],
       [
         g.solana,
         "solana-injected",

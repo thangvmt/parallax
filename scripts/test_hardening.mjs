@@ -749,3 +749,79 @@ test("wallet-connect ignores chain-only Wallet Standard change events and filter
   assert.deepEqual(seen, [validSol2, null]);
   unsub?.();
 });
+
+test("wallet-connect falls back to dedicated injected provider on Phantom Unexpected error, honors rejections, and formats recovery hint", async () => {
+  const validSol = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
+
+  // 1) standard:connect throws "Unexpected error" -> falls back to dedicated injected provider
+  let fallbackDisconnected = 0;
+  const standardFailsFallbackWorks = walletConnect.adaptStandardWallet(
+    {
+      name: "Phantom",
+      chains: ["solana:mainnet"],
+      features: {
+        "standard:connect": {
+          connect: async () => {
+            throw new Error("Unexpected error");
+          },
+        },
+        "standard:disconnect": {
+          disconnect: async () => {},
+        },
+      },
+    },
+    0,
+    {
+      isPhantom: true,
+      connect: async () => ({
+        publicKey: { toBase58: () => validSol },
+      }),
+      disconnect: async () => {
+        fallbackDisconnected += 1;
+      },
+    }
+  );
+  assert.ok(standardFailsFallbackWorks);
+  assert.equal(await standardFailsFallbackWorks.connect(), validSol);
+  await standardFailsFallbackWorks.disconnect();
+  assert.equal(fallbackDisconnected, 1);
+
+  // 2) User rejection (code 4001) must NOT call fallback provider
+  let fallbackCalledOnReject = 0;
+  const rejectedStandardWallet = walletConnect.adaptStandardWallet(
+    {
+      name: "Phantom",
+      chains: ["solana:mainnet"],
+      features: {
+        "standard:connect": {
+          connect: async () => {
+            const e = new Error("User rejected the request.");
+            e.code = 4001;
+            throw e;
+          },
+        },
+      },
+    },
+    0,
+    {
+      isPhantom: true,
+      connect: async () => {
+        fallbackCalledOnReject += 1;
+        return { publicKey: { toBase58: () => validSol } };
+      },
+    }
+  );
+  assert.ok(rejectedStandardWallet);
+  await assert.rejects(() => rejectedStandardWallet.connect(), /User rejected/i);
+  assert.equal(fallbackCalledOnReject, 0);
+
+  // 3) Actionable recovery error formatting
+  assert.match(
+    walletConnect.formatWalletConnectError("Phantom", new Error("Unexpected error")),
+    /unlock Phantom.*Active Networks.*Connected Apps/i
+  );
+  assert.match(
+    walletConnect.formatWalletConnectError("Phantom", { code: 4001, message: "User rejected" }),
+    /rejected in Phantom/i
+  );
+});
