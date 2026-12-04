@@ -67,6 +67,7 @@ export interface TokenSafetySummary {
   poolAddress: string | null;
   poolName: string | null;
   dexId: string | null;
+  tokenProgramStandard?: "spl-token" | "token-2022" | null;
 }
 
 export type PreBuyCheckStatus = "pass" | "warn" | "fail" | "unavailable";
@@ -975,6 +976,12 @@ export function isBase58String(
     value.length <= maxLen &&
     BASE58_REGEX.test(value)
   );
+}
+
+const SOL_DOMAIN_LABEL_RE = /^[a-z0-9][a-z0-9-]{0,62}\.sol$/i;
+
+export function isValidSolDomain(input: string): boolean {
+  return SOL_DOMAIN_LABEL_RE.test(input.trim());
 }
 
 export function buildSolscanAccountUrl(address: unknown): string | null {
@@ -2306,6 +2313,7 @@ export function summarizeTokenAudit(params: {
   rpcMintCheck?: {
     mintAuthorityPresent?: boolean;
     freezeAuthorityPresent?: boolean;
+    tokenProgramId?: string;
   };
   rpcBalancesByOwner?: Record<string, number> | null;
   totalLiquidityUsd?: number | null;
@@ -2542,6 +2550,14 @@ export function summarizeTokenAudit(params: {
         : null,
       poolName: poolNameRaw ? sanitizeDisplayText(poolNameRaw, "", 48) || null : null,
       dexId: dexIdRaw ? sanitizeDisplayText(dexIdRaw, "", 24) || null : null,
+      tokenProgramStandard:
+        params.rpcMintCheck?.tokenProgramId ===
+        "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+          ? "token-2022"
+          : params.rpcMintCheck?.tokenProgramId ===
+              "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+            ? "spl-token"
+            : null,
     },
     headlinePnlUsd,
     humanCopyablePnlUsd,

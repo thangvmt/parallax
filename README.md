@@ -135,9 +135,9 @@ All `COINGECKO_API_KEY` traffic across the 11 CoinGecko Onchain endpoints below 
 
 ## How Solana is Used
 
-- **Solana Account & Mint Verification (`src/lib/solana.ts`):** Uses `@solana/web3.js` `PublicKey` validation and live `SOLANA_RPC_URL` `getAccountInfo` (`jsonParsed`) calls to separate SPL mints/programs from system wallets (blocking quota waste on token mints with HTTP `400`) and verify active Mint & Freeze authorities.
+- **Solana Account, Token-2022 & `.sol` SNS Verification (`src/lib/solana.ts`):** Uses `@solana/web3.js` `PublicKey` validation and live `SOLANA_RPC_URL` `getAccountInfo` calls to separate SPL/Token-2022 mints and executable programs from system wallets (blocking quota waste with HTTP `400`), verify active Mint & Freeze authorities, surface `Token-2022` vs `SPL Token` badges, and resolve `.sol` Solana Name Service domains via deterministic PDA derivation (`namesLPneVptA9Z5rqUDD9tMTWEJwofgaYwp8cawRkX`).
+- **Solana Execution Fingerprint & Relayer Unmasking (`getTransaction v1`):** Inspects raw on-chain swaps via `/api/solana-execution` and `/api/unmask` (with `0` extra CoinGecko calls) to surface Jito MEV tip usage across the 8 official mainnet tip accounts, ComputeBudget priority fees (`SOL` & effective `uLamports/CU`), DEX program routers (Jupiter, Raydium, Meteora, Orca, Pump.fun), `Token-2022` activity, and real human co-signers behind shared relayers.
 - **Real-Time SPL & Token-2022 Holdings (`getMultipleAccounts`):** Derives Associated Token Accounts across watchlist wallets to classify real remaining positions vs. zero-balance exits.
-- **Relayer Co-Signer Unmasking (`getTransaction v1`):** Inspects raw transaction signatures and inner signers behind flagged router/relayer wallets so users can audit real human co-signers directly.
 - **Read-Only Browser Wallet Connection (`src/lib/wallet-connect.ts`):** Discovers Phantom, Solflare, and Backpack via Wallet Standard (`solana:*` chain filtering) plus dedicated injected provider fallback (`window.phantom.solana`, etc.) to read a user's public Solana address for 1-click self-audits — containing zero `signTransaction`, `signMessage`, or `signAndSendTransaction` calls.
 
 ---

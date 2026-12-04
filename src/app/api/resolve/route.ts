@@ -19,13 +19,19 @@ import {
   getDemoWalletAudit,
 } from "@/lib/reality-index";
 import { validateTokenOverviewPayload } from "@/lib/schemas";
-import { inspectSolanaAccount, isValidSolanaAddress } from "@/lib/solana";
+import {
+  inspectSolanaAccount,
+  isValidSolanaAddress,
+  normalizeSolDomain,
+  resolveSolDomainToAddress,
+} from "@/lib/solana";
 
 export const maxDuration = 15;
 
 interface ResolveResult {
   kind: "token" | "wallet";
   degraded: boolean;
+  resolvedAddress?: string;
   emptyAccount?: boolean;
   programRejected?: boolean;
 }
@@ -36,6 +42,8 @@ function isValidSharedResolveResult(value: unknown): value is ResolveResult {
   return (
     (v.kind === "token" || v.kind === "wallet") &&
     v.degraded === false &&
+    (v.resolvedAddress === undefined ||
+      isValidSolanaAddress(v.resolvedAddress)) &&
     !v.emptyAccount &&
     !v.programRejected
   );
@@ -58,10 +66,95 @@ export async function GET(request: NextRequest) {
     return rateLimitResponse(rl.resetSec);
   }
 
-  const address = request.nextUrl.searchParams.get("address")?.trim() ?? "";
+  const rawAddress = request.nextUrl.searchParams.get("address")?.trim() ?? "";
+  const solDomain = normalizeSolDomain(rawAddress);
+
+  if (solDomain) {
+    if (!isCoinGeckoConfigured()) {
+      return noStoreJson(
+        {
+          error:
+            "Cannot resolve .sol domains in offline Zero-Key Demo Mode. Add COINGECKO_API_KEY to .env.local or paste a pre-verified Base58 address.",
+          mode: "demo",
+          demoMode: true,
+        },
+        503
+      );
+    }
+
+    const snsResult = await resolveCache.getOrRun(`sns:${solDomain}`, async () => {
+      const deadlineMs = Date.now() + 6_000;
+      const resolved = await resolveSolDomainToAddress(solDomain, deadlineMs);
+      if (resolved.rpcErrored) {
+        return {
+          cacheable: false,
+          ttlMs: 0,
+          value: { kind: "wallet" as const, degraded: true },
+        };
+      }
+      if (resolved.notFound || !resolved.resolvedAddress) {
+        return {
+          cacheable: false,
+          ttlMs: 0,
+          value: {
+            kind: "wallet" as const,
+            degraded: false,
+            emptyAccount: true,
+          },
+        };
+      }
+      return {
+        cacheable: true,
+        ttlMs: 300_000,
+        value: {
+          kind: "wallet" as const,
+          degraded: false,
+          resolvedAddress: resolved.resolvedAddress,
+        },
+      };
+    });
+
+    if (snsResult.degraded) {
+      return noStoreJson(
+        {
+          error: `Solana RPC could not resolve '${solDomain}' right now. Please retry or paste the Base58 wallet address.`,
+          mode: "live",
+          demoMode: false,
+        },
+        503
+      );
+    }
+    if (snsResult.emptyAccount || !snsResult.resolvedAddress) {
+      return noStoreJson(
+        {
+          error: `No registered Solana wallet found for '${solDomain}'.`,
+          mode: "live",
+          demoMode: false,
+        },
+        404
+      );
+    }
+
+    return applyCacheHeaders(
+      NextResponse.json({
+        address: snsResult.resolvedAddress,
+        resolvedFromDomain: solDomain,
+        kind: "wallet",
+        mode: "live",
+        demoMode: false,
+      }),
+      300,
+      600
+    );
+  }
+
+  const address = rawAddress;
   if (!isValidSolanaAddress(address)) {
     return noStoreJson(
-      { error: "Please enter a valid Solana token mint or wallet address." },
+      {
+        error:
+          "Please enter a valid Solana token mint, wallet address, or .sol domain.",
+      },
       400
     );
   }

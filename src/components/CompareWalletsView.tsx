@@ -32,6 +32,7 @@ import {
   formatCompactUsd,
   formatTicker,
   isBase58String,
+  isValidSolDomain,
   rankComparedWallets,
   resolvePresetSideStats,
   summarizeUniqueTradeReplays,
@@ -188,9 +189,9 @@ function validateCompareInputs(rawInputs: string[]): {
         validSlots: [],
       };
     }
-    if (!isBase58String(item.addr, 32, 44)) {
+    if (!isBase58String(item.addr, 32, 44) && !isValidSolDomain(item.addr)) {
       return {
-        error: `${slotName} is not a valid Solana wallet address.`,
+        error: `${slotName} is not a valid Solana wallet address or .sol domain.`,
         validSlots: [],
       };
     }
@@ -198,13 +199,16 @@ function validateCompareInputs(rawInputs: string[]): {
 
   const seen = new Set<string>();
   for (const item of nonEmptySlots) {
-    if (seen.has(item.addr)) {
+    const dedupKey = isValidSolDomain(item.addr)
+      ? item.addr.toLowerCase()
+      : item.addr;
+    if (seen.has(dedupKey)) {
       return {
         error: `Duplicate wallet detected (${shortAddr(item.addr)}). Enter 2 to 3 distinct Solana wallets.`,
         validSlots: [],
       };
     }
-    seen.add(item.addr);
+    seen.add(dedupKey);
   }
 
   if (nonEmptySlots.length < 2) {
@@ -499,7 +503,18 @@ export function CompareWalletsView({
         return;
       }
 
-      const validAddresses = check.validSlots.map((item) => item.addr);
+      const hasDomainSlot = check.validSlots.some((item) =>
+        isValidSolDomain(item.addr)
+      );
+      if (hasDomainSlot && demoMode) {
+        abortRef.current?.abort();
+        setLoading(false);
+        setIsShowingSnapshot(false);
+        setValidationError(
+          "Cannot resolve .sol domains in offline Demo Mode. Enter Base58 wallet addresses or enable live mode."
+        );
+        return;
+      }
 
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -508,12 +523,68 @@ export function CompareWalletsView({
       setValidationError(null);
       setIsShowingSnapshot(false);
       setLoading(true);
+
+      let resolvedSlots = check.validSlots;
+      if (hasDomainSlot) {
+        try {
+          resolvedSlots = await Promise.all(
+            check.validSlots.map(async (item) => {
+              if (!isValidSolDomain(item.addr)) {
+                return item;
+              }
+              const res = await fetch(
+                `/api/resolve?address=${encodeURIComponent(item.addr)}`,
+                { signal: controller.signal }
+              );
+              const json = (await res.json()) as {
+                address?: string;
+                error?: string;
+              };
+              if (!res.ok || !json.address || !isBase58String(json.address, 32, 44)) {
+                throw new Error(
+                  json.error || `Could not resolve ${item.addr}.`
+                );
+              }
+              return { ...item, addr: json.address };
+            })
+          );
+        } catch (err) {
+          if (controller.signal.aborted) return;
+          setLoading(false);
+          setValidationError(
+            err instanceof Error ? err.message : "Failed to resolve .sol domain."
+          );
+          return;
+        }
+        if (controller.signal.aborted) return;
+
+        const resolvedSeen = new Set<string>();
+        for (const item of resolvedSlots) {
+          if (resolvedSeen.has(item.addr)) {
+            setLoading(false);
+            setValidationError(
+              `Duplicate resolved wallet (${shortAddr(item.addr)}). Enter 2 to 3 distinct Solana wallets.`
+            );
+            return;
+          }
+          resolvedSeen.add(item.addr);
+        }
+
+        const nextInputs = [...normalized] as [string, string, string];
+        for (const item of resolvedSlots) {
+          nextInputs[item.idx] = item.addr;
+        }
+        setInputs(nextInputs);
+      }
+
+      const validAddresses = resolvedSlots.map((item) => item.addr);
+
       setActiveAddresses(validAddresses);
       callbacksRef.current.onSyncCompareUrl(validAddresses);
       callbacksRef.current.onSyncQueue(validAddresses);
 
       const { nextResults, mergedXray } = await fetchWalletCompareSlots(
-        check.validSlots,
+        resolvedSlots,
         (addr) => callbacksRef.current.getCachedWallet(addr),
         (addr, data) => callbacksRef.current.onCacheWallet(addr, data),
         controller.signal,
@@ -536,7 +607,7 @@ export function CompareWalletsView({
       callbacksRef.current.onUpdateXray(mergedXray);
       setLoading(false);
     },
-    []
+    [demoMode]
   );
 
   useEffect(() => {
@@ -843,7 +914,7 @@ export function CompareWalletsView({
                       setInputs(next);
                       setValidationError(null);
                     }}
-                    placeholder={`Paste Solana ${meta.label.toLowerCase()}...`}
+                    placeholder={`Paste Solana ${meta.label.toLowerCase()} or .sol domain...`}
                     className="w-full bg-transparent font-mono text-xs text-[#181C2E] placeholder:text-slate-400 focus:outline-none"
                   />
                 </div>

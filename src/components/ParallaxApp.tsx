@@ -25,6 +25,7 @@ import {
   formatCompactUsd,
   formatTicker,
   isBase58String,
+  isValidSolDomain,
   parseCompareAddressesParam,
   sanitizeImageUrl,
 } from "@/lib/forensics";
@@ -165,6 +166,9 @@ export function ParallaxApp({
   const [searchQueryDone, setSearchQueryDone] = useState("");
   const [searchHint, setSearchHint] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const [resolvedDomainsByAddress, setResolvedDomainsByAddress] = useState<
+    Record<string, string>
+  >({});
 
   const activeAbortRef = useRef<AbortController | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
@@ -610,6 +614,7 @@ export function ParallaxApp({
       !cleanQ ||
       cleanQ.length < 2 ||
       isBase58String(trimmed, 32, 44) ||
+      isValidSolDomain(trimmed) ||
       EVM_ADDRESS_RE.test(trimmed)
     ) {
       return;
@@ -677,7 +682,8 @@ export function ParallaxApp({
       return;
     }
 
-    const looksLikeSolanaAddr: boolean = isBase58String(trimmed, 32, 44);
+    const looksLikeSolanaAddr: boolean =
+      isBase58String(trimmed, 32, 44) || isValidSolDomain(trimmed);
 
     if (!looksLikeSolanaAddr) {
       const cleanQ = trimmed.replace(/^\$+/, "").trim();
@@ -762,6 +768,8 @@ export function ParallaxApp({
         { signal: controller.signal }
       );
       const json = (await res.json()) as {
+        address?: string;
+        resolvedFromDomain?: string;
         kind?: "token" | "wallet";
         mode?: "live" | "demo";
         demoMode?: boolean;
@@ -772,7 +780,15 @@ export function ParallaxApp({
       if (!res.ok || !json.kind) {
         throw new Error(json.error || "Invalid Solana address.");
       }
-      await executeAudit(json.kind, trimmed, true);
+      const targetAddress = json.address || trimmed;
+      if (json.resolvedFromDomain && targetAddress) {
+        const domainLabel = json.resolvedFromDomain;
+        setResolvedDomainsByAddress((prev) => ({
+          ...prev,
+          [targetAddress]: domainLabel,
+        }));
+      }
+      await executeAudit(json.kind, targetAddress, true);
     } catch (err) {
       if (!controller.signal.aborted) {
         setXrayTraces([]);
@@ -957,6 +973,7 @@ export function ParallaxApp({
                         !nextClean ||
                         nextClean.length < 2 ||
                         isBase58String(nextTrimmed, 32, 44) ||
+                        isValidSolDomain(nextTrimmed) ||
                         EVM_ADDRESS_RE.test(nextTrimmed)
                       ) {
                         setSearchResults([]);
@@ -983,7 +1000,7 @@ export function ParallaxApp({
                         setSearchOpen(true);
                       }
                     }}
-                    placeholder="Paste a Solana wallet/mint, or search any meme or stock (BONK, NVDAx, TSLAx, JUP)..."
+                    placeholder="Paste a Solana wallet, .sol domain (e.g. toly.sol), mint, or search BONK, NVDAx..."
                     className="w-full bg-transparent px-3 py-2.5 font-mono text-xs sm:text-sm text-[#181C2E] placeholder:text-slate-400 focus:outline-none"
                   />
                 </div>
@@ -1140,7 +1157,7 @@ export function ParallaxApp({
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="h-3.5 w-3.5 text-[#9AA3FF]" />
-                Solana RPC Mint &amp; Co-Signer Checks
+                Solana RPC Execution, Mint &amp; SNS Checks
               </span>
               <span className="inline-flex items-center gap-1.5 text-emerald-300">
                 Read-Only · Zero Signing
@@ -1470,6 +1487,9 @@ export function ParallaxApp({
               key={walletAudit.walletAddress}
               audit={walletAudit}
               demoMode={demoMode}
+              resolvedDomainLabel={
+                resolvedDomainsByAddress[walletAudit.walletAddress] ?? null
+              }
               onSelectToken={(mint) => void executeAudit("token", mint)}
               onSelectWallet={(addr) => void executeAudit("wallet", addr)}
               onAppendXray={(trace) => {

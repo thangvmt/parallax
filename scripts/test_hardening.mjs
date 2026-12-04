@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { PublicKey } from "@solana/web3.js";
 import ts from "typescript";
 
 const ROOT_DIR = path.resolve(import.meta.dirname, "..");
@@ -824,4 +825,100 @@ test("wallet-connect falls back to dedicated injected provider on Phantom Unexpe
     walletConnect.formatWalletConnectError("Phantom", { code: 4001, message: "User rejected" }),
     /rejected in Phantom/i
   );
+});
+
+test("SNS .sol domain normalization, deterministic PDA derivation, and owner extraction", async () => {
+  assert.equal(solana.normalizeSolDomain("  Toly.SOL "), "toly.sol");
+  assert.equal(solana.normalizeSolDomain("sub.toly.sol"), null);
+  assert.equal(solana.normalizeSolDomain("not-a-domain"), null);
+  assert.equal(solana.normalizeSolDomain("-bad.sol"), null);
+
+  const pda = await solana.deriveSolDomainPda("toly.sol");
+  assert.equal(pda, "FX1APjKbFu6M8GKb3dGXcZLXjxX4fGaYwvHqb5Vaee8q");
+
+  const SNS_PROG = "namesLPneVptA9Z5rqUDD9tMTWEJwofgaYwp8cawRkX";
+  const SOL_TLD = new PublicKey("58PwtjSDuFHuUkYjH9BYnnQKHfwo9reZhC2zMJv9JPkx");
+  const OWNER = new PublicKey("86xCnPeV69n6t3DnyGvkKobf9FdN2H9oiVDdaMpo2MMY");
+  const buf = Buffer.alloc(96);
+  Buffer.from(SOL_TLD.toBytes()).copy(buf, 0);
+  Buffer.from(OWNER.toBytes()).copy(buf, 32);
+  const b64 = buf.toString("base64");
+
+  assert.equal(solana.parseSnsAccountOwner(b64, SNS_PROG), OWNER.toBase58());
+  assert.equal(
+    solana.parseSnsAccountOwner(b64, "11111111111111111111111111111111"),
+    null
+  );
+
+  const wrongParentBuf = Buffer.alloc(96);
+  Buffer.from(OWNER.toBytes()).copy(wrongParentBuf, 0);
+  Buffer.from(OWNER.toBytes()).copy(wrongParentBuf, 32);
+  assert.equal(
+    solana.parseSnsAccountOwner(wrongParentBuf.toString("base64"), SNS_PROG),
+    null
+  );
+
+  const sysOwnerBuf = Buffer.alloc(96);
+  Buffer.from(SOL_TLD.toBytes()).copy(sysOwnerBuf, 0);
+  assert.equal(
+    solana.parseSnsAccountOwner(sysOwnerBuf.toString("base64"), SNS_PROG),
+    null
+  );
+});
+
+test("Solana execution fingerprint parser extracts Jito tip, priority fee, uLamports/CU, DEX programs, Token-2022, and co-signers", () => {
+  const wallet = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
+  const coSigner = "sighWH8KaiT7QhtV4w29ReVF8kG6D5yG3EQP1KYyGVF";
+  const jitoTipAcct = "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5";
+
+  const parsedJito = solana.parseSolanaExecutionFromTx("5".repeat(88), wallet, {
+    blockTime: 1733300000,
+    meta: {
+      fee: 210_000,
+      computeUnitsConsumed: 200_000,
+      preBalances: [5_000_000_000, 1_000_000, 10_000_000],
+      postBalances: [4_998_790_000, 1_000_000, 11_000_000],
+      innerInstructions: [
+        {
+          instructions: [
+            { programId: "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc" },
+            { programId: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" },
+          ],
+        },
+      ],
+    },
+    transaction: {
+      message: {
+        accountKeys: [
+          { pubkey: wallet, signer: true },
+          { pubkey: coSigner, signer: true },
+          { pubkey: jitoTipAcct, signer: false },
+        ],
+        instructions: [
+          { programId: "ComputeBudget111111111111111111111111111111" },
+          { programId: "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4" },
+        ],
+      },
+    },
+  });
+
+  assert.equal(parsedJito.baseFeeLamports, 10_000);
+  assert.equal(parsedJito.priorityFeeLamports, 200_000);
+  assert.equal(parsedJito.effectiveMicroLamportsPerCu, 1_000_000);
+  assert.equal(parsedJito.jitoTipLamports, 1_000_000);
+  assert.equal(parsedJito.usesJitoTip, true);
+  assert.equal(parsedJito.usesComputeBudgetIx, true);
+  assert.equal(parsedJito.usesToken2022, true);
+  assert.deepEqual(parsedJito.coSigners, [coSigner]);
+  assert.deepEqual(parsedJito.dexPrograms, ["Jupiter v6", "Orca Whirlpool"]);
+
+  const summary = solana.summarizeSolanaExecutionFingerprint([parsedJito]);
+  assert.equal(summary.inspectedCount, 1);
+  assert.equal(summary.jitoTxCount, 1);
+  assert.equal(summary.avgJitoTipSol, 0.001);
+  assert.equal(summary.avgPriorityFeeSol, 0.0002);
+  assert.equal(summary.medianMicroLamportsPerCu, 1_000_000);
+  assert.equal(summary.usesToken2022, true);
+  assert.equal(summary.copyCompetitionTier, "jito_priority");
+  assert.match(summary.recommendation, /Jito MEV tips/i);
 });

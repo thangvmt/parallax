@@ -94,6 +94,10 @@ const trendingRouteHref = transpileFile("src/app/api/trending/route.ts", "trendi
 const searchRouteHref = transpileFile("src/app/api/search/route.ts", "search-route.mjs");
 const resolveRouteHref = transpileFile("src/app/api/resolve/route.ts", "resolve-route.mjs");
 const unmaskRouteHref = transpileFile("src/app/api/unmask/route.ts", "unmask-route.mjs");
+const solanaExecRouteHref = transpileFile(
+  "src/app/api/solana-execution/route.ts",
+  "solana-exec-route.mjs"
+);
 
 const realityIndex = await import(realityIndexHref);
 const walletRoute = await import(walletRouteHref);
@@ -102,6 +106,7 @@ const trendingRoute = await import(trendingRouteHref);
 const searchRoute = await import(searchRouteHref);
 const resolveRoute = await import(resolveRouteHref);
 const unmaskRoute = await import(unmaskRouteHref);
+const solanaExecRoute = await import(solanaExecRouteHref);
 
 test.after(() => {
   fs.rmSync(TMP_ROUTES_DIR, { recursive: true, force: true });
@@ -1439,6 +1444,275 @@ test("August B10: walletRoute rejects known or RPC-detected mints with 400 befor
     assert.equal(repeatMintRes.status, 400);
     assert.equal(cgCalls, 0);
     assert.equal(rpcCalls, 1);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
+    else process.env.COINGECKO_API_KEY = prevKey;
+  }
+});
+
+test("/api/solana-execution enforces Same-Origin, validates inputs, and returns parsed RPC fingerprint with 0 CoinGecko calls", async () => {
+  const prevFetch = globalThis.fetch;
+  let cgCalls = 0;
+  let rpcCalls = 0;
+
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("coingecko.com")) {
+      cgCalls += 1;
+      return jsonRes({}, 500);
+    }
+    rpcCalls += 1;
+    return jsonRes({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        blockTime: 1733300000,
+        meta: {
+          fee: 105_000,
+          computeUnitsConsumed: 100_000,
+          preBalances: [1_000_000_000, 1_000_000],
+          postBalances: [999_395_000, 1_500_000],
+          innerInstructions: [
+            {
+              instructions: [
+                { programId: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" },
+              ],
+            },
+          ],
+        },
+        transaction: {
+          message: {
+            accountKeys: [
+              { pubkey: VALID_WALLET_1, signer: true },
+              {
+                pubkey: "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5",
+                signer: false,
+              },
+            ],
+            instructions: [
+              { programId: "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4" },
+            ],
+          },
+        },
+      },
+    });
+  };
+
+  try {
+    const prevVercel = process.env.VERCEL;
+    process.env.VERCEL = "1";
+    try {
+      const forbidden = await solanaExecRoute.GET(
+        makeMockRequest(
+          `https://parallax.tatthang.io/api/solana-execution?wallet=${VALID_WALLET_1}&txs=${"4".repeat(88)}`,
+          "203.0.113.101",
+          { host: "parallax.tatthang.io" }
+        )
+      );
+      assert.equal(forbidden.status, 403);
+      assert.equal(forbidden.headers.get("cache-control"), "no-store");
+    } finally {
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+    }
+
+    const badWallet = await solanaExecRoute.GET(
+      makeMockRequest(
+        `http://localhost/api/solana-execution?wallet=bad&txs=${"4".repeat(88)}`,
+        "203.0.113.102"
+      )
+    );
+    assert.equal(badWallet.status, 400);
+
+    const badTx = await solanaExecRoute.GET(
+      makeMockRequest(
+        `http://localhost/api/solana-execution?wallet=${VALID_WALLET_1}&txs=bad`,
+        "203.0.113.103"
+      )
+    );
+    assert.equal(badTx.status, 400);
+
+    const ok = await solanaExecRoute.GET(
+      makeMockRequest(
+        `http://localhost/api/solana-execution?wallet=${VALID_WALLET_1}&txs=${"4".repeat(88)}`,
+        "203.0.113.104"
+      )
+    );
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get("cache-control"), "no-store");
+    const json = await ok.json();
+    assert.equal(cgCalls, 0);
+    assert.equal(rpcCalls, 1);
+    assert.equal(json.summary.inspectedCount, 1);
+    assert.equal(json.summary.jitoTxCount, 1);
+    assert.equal(json.summary.usesToken2022, true);
+    assert.deepEqual(json.summary.dexPrograms, ["Jupiter v6"]);
+    assert.equal(json.summary.copyCompetitionTier, "jito_priority");
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test("/api/resolve supports .sol SNS domains live while staying 0-fetch in offline demo mode", async () => {
+  const prevKey = process.env.COINGECKO_API_KEY;
+  const prevFetch = globalThis.fetch;
+
+  let fetchCalls = 0;
+  delete process.env.COINGECKO_API_KEY;
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    return jsonRes({}, 500);
+  };
+
+  try {
+    const offlineDomain = await resolveRoute.GET(
+      makeMockRequest("http://localhost/api/resolve?address=toly.sol", "203.0.113.110")
+    );
+    assert.equal(offlineDomain.status, 503);
+    assert.equal(offlineDomain.headers.get("cache-control"), "no-store");
+    assert.equal(fetchCalls, 0);
+
+    process.env.COINGECKO_API_KEY = "live-sns-test";
+    const SOL_TLD = new PublicKey("58PwtjSDuFHuUkYjH9BYnnQKHfwo9reZhC2zMJv9JPkx");
+    const TOLY_OWNER = new PublicKey("86xCnPeV69n6t3DnyGvkKobf9FdN2H9oiVDdaMpo2MMY");
+    const snsBuf = Buffer.alloc(96);
+    Buffer.from(SOL_TLD.toBytes()).copy(snsBuf, 0);
+    Buffer.from(TOLY_OWNER.toBytes()).copy(snsBuf, 32);
+
+    globalThis.fetch = async (url, init) => {
+      fetchCalls += 1;
+      const bodyStr = String(init?.body ?? "");
+      if (bodyStr.includes("FX1APjKbFu6M8GKb3dGXcZLXjxX4fGaYwvHqb5Vaee8q")) {
+        return jsonRes({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            value: {
+              owner: "namesLPneVptA9Z5rqUDD9tMTWEJwofgaYwp8cawRkX",
+              data: [snsBuf.toString("base64"), "base64"],
+            },
+          },
+        });
+      }
+      return jsonRes({ jsonrpc: "2.0", id: 1, result: { value: null } });
+    };
+
+    const liveResolved = await resolveRoute.GET(
+      makeMockRequest("http://localhost/api/resolve?address=toly.sol", "203.0.113.111")
+    );
+    assert.equal(liveResolved.status, 200);
+    const liveJson = await liveResolved.json();
+    assert.equal(liveJson.address, TOLY_OWNER.toBase58());
+    assert.equal(liveJson.resolvedFromDomain, "toly.sol");
+    assert.equal(liveJson.kind, "wallet");
+
+    const notFoundDomain = await resolveRoute.GET(
+      makeMockRequest(
+        "http://localhost/api/resolve?address=unregistered-domain-xyz99.sol",
+        "203.0.113.112"
+      )
+    );
+    assert.equal(notFoundDomain.status, 404);
+    assert.equal(notFoundDomain.headers.get("cache-control"), "no-store");
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
+    else process.env.COINGECKO_API_KEY = prevKey;
+  }
+});
+
+test("/api/audit/token propagates Token-2022 program standard from Solana RPC mint check", async () => {
+  const prevKey = process.env.COINGECKO_API_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.COINGECKO_API_KEY = "token-2022-test";
+
+  const token2022Mint = new PublicKey(new Uint8Array(32).fill(41)).toBase58();
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("coingecko.com")) {
+      if (u.includes("/top_holders")) {
+        return jsonRes({ data: { attributes: { holders: [] } } });
+      }
+      if (u.includes("/top_traders")) {
+        return jsonRes({ data: { attributes: { traders: [] } } });
+      }
+      if (u.includes("/info")) {
+        return jsonRes({
+          data: {
+            attributes: {
+              symbol: "NVDAX",
+              name: "NVIDIA xStock",
+              gt_score: 82,
+            },
+          },
+        });
+      }
+      if (u.includes(`/tokens/${token2022Mint}`)) {
+        return jsonRes({
+          data: {
+            attributes: {
+              address: token2022Mint,
+              symbol: "NVDAX",
+              name: "NVIDIA xStock",
+              price_usd: "142.5",
+              volume_usd: { h24: "250000" },
+              total_reserve_in_usd: "500000",
+            },
+          },
+          included: [
+            {
+              attributes: {
+                address: POOL_ADDR,
+                name: "NVDAX / USDC",
+                reserve_in_usd: "500000",
+                base_token_price_usd: "142.5",
+                volume_usd: { h24: "250000" },
+              },
+              relationships: {
+                base_token: { data: { id: `solana_${token2022Mint}` } },
+                quote_token: { data: { id: "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" } },
+                dex: { data: { id: "raydium" } },
+              },
+            },
+          ],
+        });
+      }
+      if (u.includes("/trades")) {
+        return jsonRes({ data: [] });
+      }
+      if (u.includes("/search/pools")) {
+        return jsonRes({ data: [], included: [] });
+      }
+    }
+    return jsonRes({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        value: {
+          owner: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          executable: false,
+          data: {
+            parsed: {
+              type: "mint",
+              info: { mintAuthority: VALID_WALLET_1, freezeAuthority: null },
+            },
+          },
+        },
+      },
+    });
+  };
+
+  try {
+    const res = await tokenRoute.GET(
+      makeMockRequest(
+        `http://localhost/api/audit/token?address=${token2022Mint}`,
+        "203.0.113.115"
+      )
+    );
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.audit.safety.tokenProgramStandard, "token-2022");
   } finally {
     globalThis.fetch = prevFetch;
     if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;

@@ -488,6 +488,7 @@ export async function GET(request: NextRequest) {
             ? {
                 mintAuthorityPresent: rpcRes.value.mintAuthorityPresent,
                 freezeAuthorityPresent: rpcRes.value.freezeAuthorityPresent,
+                tokenProgramId: rpcRes.value.tokenProgramId,
               }
             : undefined;
 

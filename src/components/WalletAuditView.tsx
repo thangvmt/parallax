@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Cpu,
   Download,
   ExternalLink,
   HelpCircle,
@@ -41,6 +42,7 @@ import { exportWalletReceiptPng } from "@/lib/export-receipt";
 interface WalletAuditViewProps {
   audit: WalletAuditResult;
   demoMode: boolean;
+  resolvedDomainLabel?: string | null;
   onSelectToken: (tokenAddress: string) => void;
   onSelectWallet: (walletAddress: string) => void;
   onAppendXray?: (trace: ApiXrayTrace) => void;
@@ -48,6 +50,47 @@ interface WalletAuditViewProps {
   compareCount?: number;
   onToggleCompare?: (walletAddress: string) => void;
   onOpenCompare?: () => void;
+}
+
+interface SolanaTxExecutionRow {
+  txHash: string;
+  blockTime: number | null;
+  feePayer: string | null;
+  walletInTx: boolean;
+  coSigners: string[];
+  totalFeeLamports: number | null;
+  baseFeeLamports: number;
+  priorityFeeLamports: number | null;
+  computeUnitsConsumed: number | null;
+  effectiveMicroLamportsPerCu: number | null;
+  jitoTipLamports: number;
+  usesJitoTip: boolean;
+  usesComputeBudgetIx: boolean;
+  usesToken2022: boolean;
+  dexPrograms: string[];
+  rpcErrored: boolean;
+  errorReason: string | null;
+}
+
+interface SolanaExecutionSummary {
+  inspectedCount: number;
+  erroredCount: number;
+  jitoTxCount: number;
+  avgJitoTipSol: number | null;
+  maxJitoTipSol: number | null;
+  avgPriorityFeeSol: number | null;
+  maxPriorityFeeSol: number | null;
+  avgTotalFeeSol: number | null;
+  medianMicroLamportsPerCu: number | null;
+  dexPrograms: string[];
+  coSigners: string[];
+  usesToken2022: boolean;
+  copyCompetitionTier:
+    | "jito_priority"
+    | "elevated_fee"
+    | "standard_retail"
+    | "unknown";
+  recommendation: string;
 }
 
 interface UnmaskRow {
@@ -107,6 +150,7 @@ function checkStatusStyle(status: PreBuyCheckStatus) {
 export function WalletAuditView({
   audit,
   demoMode,
+  resolvedDomainLabel = null,
   onSelectToken,
   onSelectWallet,
   onAppendXray,
@@ -127,9 +171,17 @@ export function WalletAuditView({
   const [unmaskRows, setUnmaskRows] = useState<UnmaskRow[] | null>(null);
   const unmaskAbortRef = useRef<AbortController | null>(null);
 
+  const [execInspecting, setExecInspecting] = useState(false);
+  const [execError, setExecError] = useState<string | null>(null);
+  const [execSummary, setExecSummary] =
+    useState<SolanaExecutionSummary | null>(null);
+  const [execRows, setExecRows] = useState<SolanaTxExecutionRow[] | null>(null);
+  const execAbortRef = useRef<AbortController | null>(null);
+
   useEffect(() => {
     return () => {
       unmaskAbortRef.current?.abort();
+      execAbortRef.current?.abort();
     };
   }, []);
 
@@ -342,6 +394,48 @@ export function WalletAuditView({
     }
   }
 
+  async function handleInspectSolanaExecution() {
+    if (relayerTxHashes.length === 0) return;
+    execAbortRef.current?.abort();
+    const controller = new AbortController();
+    execAbortRef.current = controller;
+
+    setExecInspecting(true);
+    setExecError(null);
+    try {
+      const res = await fetch(
+        `/api/solana-execution?wallet=${encodeURIComponent(audit.walletAddress)}&txs=${encodeURIComponent(relayerTxHashes.join(","))}`,
+        { signal: controller.signal }
+      );
+      const json = (await res.json()) as {
+        summary?: SolanaExecutionSummary;
+        results?: SolanaTxExecutionRow[];
+        xray?: ApiXrayTrace;
+        error?: string;
+      };
+      if (controller.signal.aborted) return;
+      if (json.xray) {
+        onAppendXray?.(json.xray);
+      }
+      if (!res.ok || !json.summary || !json.results) {
+        throw new Error(
+          json.error || "Failed to inspect Solana execution metadata."
+        );
+      }
+      setExecSummary(json.summary);
+      setExecRows(json.results);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setExecError(
+        err instanceof Error ? err.message : "Failed to query Solana RPC."
+      );
+    } finally {
+      if (!controller.signal.aborted) {
+        setExecInspecting(false);
+      }
+    }
+  }
+
   const checkCards = [
     {
       title: "1. Real Human vs Bot / App Relayer",
@@ -397,6 +491,11 @@ export function WalletAuditView({
                   {audit.walletAddress.slice(0, 6)}...
                   {audit.walletAddress.slice(-6)}
                 </h2>
+                {resolvedDomainLabel ? (
+                  <span className="rounded-full border border-[#818CF8]/40 bg-[#4F5BFF]/25 px-2 py-0.5 font-mono text-[10px] font-bold text-[#C7CEEC]">
+                    SNS: {resolvedDomainLabel}
+                  </span>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => void handleCopyWallet()}
@@ -682,6 +781,211 @@ export function WalletAuditView({
               ) : (
                 <p className="text-[11px] text-slate-300">
                   Reads Solana <code className="font-mono">getTransaction (v1)</code> on up to 3 swaps where this relayer signed, surfacing candidate co-signing trader wallets and fee payers.
+                </p>
+              )}
+            </div>
+          ) : null}
+
+          {/* On-Demand Solana Execution Fingerprint (Jito, Priority Fee, DEX Program) */}
+          {relayerTxHashes.length > 0 ? (
+            <div className="rounded-2xl bg-white/6 border border-white/15 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#C7CEEC] flex items-center gap-1.5">
+                  <Cpu className="h-4 w-4 text-[#818CF8]" />
+                  Solana Execution Fingerprint (RPC)
+                </span>
+                <button
+                  type="button"
+                  disabled={execInspecting}
+                  onClick={() => void handleInspectSolanaExecution()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#4F5BFF] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#3E4AE8] disabled:opacity-60 transition"
+                >
+                  {execInspecting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : execSummary ? (
+                    execSummary.inspectedCount > 0
+                      ? "Re-run Execution Check"
+                      : "Retry Execution Check"
+                  ) : (
+                    "Inspect Solana Execution (RPC)"
+                  )}
+                </button>
+              </div>
+              {execError ? (
+                <p className="text-xs text-rose-300">{execError}</p>
+              ) : null}
+              {execSummary && execRows ? (
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
+                        execSummary.copyCompetitionTier === "jito_priority"
+                          ? "border-rose-400/40 bg-rose-500/20 text-rose-200"
+                          : execSummary.copyCompetitionTier === "elevated_fee"
+                            ? "border-amber-400/40 bg-amber-500/20 text-amber-200"
+                            : execSummary.copyCompetitionTier === "standard_retail"
+                              ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-200"
+                              : "border-white/20 bg-white/10 text-slate-300"
+                      }`}
+                    >
+                      {execSummary.copyCompetitionTier === "jito_priority"
+                        ? "Jito MEV Priority"
+                        : execSummary.copyCompetitionTier === "elevated_fee"
+                          ? "Elevated Priority Fee"
+                          : execSummary.copyCompetitionTier === "standard_retail"
+                            ? "Standard Retail Fee"
+                            : "RPC Unavailable"}
+                    </span>
+                    {execSummary.usesToken2022 ? (
+                      <span className="rounded-full border border-amber-400/40 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                        Token-2022
+                      </span>
+                    ) : null}
+                    {execSummary.dexPrograms.map((dex) => (
+                      <span
+                        key={dex}
+                        className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-slate-200"
+                      >
+                        {dex}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 rounded-xl bg-black/25 p-2.5 text-[11px]">
+                    <div>
+                      <span className="text-slate-400 block">Avg Priority Fee</span>
+                      <span className="font-mono font-bold text-white">
+                        {execSummary.avgPriorityFeeSol !== null
+                          ? `${execSummary.avgPriorityFeeSol} SOL`
+                          : "N/A"}
+                      </span>
+                      {execSummary.medianMicroLamportsPerCu !== null ? (
+                        <span className="block font-mono text-[10px] text-slate-400">
+                          {execSummary.medianMicroLamportsPerCu.toLocaleString("en-US")}{" "}
+                          uLam/CU
+                        </span>
+                      ) : null}
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Jito MEV Tips</span>
+                      <span className="font-mono font-bold text-white">
+                        {execSummary.jitoTxCount}/{execSummary.inspectedCount} txs
+                      </span>
+                      {execSummary.avgJitoTipSol !== null ? (
+                        <span className="block font-mono text-[10px] text-rose-300">
+                          avg {execSummary.avgJitoTipSol} SOL
+                        </span>
+                      ) : null}
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Co-Signers</span>
+                      <span className="font-mono font-bold text-white">
+                        {execSummary.coSigners.length}
+                      </span>
+                      {execSummary.coSigners.length > 0 ? (
+                        <span className="block font-mono text-[10px] text-slate-400">
+                          {execSummary.coSigners[0].slice(0, 4)}...
+                          {execSummary.coSigners[0].slice(-4)}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    {execSummary.recommendation}
+                  </p>
+
+                  {execSummary.coSigners.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="text-slate-400 font-semibold">
+                        Detected Co-Signers:
+                      </span>
+                      {execSummary.coSigners.slice(0, 3).map((cs) =>
+                        !demoMode ? (
+                          <button
+                            key={cs}
+                            type="button"
+                            onClick={() => onSelectWallet(cs)}
+                            className="rounded bg-[#4F5BFF]/30 border border-[#818CF8]/40 px-2 py-0.5 font-mono text-[10px] font-bold text-white hover:bg-[#4F5BFF] transition"
+                          >
+                            {cs.slice(0, 4)}...{cs.slice(-4)}
+                          </button>
+                        ) : (
+                          <a
+                            key={cs}
+                            href={buildSolscanAccountUrl(cs) ?? "#"}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded bg-white/10 px-2 py-0.5 font-mono text-[10px] text-indigo-300 hover:underline"
+                          >
+                            {cs.slice(0, 4)}...{cs.slice(-4)}
+                          </a>
+                        )
+                      )}
+                    </div>
+                  ) : null}
+
+                  <div className="space-y-1">
+                    {execRows.map((row) => {
+                      const txUrl = buildSolscanTxUrl(row.txHash);
+                      return (
+                        <div
+                          key={row.txHash}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-black/25 px-2.5 py-1.5 font-mono text-[11px]"
+                        >
+                          <div className="flex items-center gap-2">
+                            {txUrl ? (
+                              <a
+                                href={txUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-slate-300 hover:text-white hover:underline"
+                              >
+                                {row.txHash.slice(0, 6)}...{row.txHash.slice(-4)}
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            ) : (
+                              <span className="text-slate-400">
+                                {row.txHash.slice(0, 6)}...{row.txHash.slice(-4)}
+                              </span>
+                            )}
+                            {row.dexPrograms.length > 0 ? (
+                              <span className="font-sans text-[10px] text-slate-400">
+                                {row.dexPrograms.slice(0, 2).join(" · ")}
+                              </span>
+                            ) : null}
+                          </div>
+                          {row.errorReason ? (
+                            <span className="font-sans text-[10px] text-slate-400">
+                              {row.errorReason}
+                            </span>
+                          ) : (
+                            <div className="flex items-center gap-2 text-[10px]">
+                              <span className="text-slate-200">
+                                Prio:{" "}
+                                {row.priorityFeeLamports !== null
+                                  ? `${(row.priorityFeeLamports / 1_000_000_000).toFixed(6)} SOL`
+                                  : "N/A"}
+                              </span>
+                              {row.usesJitoTip ? (
+                                <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-bold text-rose-200">
+                                  Jito{" "}
+                                  {(row.jitoTipLamports / 1_000_000_000).toFixed(5)}{" "}
+                                  SOL
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">No Jito</span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-300">
+                  Inspects Solana <code className="font-mono">getTransaction</code> across up to 3 recent swaps for Jito MEV tips, ComputeBudget priority fees, DEX routers, and Token-2022 usage (0 CoinGecko calls).
                 </p>
               )}
             </div>

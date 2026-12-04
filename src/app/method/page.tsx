@@ -43,9 +43,9 @@ export default function MethodPage() {
           </h1>
           <p className="text-sm text-slate-600 leading-relaxed">
             Market, leaderboard, wallet PnL, transfer, balance, and 1m OHLCV data come deterministically from CoinGecko Onchain API endpoints. Solana RPC is queried specifically for{" "}
-            <code className="font-mono text-xs">getAccountInfo</code> (mint/freeze authorities &amp; executable program rejection),{" "}
+            <code className="font-mono text-xs">getAccountInfo</code> (mint/freeze authorities, Token-2022 standard, <code className="font-mono text-xs">.sol</code> SNS domain PDA resolution, and executable program rejection),{" "}
             <code className="font-mono text-xs">getMultipleAccounts</code> on derived SPL/Token-2022 ATAs (real-time token holdings), and{" "}
-            <code className="font-mono text-xs">getTransaction (v1)</code> (relayer co-signer inspection). Watchlist &amp; Scan Log reflect Snapshot v
+            <code className="font-mono text-xs">getTransaction (v1)</code> (relayer co-signer &amp; Solana execution fingerprint inspection). Watchlist &amp; Scan Log reflect Snapshot v
             {summary.meta.methodologyVersion} captured{" "}
             <span className="font-mono text-xs font-semibold">
               {summary.meta.snapshotAt}
@@ -173,6 +173,20 @@ export default function MethodPage() {
               the wallet&apos;s typical 1m pool flow, Parallax warns that linear
               dollar drag understates real price impact. This is a 1m volume
               participation guard, not a simulated AMM/CLMM depth curve.
+            </li>
+            <li>
+              <strong>Solana Execution Fingerprint &amp; .sol SNS Resolution (0 CoinGecko Calls):</strong>{" "}
+              On-demand inspection via <code className="font-mono">/api/solana-execution</code>{" "}
+              queries Solana <code className="font-mono">getTransaction (jsonParsed)</code>{" "}
+              across up to 3 recent swaps to surface Jito MEV tips (positive SOL balance
+              deltas across the 8 official mainnet Jito tip accounts), priority fees
+              (<code className="font-mono">meta.fee - signers * 5,000 lamports</code>) and
+              effective <code className="font-mono">uLamports/CU</code>, on-chain DEX
+              program routers (Jupiter, Raydium, Meteora, Orca, Pump.fun/PumpSwap), and{" "}
+              <code className="font-mono">Token-2022</code> usage. Inputs like{" "}
+              <code className="font-mono">toly.sol</code> resolve directly via Solana Name
+              Service PDA derivation (<code className="font-mono">namesLPneVptA9Z5rqUDD9tMTWEJwofgaYwp8cawRkX</code>)
+              with 100% read-only execution and zero signing calls.
             </li>
           </ul>
           <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-[#F2FCF6] p-3.5 text-xs text-emerald-900">
