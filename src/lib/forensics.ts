@@ -9,6 +9,7 @@ import type {
   TopTradersResponse,
   WalletBalancesResponse,
   WalletPnlResponse,
+  WalletTradeItem,
   WalletTradesResponse,
   WalletTransfersResponse,
 } from "./coingecko-types";
@@ -2219,6 +2220,222 @@ function buildCandleMap(
     }
   }
   return map;
+}
+
+export interface PrimaryOhlcvWindowTarget {
+  poolAddress: string;
+  beforeTimestamp: number;
+  txCount: number;
+  totalVolumeUsd: number;
+}
+
+/**
+ * Deduplicate multi-hop swap legs into 1 primary leg per unique tx, then
+ * partition each pool's primary legs into 15-hour 1m-OHLCV clusters ranked
+ * by tx count and USD volume.
+ */
+export function selectPrimaryOhlcvWindows(
+  rawTrades: WalletTradeItem[],
+  maxWindows = 8
+): PrimaryOhlcvWindowTarget[] {
+  if (!Array.isArray(rawTrades) || rawTrades.length === 0 || maxWindows <= 0) {
+    return [];
+  }
+
+  interface PrimaryLegEntry {
+    poolAddress: string;
+    epochSec: number;
+    isBench: boolean;
+    volumeUsd: number;
+  }
+
+  const recent = rawTrades.slice(0, 20);
+  const primaryByTx = new Map<string, PrimaryLegEntry>();
+
+  for (let idx = 0; idx < recent.length; idx += 1) {
+    const item = recent[idx];
+    const a = item?.attributes;
+    if (!a || a.is_anomalous || typeof a.pool_address !== "string") continue;
+    const poolAddress = a.pool_address.trim();
+    if (!poolAddress) continue;
+    const epochSec = Math.floor(Date.parse(a.block_timestamp) / 1_000);
+    if (!Number.isFinite(epochSec)) continue;
+
+    const leg = getTradeTargetLeg(a);
+    const isBench = BENCHMARK_MINTS.has(leg.tokenAddress);
+    const volumeUsd = Math.max(0, parseNum(a.volume_in_usd));
+    const txKey =
+      typeof a.tx_hash === "string" && a.tx_hash.trim()
+        ? a.tx_hash.trim()
+        : `row-${idx}`;
+
+    const prev = primaryByTx.get(txKey);
+    if (
+      !prev ||
+      (!isBench && prev.isBench) ||
+      (isBench === prev.isBench && volumeUsd > prev.volumeUsd)
+    ) {
+      primaryByTx.set(txKey, { poolAddress, epochSec, isBench, volumeUsd });
+    }
+  }
+
+  const byPool = new Map<string, PrimaryLegEntry[]>();
+  for (const entry of primaryByTx.values()) {
+    const list = byPool.get(entry.poolAddress) ?? [];
+    list.push(entry);
+    byPool.set(entry.poolAddress, list);
+  }
+
+  const FIFTEEN_HOURS_SEC = 54_000;
+  const clusters: PrimaryOhlcvWindowTarget[] = [];
+
+  for (const [poolAddress, entries] of byPool.entries()) {
+    entries.sort((a, b) => b.epochSec - a.epochSec);
+    let currentMaxEpoch = -1;
+    let txCount = 0;
+    let totalVolumeUsd = 0;
+
+    for (const entry of entries) {
+      if (txCount === 0 || currentMaxEpoch - entry.epochSec > FIFTEEN_HOURS_SEC) {
+        if (txCount > 0) {
+          clusters.push({
+            poolAddress,
+            beforeTimestamp: currentMaxEpoch + 600,
+            txCount,
+            totalVolumeUsd,
+          });
+        }
+        currentMaxEpoch = entry.epochSec;
+        txCount = 1;
+        totalVolumeUsd = entry.volumeUsd;
+      } else {
+        txCount += 1;
+        totalVolumeUsd += entry.volumeUsd;
+      }
+    }
+
+    if (txCount > 0) {
+      clusters.push({
+        poolAddress,
+        beforeTimestamp: currentMaxEpoch + 600,
+        txCount,
+        totalVolumeUsd,
+      });
+    }
+  }
+
+  clusters.sort(
+    (a, b) =>
+      b.txCount - a.txCount ||
+      b.totalVolumeUsd - a.totalVolumeUsd ||
+      b.beforeTimestamp - a.beforeTimestamp
+  );
+
+  return clusters.slice(0, maxWindows);
+}
+
+/**
+ * Merge multiple 1m-OHLCV time windows for the same pool into one sorted tuple list.
+ */
+export function mergeOhlcvPoolData(
+  existing: OhlcvPoolData | undefined,
+  incoming: OhlcvPoolData
+): OhlcvPoolData {
+  if (!existing) {
+    return incoming;
+  }
+  const merged = new Map<number, OhlcvCandleTuple>();
+  for (const c of existing.candles ?? []) {
+    if (isValidCandleTuple(c)) merged.set(c[0], c);
+  }
+  for (const c of incoming.candles ?? []) {
+    if (isValidCandleTuple(c)) merged.set(c[0], c);
+  }
+  return {
+    candles: Array.from(merged.values()).sort((a, b) => b[0] - a[0]),
+    baseAddress: existing.baseAddress ?? incoming.baseAddress,
+    baseSymbol: existing.baseSymbol ?? incoming.baseSymbol,
+    quoteAddress: existing.quoteAddress ?? incoming.quoteAddress,
+    quoteSymbol: existing.quoteSymbol ?? incoming.quoteSymbol,
+  };
+}
+
+export interface UniqueReplaySummary {
+  uniqueReplays: TradeLatencyReplay[];
+  measuredCount: number;
+  best: { dragBps: number; tokenSymbol: string } | null;
+  medianDragBps: number | null;
+  worst: { dragBps: number; tokenSymbol: string } | null;
+}
+
+/**
+ * Deduplicate trade replay legs by txHash (preferring OHLCV-measured non-benchmark
+ * legs) and compute best, median, and worst drag stats for the active delay preset.
+ */
+export function summarizeUniqueTradeReplays(
+  replays: TradeLatencyReplay[],
+  delaySec: LatencyPresetSeconds
+): UniqueReplaySummary {
+  const byTx = new Map<string, TradeLatencyReplay>();
+
+  for (let idx = 0; idx < replays.length; idx += 1) {
+    const r = replays[idx];
+    const key = r.txHash?.trim() || `row-${idx}`;
+    const prev = byTx.get(key);
+    if (!prev) {
+      byTx.set(key, r);
+      continue;
+    }
+    const currMeasured = r.matchMode === "ohlcv_1m";
+    const prevMeasured = prev.matchMode === "ohlcv_1m";
+    const currBench = BENCHMARK_MINTS.has(r.tokenAddress);
+    const prevBench = BENCHMARK_MINTS.has(prev.tokenAddress);
+
+    if (
+      (currMeasured && !prevMeasured) ||
+      (currMeasured === prevMeasured &&
+        ((!currBench && prevBench) ||
+          (currBench === prevBench && r.volumeUsd > prev.volumeUsd)))
+    ) {
+      byTx.set(key, r);
+    }
+  }
+
+  const uniqueReplays = Array.from(byTx.values());
+  const measured = uniqueReplays
+    .map((r) => ({
+      dragBps: r.dragBpsBySec[delaySec],
+      tokenSymbol: r.tokenSymbol,
+    }))
+    .filter(
+      (item): item is { dragBps: number; tokenSymbol: string } =>
+        typeof item.dragBps === "number" && Number.isFinite(item.dragBps)
+    )
+    .sort((a, b) => a.dragBps - b.dragBps);
+
+  if (measured.length === 0) {
+    return {
+      uniqueReplays,
+      measuredCount: 0,
+      best: null,
+      medianDragBps: null,
+      worst: null,
+    };
+  }
+
+  const mid = Math.floor(measured.length / 2);
+  const medianDragBps =
+    measured.length % 2 === 1
+      ? measured[mid].dragBps
+      : Math.round((measured[mid - 1].dragBps + measured[mid].dragBps) / 2);
+
+  return {
+    uniqueReplays,
+    measuredCount: measured.length,
+    best: measured[0],
+    medianDragBps,
+    worst: measured[measured.length - 1],
+  };
 }
 
 function findOhlcvWindow(

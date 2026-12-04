@@ -17,6 +17,8 @@ import {
   type OhlcvPoolData,
   type SourceStatus,
   type WalletAuditResult,
+  mergeOhlcvPoolData,
+  selectPrimaryOhlcvWindows,
   simulateWalletCopyLatency,
 } from "@/lib/forensics";
 import {
@@ -399,34 +401,24 @@ export async function GET(request: NextRequest) {
           };
         }
 
-        // Fetch historical 1m OHLCV anchored around each pool's latest trade timestamp (up to 4 pools)
-        const poolWindowTargets = new Map<string, number>();
+        // Fetch historical 1m OHLCV across top deduplicated primary-leg swap windows (limit 1000 = 16.6h each)
         const rawTrades = walletTrades?.data ?? [];
-        for (const t of rawTrades) {
-          const a = t.attributes;
-          if (a.is_anomalous || !a.pool_address) continue;
-          const epochSec = Math.floor(Date.parse(a.block_timestamp) / 1_000);
-          if (!Number.isFinite(epochSec)) continue;
-          const existing = poolWindowTargets.get(a.pool_address);
-          if (existing === undefined) {
-            if (poolWindowTargets.size >= 4) continue;
-            poolWindowTargets.set(a.pool_address, epochSec);
-          } else if (epochSec > existing) {
-            poolWindowTargets.set(a.pool_address, epochSec);
-          }
-        }
+        const targetWindows = selectPrimaryOhlcvWindows(rawTrades, 8);
+        const requestedPools = Array.from(
+          new Set(targetWindows.map((w) => w.poolAddress))
+        );
 
         const ohlcvByPool: Record<string, OhlcvPoolData> = {};
-        const targetEntries = Array.from(poolWindowTargets.entries());
-        let ohlcvErroredPools = 0;
+        const succeededPools = new Set<string>();
+        const failedPools = new Set<string>();
         let ohlcvSkippedBudget = false;
 
-        if (targetEntries.length > 0) {
+        if (targetWindows.length > 0) {
           if (deadlineMs - Date.now() >= 4_500) {
             const ohlcvResults = await Promise.allSettled(
-              targetEntries.map(([pool, latestEpoch]) =>
-                getSolanaPoolOhlcv(pool, "minute", 1, 100, {
-                  beforeTimestamp: latestEpoch + 600,
+              targetWindows.map((win) =>
+                getSolanaPoolOhlcv(win.poolAddress, "minute", 1, 1000, {
+                  beforeTimestamp: win.beforeTimestamp,
                   includeEmptyIntervals: true,
                   deadlineMs,
                   allowRetry: false,
@@ -435,11 +427,15 @@ export async function GET(request: NextRequest) {
             );
 
             ohlcvResults.forEach((res, idx) => {
-              const [pool] = targetEntries[idx];
+              const pool = targetWindows[idx].poolAddress;
               if (res.status === "fulfilled") {
                 const validated = validatePoolOhlcvPayload(res.value.data);
                 if (validated) {
-                  ohlcvByPool[pool] = validated;
+                  ohlcvByPool[pool] = mergeOhlcvPoolData(
+                    ohlcvByPool[pool],
+                    validated
+                  );
+                  succeededPools.add(pool);
                   xray.push(
                     toXrayTrace(
                       `Pool 1m OHLCV (${pool.slice(0, 4)}...${pool.slice(-4)})`,
@@ -448,7 +444,7 @@ export async function GET(request: NextRequest) {
                     )
                   );
                 } else {
-                  ohlcvErroredPools += 1;
+                  failedPools.add(pool);
                 }
               } else if (
                 res.reason instanceof UpstreamBudgetExceededError ||
@@ -456,13 +452,17 @@ export async function GET(request: NextRequest) {
               ) {
                 ohlcvSkippedBudget = true;
               } else {
-                ohlcvErroredPools += 1;
+                failedPools.add(pool);
               }
             });
           } else {
             ohlcvSkippedBudget = true;
           }
         }
+
+        const ohlcvErroredPools = Array.from(failedPools).filter(
+          (p) => !succeededPools.has(p)
+        ).length;
 
         const audit = simulateWalletCopyLatency({
           walletAddress: address,
@@ -478,8 +478,8 @@ export async function GET(request: NextRequest) {
             trades: tradesStatus,
             transfers: transfersStatus,
             balances: balancesStatus,
-            ohlcvRequested: targetEntries.length,
-            ohlcvRequestedPools: targetEntries.map(([pool]) => pool),
+            ohlcvRequested: requestedPools.length,
+            ohlcvRequestedPools: requestedPools,
             ohlcvErroredPools,
             ohlcvSkippedBudget,
           },

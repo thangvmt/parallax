@@ -965,3 +965,245 @@ test("searchRoute enforces Same-Origin on Vercel and returns 403 no-store to bar
     else process.env.COINGECKO_API_KEY = prevKey;
   }
 });
+
+test("walletRoute deduplicates multi-hop legs and fetches limit=1000 OHLCV across all 4 unique txs for full green coverage", async () => {
+  const prevKey = process.env.COINGECKO_API_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.COINGECKO_API_KEY = "route-test-key";
+
+  const walletMulti = new PublicKey(new Uint8Array(32).fill(31)).toBase58();
+  const benchPool = new PublicKey(new Uint8Array(32).fill(32)).toBase58();
+  const pool1 = new PublicKey(new Uint8Array(32).fill(33)).toBase58();
+  const pool2 = new PublicKey(new Uint8Array(32).fill(34)).toBase58();
+  const pool3 = new PublicKey(new Uint8Array(32).fill(35)).toBase58();
+  const pool4 = new PublicKey(new Uint8Array(32).fill(36)).toBase58();
+  const tok1 = new PublicKey(new Uint8Array(32).fill(37)).toBase58();
+  const tok2 = new PublicKey(new Uint8Array(32).fill(38)).toBase58();
+  const tok3 = new PublicKey(new Uint8Array(32).fill(39)).toBase58();
+  const tok4 = new PublicKey(new Uint8Array(32).fill(40)).toBase58();
+  const t0 = 1796255400;
+  const seenOhlcvUrls = [];
+
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/pnl")) {
+      return jsonRes({
+        data: {
+          id: walletMulti,
+          type: "wallet_pnl",
+          attributes: {
+            wallet_address: walletMulti,
+            total_realized_pnl_usd: "65000",
+            total_unrealized_pnl_usd: "0",
+            total_tokens: 2,
+            networks: [],
+            token_stats: [
+              {
+                network: "solana",
+                address: tok1,
+                name: "TOK1",
+                symbol: "TOK1",
+                decimals: 6,
+                realized_pnl_usd: "35000",
+                unrealized_pnl_usd: "0",
+                average_buy_price_usd: "0.1",
+                average_sell_price_usd: "0.2",
+                total_buy_count: 2,
+                total_sell_count: 2,
+                total_buy_token_amount: "100",
+                total_sell_token_amount: "100",
+                total_buy_usd: "100",
+                total_sell_usd: "200",
+              },
+              {
+                network: "solana",
+                address: tok2,
+                name: "TOK2",
+                symbol: "TOK2",
+                decimals: 6,
+                realized_pnl_usd: "30000",
+                unrealized_pnl_usd: "0",
+                average_buy_price_usd: "0.2",
+                average_sell_price_usd: "0.4",
+                total_buy_count: 2,
+                total_sell_count: 2,
+                total_buy_token_amount: "100",
+                total_sell_token_amount: "100",
+                total_buy_usd: "100",
+                total_sell_usd: "200",
+              },
+            ],
+          },
+        },
+      });
+    }
+    if (u.includes("/trades")) {
+      return jsonRes({
+        data: [
+          {
+            id: "mh-1",
+            type: "trade",
+            attributes: {
+              pool_address: benchPool,
+              pool_dex: "orca",
+              block_number: 10,
+              block_timestamp: new Date((t0 + 10) * 1000).toISOString(),
+              tx_hash: "tx_multihop_1",
+              tx_from_address: walletMulti,
+              kind: "buy",
+              from_token_address: SOL_MINT,
+              to_token_address: SOL_MINT,
+              from_token_amount: "1",
+              to_token_amount: "1",
+              price_from_in_usd: "100",
+              price_to_in_usd: "100",
+              volume_in_usd: "500",
+              is_anomalous: false,
+            },
+          },
+          {
+            id: "mh-2",
+            type: "trade",
+            attributes: {
+              pool_address: pool1,
+              pool_dex: "meteora",
+              block_number: 10,
+              block_timestamp: new Date((t0 + 10) * 1000).toISOString(),
+              tx_hash: "tx_multihop_1",
+              tx_from_address: walletMulti,
+              kind: "buy",
+              from_token_address: SOL_MINT,
+              to_token_address: tok1,
+              from_token_amount: "1",
+              to_token_amount: "100",
+              price_from_in_usd: "100",
+              price_to_in_usd: "0.10",
+              volume_in_usd: "100",
+              is_anomalous: false,
+            },
+          },
+          {
+            id: "s-2",
+            type: "trade",
+            attributes: {
+              pool_address: pool2,
+              pool_dex: "raydium",
+              block_number: 9,
+              block_timestamp: new Date((t0 - 3600 + 10) * 1000).toISOString(),
+              tx_hash: "tx_single_2",
+              tx_from_address: walletMulti,
+              kind: "buy",
+              from_token_address: SOL_MINT,
+              to_token_address: tok2,
+              from_token_amount: "1",
+              to_token_amount: "100",
+              price_from_in_usd: "100",
+              price_to_in_usd: "0.10",
+              volume_in_usd: "100",
+              is_anomalous: false,
+            },
+          },
+          {
+            id: "s-3",
+            type: "trade",
+            attributes: {
+              pool_address: pool3,
+              pool_dex: "pumpswap",
+              block_number: 8,
+              block_timestamp: new Date((t0 - 7200 + 10) * 1000).toISOString(),
+              tx_hash: "tx_single_3",
+              tx_from_address: walletMulti,
+              kind: "buy",
+              from_token_address: SOL_MINT,
+              to_token_address: tok3,
+              from_token_amount: "1",
+              to_token_amount: "100",
+              price_from_in_usd: "100",
+              price_to_in_usd: "0.10",
+              volume_in_usd: "100",
+              is_anomalous: false,
+            },
+          },
+          {
+            id: "s-4",
+            type: "trade",
+            attributes: {
+              pool_address: pool4,
+              pool_dex: "meteora",
+              block_number: 7,
+              block_timestamp: new Date((t0 - 10800 + 10) * 1000).toISOString(),
+              tx_hash: "tx_single_4",
+              tx_from_address: walletMulti,
+              kind: "buy",
+              from_token_address: SOL_MINT,
+              to_token_address: tok4,
+              from_token_amount: "1",
+              to_token_amount: "100",
+              price_from_in_usd: "100",
+              price_to_in_usd: "0.10",
+              volume_in_usd: "100",
+              is_anomalous: false,
+            },
+          },
+        ],
+      });
+    }
+    if (u.includes("/transfers")) return jsonRes({ data: [] });
+    if (u.includes("/balances")) {
+      return jsonRes({
+        data: {
+          id: walletMulti,
+          type: "wallet_balance",
+          attributes: { wallet_address: walletMulti, total_value_usd: "0", total_holdings: 0, balances: [] },
+        },
+      });
+    }
+    if (u.includes("/ohlcv/")) {
+      seenOhlcvUrls.push(u);
+      const map = {
+        [pool1]: { base: tok1, sym: "TOK1", ts: t0 },
+        [pool2]: { base: tok2, sym: "TOK2", ts: t0 - 3600 },
+        [pool3]: { base: tok3, sym: "TOK3", ts: t0 - 7200 },
+        [pool4]: { base: tok4, sym: "TOK4", ts: t0 - 10800 },
+      };
+      const matchedPool = Object.keys(map).find((p) => u.includes(p));
+      if (matchedPool) {
+        const { base, sym, ts } = map[matchedPool];
+        return jsonRes({
+          data: {
+            id: matchedPool,
+            type: "ohlcv",
+            attributes: {
+              ohlcv_list: [
+                [ts, 0.0998, 0.101, 0.0995, 0.1005, 5000],
+                [ts + 60, 0.1005, 0.1015, 0.1002, 0.101, 6000],
+              ],
+            },
+          },
+          meta: { base: { address: base, symbol: sym } },
+        });
+      }
+      return jsonRes({ error: "unexpected pool" }, 404);
+    }
+    return jsonRes({}, 404);
+  };
+
+  try {
+    const res = await walletRoute.GET(
+      makeMockRequest(`http://localhost/api/audit/wallet?address=${walletMulti}`, "203.0.113.77")
+    );
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(seenOhlcvUrls.length, 4);
+    assert.ok(seenOhlcvUrls.every((u) => u.includes("limit=1000")));
+    assert.equal(seenOhlcvUrls.some((u) => u.includes(benchPool)), false);
+    assert.equal(json.audit.uniqueMeasuredTxCount, 4);
+    assert.equal(json.audit.uniqueRecentTxCount, 4);
+    assert.equal(json.audit.coverage.degraded, false);
+    assert.equal(json.audit.verdictTone, "green");
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
+    else process.env.COINGECKO_API_KEY = prevKey;
+  }
+});

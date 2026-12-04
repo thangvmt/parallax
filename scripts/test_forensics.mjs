@@ -21,8 +21,11 @@ const forensics = await import(
 const {
   classifyTopTrader,
   computeNonLpTop10Pct,
+  mergeOhlcvPoolData,
+  selectPrimaryOhlcvWindows,
   simulateWalletCopyLatency,
   summarizeTokenAudit,
+  summarizeUniqueTradeReplays,
 } = forensics;
 
 // Live STONK fixtures from CoinGecko Analyst probe
@@ -1594,4 +1597,153 @@ test("Round 2 anti-spoof, canonical ticker clone, $PYUSD/$WIF/$POPCAT/$RAY calib
     rayAudit.preBuyChecks.verdict.summary,
     /Top Traders is unavailable/
   );
+});
+
+test("selectPrimaryOhlcvWindows deduplicates multi-hop TX legs, splits >15h gaps, mergeOhlcvPoolData & summarizeUniqueTradeReplays work accurately", () => {
+  const solMint = "So11111111111111111111111111111111111111112";
+  const tokenA = "TokenA11111111111111111111111111111111111111";
+  const tokenB = "TokenB11111111111111111111111111111111111111";
+  const tRecent = 1796255400;
+  const tOld = tRecent - 24 * 3600;
+
+  const makeTrade = (id, txHash, pool, kind, toMint, vol, tsSec) => ({
+    id,
+    type: "trade",
+    attributes: {
+      pool_address: pool,
+      pool_dex: "meteora",
+      block_number: 100,
+      block_timestamp: new Date(tsSec * 1000).toISOString(),
+      tx_hash: txHash,
+      tx_from_address: "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
+      kind,
+      from_token_address: kind === "buy" ? solMint : toMint,
+      to_token_address: kind === "buy" ? toMint : solMint,
+      from_token_amount: "1",
+      to_token_amount: "100",
+      price_from_in_usd: "100",
+      price_to_in_usd: "0.10",
+      volume_in_usd: String(vol),
+      is_anomalous: false,
+    },
+  });
+
+  const rawTrades = [
+    // TX 1: 4 multi-hop legs sharing tx_1 (leg 2 is benchmark SOL; leg 3 non-benchmark largest $450 wins!)
+    makeTrade("1a", "tx_1", "PoolBenchA", "buy", solMint, 900, tRecent),
+    makeTrade("1b", "tx_1", "PoolTokSmall", "buy", tokenA, 120, tRecent),
+    makeTrade("1c", "tx_1", "PoolTokWin", "buy", tokenA, 450, tRecent),
+    makeTrade("1d", "tx_1", "PoolBenchB", "buy", solMint, 500, tRecent),
+    // TX 2 & TX 3 on PoolTokWin (1 same cluster, 1 >15h older -> split into 2nd window!)
+    makeTrade("2", "tx_2", "PoolTokWin", "buy", tokenA, 200, tRecent - 1800),
+    makeTrade("3", "tx_3", "PoolTokWin", "buy", tokenA, 250, tOld),
+    // TX 4 & TX 5 on distinct pools
+    makeTrade("4", "tx_4", "PoolX", "buy", tokenB, 300, tRecent - 3600),
+    makeTrade("5", "tx_5", "PoolY", "buy", tokenB, 150, tRecent - 7200),
+  ];
+
+  const windows = selectPrimaryOhlcvWindows(rawTrades, 8);
+  assert.equal(windows.some((w) => w.poolAddress === "PoolBenchA"), false);
+  assert.equal(windows.some((w) => w.poolAddress === "PoolBenchB"), false);
+  assert.equal(windows.some((w) => w.poolAddress === "PoolTokSmall"), false);
+  const poolWinClusters = windows.filter((w) => w.poolAddress === "PoolTokWin");
+  assert.equal(poolWinClusters.length, 2);
+  assert.equal(windows[0].poolAddress, "PoolTokWin");
+  assert.equal(windows[0].txCount, 2);
+  assert.equal(windows.some((w) => w.poolAddress === "PoolX"), true);
+  assert.equal(windows.some((w) => w.poolAddress === "PoolY"), true);
+
+  const merged = mergeOhlcvPoolData(
+    {
+      candles: [
+        [tRecent, 0.1, 0.11, 0.09, 0.1, 100],
+        [tRecent - 60, 0.1, 0.1, 0.09, 0.1, 100],
+      ],
+      baseAddress: tokenA,
+      baseSymbol: "TOKA",
+    },
+    {
+      candles: [
+        [tRecent, 0.1, 0.12, 0.09, 0.1, 120],
+        [tOld, 0.08, 0.09, 0.08, 0.085, 80],
+      ],
+      baseAddress: tokenA,
+      baseSymbol: "TOKA",
+    }
+  );
+  assert.equal(merged.candles.length, 3);
+  assert.ok(merged.candles[0][0] > merged.candles[1][0]);
+  assert.ok(merged.candles[1][0] > merged.candles[2][0]);
+
+  const summary = summarizeUniqueTradeReplays(
+    [
+      {
+        id: "r1a",
+        txHash: "tx_m1",
+        timestamp: "2026-12-03T10:00:00Z",
+        kind: "buy",
+        tokenAddress: solMint,
+        tokenSymbol: "SOL",
+        poolAddress: "PoolBenchA",
+        poolDex: "orca",
+        volumeUsd: 800,
+        walletPriceUsd: 100,
+        matchMode: "ohlcv_1m",
+        delayedPriceBySec: { 10: 100.2, 30: 100.3, 60: 100.5, 180: 101 },
+        dragBpsBySec: { 10: 20, 30: 30, 60: 50, 180: 100 },
+      },
+      {
+        id: "r1b",
+        txHash: "tx_m1",
+        timestamp: "2026-12-03T10:00:00Z",
+        kind: "buy",
+        tokenAddress: tokenA,
+        tokenSymbol: "ALPHA",
+        poolAddress: "PoolTokWin",
+        poolDex: "meteora",
+        volumeUsd: 800,
+        walletPriceUsd: 0.1,
+        matchMode: "ohlcv_1m",
+        delayedPriceBySec: { 10: 0.1005, 30: 0.1012, 60: 0.102, 180: 0.104 },
+        dragBpsBySec: { 10: 50, 30: 120, 60: 200, 180: 400 },
+      },
+      {
+        id: "r2",
+        txHash: "tx_m2",
+        timestamp: "2026-12-03T09:50:00Z",
+        kind: "buy",
+        tokenAddress: tokenB,
+        tokenSymbol: "BETA",
+        poolAddress: "PoolX",
+        poolDex: "raydium",
+        volumeUsd: 400,
+        walletPriceUsd: 0.2,
+        matchMode: "ohlcv_1m",
+        delayedPriceBySec: { 10: 0.2004, 30: 0.2008, 60: 0.201, 180: 0.202 },
+        dragBpsBySec: { 10: 20, 30: 40, 60: 50, 180: 100 },
+      },
+      {
+        id: "r3",
+        txHash: "tx_m3",
+        timestamp: "2026-12-03T09:40:00Z",
+        kind: "buy",
+        tokenAddress: tokenB,
+        tokenSymbol: "GAMMA",
+        poolAddress: "PoolY",
+        poolDex: "pumpswap",
+        volumeUsd: 300,
+        walletPriceUsd: 0.5,
+        matchMode: "ohlcv_1m",
+        delayedPriceBySec: { 10: 0.505, 30: 0.52, 60: 0.53, 180: 0.55 },
+        dragBpsBySec: { 10: 100, 30: 400, 60: 600, 180: 1000 },
+      },
+    ],
+    30
+  );
+  assert.equal(summary.uniqueReplays.length, 3);
+  assert.equal(summary.uniqueReplays[0].tokenSymbol, "ALPHA");
+  assert.equal(summary.measuredCount, 3);
+  assert.deepEqual(summary.best, { dragBps: 40, tokenSymbol: "BETA" });
+  assert.equal(summary.medianDragBps, 120);
+  assert.deepEqual(summary.worst, { dragBps: 400, tokenSymbol: "GAMMA" });
 });

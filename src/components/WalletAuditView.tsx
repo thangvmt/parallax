@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -29,6 +29,7 @@ import {
   formatCompactUsd,
   formatTicker,
   formatTokenPriceUsd,
+  summarizeUniqueTradeReplays,
 } from "@/lib/forensics";
 import { exportWalletReceiptPng } from "@/lib/export-receipt";
 
@@ -53,6 +54,13 @@ interface UnmaskRow {
 
 const DELAY_OPTIONS: LatencyPresetSeconds[] = [10, 30, 60, 180];
 const COPY_SIZE_OPTIONS = [500, 1000, 5000];
+
+function formatDragDollarCost(copySizeUsd: number, dragBps: number | null): string {
+  if (dragBps === null || !Number.isFinite(dragBps)) return "-";
+  const cost = (copySizeUsd * dragBps) / 10_000;
+  if (cost >= 10) return `-$${Math.round(cost).toLocaleString("en-US")}`;
+  return `-$${cost.toFixed(2)}`;
+}
 
 function checkStatusStyle(status: PreBuyCheckStatus) {
   switch (status) {
@@ -97,15 +105,47 @@ export function WalletAuditView({
   const [selectedDelaySec, setSelectedDelaySec] =
     useState<LatencyPresetSeconds>(30);
   const [copySizeUsd, setCopySizeUsd] = useState<number>(1000);
+  const [showAllRawLegs, setShowAllRawLegs] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
 
   const [unmasking, setUnmasking] = useState(false);
   const [unmaskError, setUnmaskError] = useState<string | null>(null);
   const [unmaskRows, setUnmaskRows] = useState<UnmaskRow[] | null>(null);
 
+  const replaySummary = useMemo(
+    () => summarizeUniqueTradeReplays(audit.replays, selectedDelaySec),
+    [audit.replays, selectedDelaySec]
+  );
+  const displayedReplays = showAllRawLegs
+    ? audit.replays
+    : replaySummary.uniqueReplays;
+
   const activePreset =
     audit.latencyPresets.find((p) => p.delaySec === selectedDelaySec) ??
     audit.latencyPresets[1];
+
+  const curvePoints = useMemo(() => {
+    const pts: Array<{
+      delaySec: LatencyPresetSeconds | null;
+      label: string;
+      dragPct: number;
+    }> = [{ delaySec: null, label: "+0s (Wallet)", dragPct: 0 }];
+    for (const sec of DELAY_OPTIONS) {
+      const p = audit.latencyPresets.find((x) => x.delaySec === sec);
+      if (p && p.dragPct !== null) {
+        pts.push({ delaySec: sec, label: p.label, dragPct: p.dragPct });
+      }
+    }
+    return pts;
+  }, [audit.latencyPresets]);
+
+  const maxCurveDragPct = useMemo(() => {
+    const peak = curvePoints.reduce(
+      (acc, pt) => Math.max(acc, pt.dragPct),
+      0
+    );
+    return Math.max(0.5, peak * 1.28);
+  }, [curvePoints]);
 
   const estimatedDragDollars =
     activePreset.avgDragBps !== null
@@ -747,20 +787,269 @@ export function WalletAuditView({
         </div>
       </section>
 
-      {/* Trade-by-Trade Replay Table */}
-      <section className="ceramic-card rounded-[22px] overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-6 py-4">
+      {/* Copy-Delay Reality Curve */}
+      <section className="ceramic-card rounded-[22px] p-5 sm:p-6 space-y-4 tabular-nums">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-extrabold text-[#181C2E]">
-              Recent Swaps &amp; {activePreset.label} 1m-Candle Est. ({audit.uniqueMeasuredTxCount} / {audit.uniqueRecentTxCount} unique txs)
+              Copy-Delay Execution Curve
             </h3>
             <p className="text-xs text-slate-500">
-              Estimated strictly from CoinGecko 1m pool candles (averaged by unique txHash, {audit.ohlcvMatchedTrades}/{audit.recentTradesCount} raw swap legs matched); unmatched rows show &ldquo;No 1m candle&rdquo;.
+              How much entry/exit price you lose vs. the original wallet as execution delay grows (+0s to +3m)
+            </p>
+          </div>
+          <span className="rounded-full bg-[#EEF0FF] border border-indigo-200 px-3 py-1 font-mono text-[11px] font-bold text-[#4F5BFF]">
+            {audit.uniqueMeasuredTxCount} / {audit.uniqueRecentTxCount} unique swaps measured (1m OHLCV)
+          </span>
+        </div>
+
+        {audit.uniqueMeasuredTxCount === 0 || curvePoints.length < 2 ? (
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 px-5 py-6 text-center text-xs font-medium text-slate-500">
+            No aligned 1m OHLCV candles matched recent swaps. Parallax never fabricates slippage curves when candles are absent.
+          </div>
+        ) : (
+          <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr] items-center">
+            <div className="rounded-2xl border border-slate-200/80 bg-[#FAFBFF] p-3 sm:p-4">
+              {(() => {
+                const W = 580;
+                const H = 184;
+                const padL = 54;
+                const padR = 36;
+                const padT = 26;
+                const padB = 34;
+                const innerW = W - padL - padR;
+                const innerH = H - padT - padB;
+                const coords = curvePoints.map((pt, idx) => {
+                  const x =
+                    padL +
+                    (curvePoints.length > 1
+                      ? (idx / (curvePoints.length - 1)) * innerW
+                      : innerW / 2);
+                  const y = padT + (pt.dragPct / maxCurveDragPct) * innerH;
+                  return { ...pt, x, y };
+                });
+                const linePath = coords
+                  .map((c, idx) => `${idx === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+                  .join(" ");
+                const areaPath = `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${padT} L${coords[0].x.toFixed(1)},${padT} Z`;
+                const gridSteps = [0, 0.5, 1];
+
+                return (
+                  <svg
+                    viewBox={`0 0 ${W} ${H}`}
+                    className="w-full h-auto overflow-visible"
+                    role="img"
+                    aria-label="Copy-delay execution slippage decay curve"
+                  >
+                    <defs>
+                      <linearGradient id="copyDragWash" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#E11D48" stopOpacity="0.06" />
+                        <stop offset="100%" stopColor="#E11D48" stopOpacity="0.22" />
+                      </linearGradient>
+                    </defs>
+
+                    {gridSteps.map((ratio) => {
+                      const y = padT + ratio * innerH;
+                      const val = ratio * maxCurveDragPct;
+                      return (
+                        <g key={ratio}>
+                          <line
+                            x1={padL}
+                            y1={y}
+                            x2={W - padR}
+                            y2={y}
+                            stroke="#E2E8F0"
+                            strokeWidth="1"
+                            strokeDasharray={ratio === 0 ? undefined : "4 4"}
+                          />
+                          <text
+                            x={padL - 8}
+                            y={y + 4}
+                            textAnchor="end"
+                            className="fill-slate-400 font-mono text-[10px]"
+                          >
+                            {val === 0 ? "0%" : `-${val.toFixed(1)}%`}
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    <path d={areaPath} fill="url(#copyDragWash)" />
+                    <path
+                      d={linePath}
+                      fill="none"
+                      stroke="#E11D48"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+
+                    {coords.map((pt) => {
+                      const isActive = pt.delaySec === selectedDelaySec;
+                      const isZero = pt.delaySec === null;
+                      return (
+                        <g
+                          key={pt.label}
+                          className={isZero ? undefined : "cursor-pointer"}
+                          onClick={() => {
+                            if (pt.delaySec !== null) {
+                              setSelectedDelaySec(pt.delaySec);
+                            }
+                          }}
+                        >
+                          {isActive ? (
+                            <circle
+                              cx={pt.x}
+                              cy={pt.y}
+                              r="9"
+                              fill="#4F5BFF"
+                              fillOpacity="0.18"
+                            />
+                          ) : null}
+                          <circle
+                            cx={pt.x}
+                            cy={pt.y}
+                            r={isActive ? "5" : "4"}
+                            fill={isZero ? "#10B981" : isActive ? "#4F5BFF" : "#E11D48"}
+                            stroke="#FFFFFF"
+                            strokeWidth="2"
+                          />
+                          <text
+                            x={pt.x}
+                            y={isZero ? pt.y - 10 : Math.min(H - 18, pt.y + 17)}
+                            textAnchor="middle"
+                            className={`font-mono text-[10px] font-bold ${
+                              isZero
+                                ? "fill-emerald-600"
+                                : isActive
+                                  ? "fill-[#4F5BFF]"
+                                  : "fill-rose-600"
+                            }`}
+                          >
+                            {isZero ? "0.0%" : `-${pt.dragPct.toFixed(2)}%`}
+                          </text>
+                          <text
+                            x={pt.x}
+                            y={H - 4}
+                            textAnchor="middle"
+                            className={`text-[10px] font-bold ${
+                              isActive ? "fill-[#4F5BFF]" : "fill-slate-500"
+                            }`}
+                          >
+                            {pt.label}
+                          </text>
+                        </g>
+                      );
+                    })}
+                  </svg>
+                );
+              })()}
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-1">
+              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Selected ({activePreset.label} on ${copySizeUsd.toLocaleString("en-US")})
+                </div>
+                <div className="mt-1 flex items-baseline justify-between gap-2">
+                  <span className="text-lg font-extrabold text-rose-600">
+                    {activePreset.dragPct !== null
+                      ? `-${activePreset.dragPct.toFixed(2)}%`
+                      : "N/A"}
+                  </span>
+                  <span className="font-mono text-xs font-bold text-slate-700">
+                    {formatDragDollarCost(copySizeUsd, activePreset.avgDragBps)} / trade
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Median Fill Drag ({activePreset.label})
+                </div>
+                <div className="mt-1 flex items-baseline justify-between gap-2">
+                  <span className="text-lg font-extrabold text-[#181C2E]">
+                    {replaySummary.medianDragBps !== null
+                      ? `-${(replaySummary.medianDragBps / 100).toFixed(2)}%`
+                      : "N/A"}
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-500">
+                    {replaySummary.best
+                      ? `best -${(replaySummary.best.dragBps / 100).toFixed(2)}%`
+                      : `n=${replaySummary.measuredCount}`}
+                  </span>
+                </div>
+              </div>
+
+              <div
+                className={`rounded-xl border px-4 py-3 ${
+                  (replaySummary.worst?.dragBps ?? 0) >= 300
+                    ? "border-rose-200 bg-rose-50/70"
+                    : "border-slate-200 bg-white"
+                }`}
+              >
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Worst-Case Hit (Tail Risk)
+                </div>
+                <div className="mt-1 flex items-baseline justify-between gap-2">
+                  <span className="text-lg font-extrabold text-rose-600">
+                    {replaySummary.worst
+                      ? `-${(replaySummary.worst.dragBps / 100).toFixed(2)}%`
+                      : "N/A"}
+                  </span>
+                  <span className="font-mono text-xs font-bold text-slate-700 truncate max-w-[140px]">
+                    {replaySummary.worst
+                      ? `${formatTicker(replaySummary.worst.tokenSymbol)} (${formatDragDollarCost(copySizeUsd, replaySummary.worst.dragBps)})`
+                      : "-"}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Trade-by-Trade Replay Table */}
+      <section className="ceramic-card rounded-[22px] overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
+          <div>
+            <h3 className="text-base font-extrabold text-[#181C2E]">
+              Trade-by-Trade Copy Replay · {activePreset.label} Est. ({audit.uniqueMeasuredTxCount} / {audit.uniqueRecentTxCount} unique txs)
+            </h3>
+            <p className="text-xs text-slate-500">
+              Wallet fill vs. simulated delayed copy price from CoinGecko 1m pool OHLCV ({audit.ohlcvMatchedTrades}/{audit.recentTradesCount} raw swap legs matched).
             </p>
             <p className="mt-1 text-[11px] font-semibold text-[#4F5BFF] sm:hidden">
               Swipe horizontally to view Copy Price, Drag &amp; Status &rarr;
             </p>
           </div>
+
+          {audit.replays.length > 0 ? (
+            <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setShowAllRawLegs(false)}
+                className={`rounded-lg px-2.5 py-1 transition ${
+                  !showAllRawLegs
+                    ? "bg-[#181C2E] text-white"
+                    : "text-slate-600 hover:text-[#181C2E]"
+                }`}
+              >
+                Unique Swaps ({replaySummary.uniqueReplays.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAllRawLegs(true)}
+                className={`rounded-lg px-2.5 py-1 transition ${
+                  showAllRawLegs
+                    ? "bg-[#181C2E] text-white"
+                    : "text-slate-600 hover:text-[#181C2E]"
+                }`}
+              >
+                All Raw Legs ({audit.replays.length})
+              </button>
+            </div>
+          ) : null}
         </div>
 
         {audit.replays.length === 0 ? (
@@ -769,7 +1058,7 @@ export function WalletAuditView({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[740px] text-left border-collapse tabular-nums">
+            <table className="w-full min-w-[820px] text-left border-collapse tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <th className="py-3 pl-6 pr-3">Time (UTC)</th>
@@ -782,11 +1071,14 @@ export function WalletAuditView({
                     {activePreset.label} Copy Price
                   </th>
                   <th className="py-3 px-3 text-right">Measured Drag</th>
+                  <th className="py-3 px-3 text-right">
+                    Est. Cost (${copySizeUsd.toLocaleString("en-US")})
+                  </th>
                   <th className="py-3 pl-3 pr-6 text-right">Candle Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
-                {audit.replays.map((r) => {
+                {displayedReplays.map((r) => {
                   const delayedPrice = r.delayedPriceBySec[selectedDelaySec];
                   const dragBps = r.dragBpsBySec[selectedDelaySec];
                   const txUrl = buildSolscanTxUrl(r.txHash);
@@ -857,6 +1149,13 @@ export function WalletAuditView({
                         {dragBps !== null
                           ? `-${(dragBps / 100).toFixed(2)}%`
                           : "-"}
+                      </td>
+                      <td
+                        className={`py-3 px-3 text-right font-mono font-bold ${
+                          dragBps !== null ? "text-slate-800" : "text-slate-400"
+                        }`}
+                      >
+                        {formatDragDollarCost(copySizeUsd, dragBps)}
                       </td>
                       <td className="py-3 pl-3 pr-6 text-right">
                         <span
