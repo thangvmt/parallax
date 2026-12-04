@@ -41,6 +41,8 @@ import { WalletConnectButton } from "./WalletConnectButton";
 import type { DetectedSolanaWallet } from "@/lib/wallet-connect";
 
 const FEATURED_STONK_TOKEN = "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx";
+const FEATURED_LIVE_EQUITY_TOKEN = "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh";
+const FEATURED_DEMO_EQUITY_TOKEN = "Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8";
 const FEATURED_HUMAN_WALLET = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
 const FEATURED_HUMAN_TOP10_WALLET = "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk";
 const FEATURED_RELAYER_WALLET = "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51";
@@ -981,7 +983,7 @@ export function ParallaxApp({
                         setSearchOpen(true);
                       }
                     }}
-                    placeholder="Paste any Solana wallet or token mint, or search a ticker (BONK, WIF, JUP)..."
+                    placeholder="Paste a Solana wallet/mint, or search any meme or stock (BONK, NVDAx, TSLAx, JUP)..."
                     className="w-full bg-transparent px-3 py-2.5 font-mono text-xs sm:text-sm text-[#181C2E] placeholder:text-slate-400 focus:outline-none"
                   />
                 </div>
@@ -1248,6 +1250,20 @@ export function ParallaxApp({
                   className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-bold text-rose-800 hover:bg-rose-600 hover:text-white transition"
                 >
                   Unmask FOMO Relayer
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void executeAudit(
+                      "token",
+                      demoMode
+                        ? FEATURED_DEMO_EQUITY_TOKEN
+                        : FEATURED_LIVE_EQUITY_TOKEN
+                    )
+                  }
+                  className="rounded-full border border-indigo-200 bg-[#EEF0FF] px-3 py-1 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
+                >
+                  {demoMode ? "Check $SPCXx (Stock)" : "Check $NVDAx (Stock)"}
                 </button>
               </div>
 

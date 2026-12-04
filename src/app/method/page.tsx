@@ -78,10 +78,22 @@ export default function MethodPage() {
               folds <code className="font-mono">GT Score</code> into warnings/fails,
               and verifies mint/freeze authorities via Solana RPC. Verified
               bridge/issuer-managed mints (<code className="font-mono">$HYPE</code>,{" "}
-              <code className="font-mono">$cbBTC</code>, regulated stables,
-              tokenized equities) keyed by exact mint address are marked{" "}
-              <em>Bridge / Issuer-Managed Mint</em> instead of triggering red
-              contract trap alerts, while spoofed clone mints remain strictly flagged.
+              <code className="font-mono">$cbBTC</code>, regulated stables, and
+              14 verified Solana tokenized equities including{" "}
+              <code className="font-mono">$NVDAx</code>,{" "}
+              <code className="font-mono">$TSLAx</code>,{" "}
+              <code className="font-mono">$SPYx</code>,{" "}
+              <code className="font-mono">$COINx</code>,{" "}
+              <code className="font-mono">$SPCXx</code>, and{" "}
+              <code className="font-mono">$CRCLx</code>) keyed by exact mint
+              address are marked <em>Bridge / Issuer-Managed Mint</em> instead
+              of triggering red contract trap alerts, while spoofed clone mints
+              remain strictly flagged. Cross-Pool Price Spread inspects{" "}
+              <code className="font-mono">top_pools</code> (checking{" "}
+              <code className="font-mono">base_token</code> vs{" "}
+              <code className="font-mono">quote_token</code> orientation across
+              active <code className="font-mono">&gt;=$10K</code> LP &amp; 24h
+              volume pools, 0 extra API calls) to flag venue dispersion.
             </li>
             <li>
               <strong>Top 20 Traders Breakdown (3 Groups):</strong> Separates{" "}

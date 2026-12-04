@@ -346,6 +346,55 @@ export function TokenAuditView({
               </div>
             </div>
           </div>
+
+          {audit.poolSpread &&
+          audit.poolSpread.activePoolCount >= 2 &&
+          audit.poolSpread.spreadPct !== null &&
+          audit.poolSpread.cheapestPool &&
+          audit.poolSpread.priciestPool ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2 text-xs tabular-nums">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                    audit.poolSpread.status === "wide"
+                      ? "border-rose-200 bg-rose-50 text-rose-700"
+                      : audit.poolSpread.status === "moderate"
+                        ? "border-amber-200 bg-amber-50 text-amber-800"
+                        : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                  }`}
+                >
+                  {audit.poolSpread.status === "wide"
+                    ? "Wide Spread"
+                    : audit.poolSpread.status === "moderate"
+                      ? "Moderate Gap"
+                      : "Tight Spread"}
+                </span>
+                <span className="font-bold text-[#181C2E]">
+                  Cross-pool spread: {audit.poolSpread.spreadPct.toFixed(2)}% (
+                  {audit.poolSpread.activePoolCount} active pools)
+                </span>
+              </div>
+              <span className="font-mono text-[11px] text-slate-600">
+                {audit.poolSpread.cheapestPool.poolName} (
+                {audit.poolSpread.cheapestPool.dexId}){" "}
+                {formatTokenPriceUsd(audit.poolSpread.cheapestPool.priceUsd)} vs{" "}
+                {audit.poolSpread.priciestPool.poolName} (
+                {audit.poolSpread.priciestPool.dexId}){" "}
+                {formatTokenPriceUsd(audit.poolSpread.priciestPool.priceUsd)}
+              </span>
+            </div>
+          ) : null}
+
+          {audit.assetProfile?.assetClass === "tokenized_equity" &&
+          audit.humanCount === 0 &&
+          audit.totalTradersAnalyzed > 0 ? (
+            <div className="rounded-xl border border-indigo-200 bg-[#EEF0FF]/70 px-3.5 py-2 text-[11px] font-medium text-[#181C2E]">
+              <strong>On-Chain Equity Note:</strong> Top-20 volume in tokenized
+              stocks is MM/arbitrage-dominated — use Cross-Pool Spread, LP depth,
+              and Verified Equity mint status for direct execution rather than
+              copy-trading Top 20.
+            </div>
+          ) : null}
         </div>
 
         {/* High-Contrast Dark Navy Pre-Buy Verdict Card */}

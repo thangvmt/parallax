@@ -162,6 +162,27 @@ export interface TokenPreBuyChecks {
   };
 }
 
+export interface PoolPriceQuote {
+  poolAddress: string;
+  poolName: string;
+  dexId: string;
+  priceUsd: number;
+  reserveUsd: number;
+  h24VolumeUsd: number;
+}
+
+export type CrossPoolSpreadStatus = "tight" | "moderate" | "wide" | "single_pool";
+
+export interface CrossPoolSpreadSummary {
+  status: CrossPoolSpreadStatus;
+  activePoolCount: number;
+  spreadBps: number | null;
+  spreadPct: number | null;
+  cheapestPool: PoolPriceQuote | null;
+  priciestPool: PoolPriceQuote | null;
+  headline: string;
+}
+
 export interface TokenAuditResult {
   tokenAddress: string;
   symbol: string;
@@ -185,6 +206,7 @@ export interface TokenAuditResult {
   degraded: boolean;
   missingSources: string[];
   assetProfile?: TokenAssetProfile;
+  poolSpread?: CrossPoolSpreadSummary;
   preBuyChecks: TokenPreBuyChecks;
   traders: ClassifiedTrader[];
 }
@@ -298,6 +320,72 @@ export const KNOWN_MANAGED_SOLANA_MINTS: Record<
     expectedManagedAuthority: true,
     issuerNote: "Anthropic - Backpack Securities tokenized equity (issuer-managed mint/freeze)",
   },
+  Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh: {
+    assetClass: "tokenized_equity",
+    cohortTag: "tokenized_equity",
+    expectedManagedAuthority: true,
+    issuerNote: "NVIDIA xStock tokenized equity (issuer-managed mint/freeze)",
+  },
+  XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB: {
+    assetClass: "tokenized_equity",
+    cohortTag: "tokenized_equity",
+    expectedManagedAuthority: true,
+    issuerNote: "Tesla xStock tokenized equity (issuer-managed mint/freeze)",
+  },
+  XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W: {
+    assetClass: "tokenized_equity",
+    cohortTag: "tokenized_equity",
+    expectedManagedAuthority: true,
+    issuerNote: "S&P 500 xStock tokenized equity (issuer-managed mint/freeze)",
+  },
+  XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp: {
+    assetClass: "tokenized_equity",
+    cohortTag: "tokenized_equity",
+    expectedManagedAuthority: true,
+    issuerNote: "Apple xStock tokenized equity (issuer-managed mint/freeze)",
+  },
+  Xs7ZdzSHLU9ftNJsii5fCeJhoRWSC32SQGzGQtePxNu: {
+    assetClass: "tokenized_equity",
+    cohortTag: "tokenized_equity",
+    expectedManagedAuthority: true,
+    issuerNote: "Coinbase xStock tokenized equity (issuer-managed mint/freeze)",
+  },
+  Xsa62P5mvPszXL1krVUnU5ar38bBSVcWAB6fmPCo5Zu: {
+    assetClass: "tokenized_equity",
+    cohortTag: "tokenized_equity",
+    expectedManagedAuthority: true,
+    issuerNote: "Meta xStock tokenized equity (issuer-managed mint/freeze)",
+  },
+  Xs3eBt7uRfJX8QUs4suhyU8p2M6DoUDrJyWBa8LLZsg: {
+    assetClass: "tokenized_equity",
+    cohortTag: "tokenized_equity",
+    expectedManagedAuthority: true,
+    issuerNote: "Amazon.com xStock tokenized equity (issuer-managed mint/freeze)",
+  },
+  XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN: {
+    assetClass: "tokenized_equity",
+    cohortTag: "tokenized_equity",
+    expectedManagedAuthority: true,
+    issuerNote: "Alphabet xStock tokenized equity (issuer-managed mint/freeze)",
+  },
+  XspzcW1PRtgf6Wj92HCiZdjzKCyFekVD8P5Ueh3dRMX: {
+    assetClass: "tokenized_equity",
+    cohortTag: "tokenized_equity",
+    expectedManagedAuthority: true,
+    issuerNote: "Microsoft xStock tokenized equity (issuer-managed mint/freeze)",
+  },
+  XsP7xzNPvEHS1m6qfanPUGjNmdnmsLKEoNAnHjdxxyZ: {
+    assetClass: "tokenized_equity",
+    cohortTag: "tokenized_equity",
+    expectedManagedAuthority: true,
+    issuerNote: "MicroStrategy xStock tokenized equity (issuer-managed mint/freeze)",
+  },
+  Xs8S1uUs1zvS2p7iwtsG3b6fkhpvmwz4GYU3gWAmWHZ: {
+    assetClass: "tokenized_equity",
+    cohortTag: "tokenized_equity",
+    expectedManagedAuthority: true,
+    issuerNote: "Nasdaq xStock tokenized equity (issuer-managed mint/freeze)",
+  },
 };
 
 export const KNOWN_PROTOCOL_SOLANA_MINTS: Record<string, string> = {
@@ -357,6 +445,17 @@ const CANONICAL_EXACT_TICKER_MINTS: Record<string, CanonicalMintRef[]> = {
   SPCXX: [{ mint: "Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8", symbol: "SPCXx", name: "SpaceX xStock", label: "Verified Equity" }],
   CRCLX: [{ mint: "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1", symbol: "CRCLx", name: "Circle xStock", label: "Verified Equity" }],
   ANT: [{ mint: "ANTBTZQ1EUuTxUs3tfeampxdqTWPHmwyJmcWj4xoAyNe", symbol: "ANT", name: "Anthropic - Backpack Securities", label: "Verified Equity" }],
+  NVDAX: [{ mint: "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh", symbol: "NVDAx", name: "NVIDIA xStock", label: "Verified Equity" }],
+  TSLAX: [{ mint: "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB", symbol: "TSLAx", name: "Tesla xStock", label: "Verified Equity" }],
+  SPYX: [{ mint: "XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W", symbol: "SPYx", name: "S&P 500 xStock", label: "Verified Equity" }],
+  AAPLX: [{ mint: "XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp", symbol: "AAPLx", name: "Apple xStock", label: "Verified Equity" }],
+  COINX: [{ mint: "Xs7ZdzSHLU9ftNJsii5fCeJhoRWSC32SQGzGQtePxNu", symbol: "COINx", name: "Coinbase xStock", label: "Verified Equity" }],
+  METAX: [{ mint: "Xsa62P5mvPszXL1krVUnU5ar38bBSVcWAB6fmPCo5Zu", symbol: "METAx", name: "Meta xStock", label: "Verified Equity" }],
+  AMZNX: [{ mint: "Xs3eBt7uRfJX8QUs4suhyU8p2M6DoUDrJyWBa8LLZsg", symbol: "AMZNx", name: "Amazon.com xStock", label: "Verified Equity" }],
+  GOOGLX: [{ mint: "XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN", symbol: "GOOGLx", name: "Alphabet xStock", label: "Verified Equity" }],
+  MSFTX: [{ mint: "XspzcW1PRtgf6Wj92HCiZdjzKCyFekVD8P5Ueh3dRMX", symbol: "MSFTx", name: "Microsoft xStock", label: "Verified Equity" }],
+  MSTRX: [{ mint: "XsP7xzNPvEHS1m6qfanPUGjNmdnmsLKEoNAnHjdxxyZ", symbol: "MSTRx", name: "MicroStrategy xStock", label: "Verified Equity" }],
+  QQQX: [{ mint: "Xs8S1uUs1zvS2p7iwtsG3b6fkhpvmwz4GYU3gWAmWHZ", symbol: "QQQx", name: "Nasdaq xStock", label: "Verified Equity" }],
   MET: [{ mint: "METvsvVRapdj9cFLzq4Tr43xK4tAjQfwX76z3n6mWQL", symbol: "MET", name: "Meteora", label: "Verified Protocol" }],
   CLOUD: [{ mint: "CLoUDKc4Ane7HeQcPpE3YHnznRxhMimJ4MyaUqyHFzAu", symbol: "CLOUD", name: "Cloud", label: "Verified Protocol" }],
   BP: [{ mint: "BPxxfRCXkUVhig4HS1Lh7kZqV6SPJhzfEk4x6fVBjPCy", symbol: "BP", name: "Backpack", label: "Verified Protocol" }],
@@ -391,6 +490,25 @@ export const CANONICAL_VERIFIED_MINTS_BY_QUERY: Record<string, CanonicalMintRef[
   METEORA: CANONICAL_EXACT_TICKER_MINTS.MET,
   SANCTUM: CANONICAL_EXACT_TICKER_MINTS.CLOUD,
   ANTHROPIC: CANONICAL_EXACT_TICKER_MINTS.ANT,
+  NVDA: CANONICAL_EXACT_TICKER_MINTS.NVDAX,
+  NVIDIA: CANONICAL_EXACT_TICKER_MINTS.NVDAX,
+  TSLA: CANONICAL_EXACT_TICKER_MINTS.TSLAX,
+  TESLA: CANONICAL_EXACT_TICKER_MINTS.TSLAX,
+  SPY: CANONICAL_EXACT_TICKER_MINTS.SPYX,
+  AAPL: CANONICAL_EXACT_TICKER_MINTS.AAPLX,
+  APPLE: CANONICAL_EXACT_TICKER_MINTS.AAPLX,
+  COINBASE: CANONICAL_EXACT_TICKER_MINTS.COINX,
+  META: CANONICAL_EXACT_TICKER_MINTS.METAX,
+  AMZN: CANONICAL_EXACT_TICKER_MINTS.AMZNX,
+  AMAZON: CANONICAL_EXACT_TICKER_MINTS.AMZNX,
+  GOOGL: CANONICAL_EXACT_TICKER_MINTS.GOOGLX,
+  GOOGLE: CANONICAL_EXACT_TICKER_MINTS.GOOGLX,
+  MSFT: CANONICAL_EXACT_TICKER_MINTS.MSFTX,
+  MICROSOFT: CANONICAL_EXACT_TICKER_MINTS.MSFTX,
+  MSTR: CANONICAL_EXACT_TICKER_MINTS.MSTRX,
+  QQQ: CANONICAL_EXACT_TICKER_MINTS.QQQX,
+  SPACEX: CANONICAL_EXACT_TICKER_MINTS.SPCXX,
+  CIRCLE: CANONICAL_EXACT_TICKER_MINTS.CRCLX,
 };
 
 export function getVerifiedAssetLabel(tokenAddress: string): string | null {
@@ -2048,6 +2166,134 @@ export function finalizeTokenPreBuyChecks(params: {
   };
 }
 
+/**
+ * Computes price dispersion across active CoinGecko-indexed Solana pools from
+ * `top_pools`, checking `base_token` vs `quote_token` orientation before reading
+ * USD prices and filtering out dust/spoof pools.
+ */
+export function computeCrossPoolSpread(
+  tokenAddress: string,
+  includedPools: MegafilterPoolItem[],
+  spotPriceUsd: number
+): CrossPoolSpreadSummary {
+  const targetId = `solana_${tokenAddress}`;
+  const byPool = new Map<string, PoolPriceQuote>();
+
+  for (const pool of includedPools) {
+    if (!pool?.attributes) continue;
+    const poolAddr =
+      typeof pool.attributes.address === "string" && pool.attributes.address.trim()
+        ? pool.attributes.address.trim()
+        : typeof pool.id === "string"
+          ? pool.id.replace(/^solana_/, "")
+          : "";
+    if (!poolAddr || byPool.has(poolAddr)) continue;
+
+    const baseId = pool.relationships?.base_token?.data?.id ?? "";
+    const quoteId = pool.relationships?.quote_token?.data?.id ?? "";
+    let rawPrice: number | null = null;
+    if (baseId === targetId) {
+      rawPrice = parseOptionalNum(pool.attributes.base_token_price_usd);
+    } else if (quoteId === targetId) {
+      rawPrice = parseOptionalNum(pool.attributes.quote_token_price_usd);
+    } else {
+      continue;
+    }
+
+    if (rawPrice === null || !Number.isFinite(rawPrice) || rawPrice <= 0) {
+      continue;
+    }
+
+    const reserveUsd = Math.max(0, parseNum(pool.attributes.reserve_in_usd));
+    const h24VolumeUsd = Math.max(0, parseNum(pool.attributes.volume_usd?.h24));
+    if (
+      reserveUsd < 10_000 ||
+      h24VolumeUsd < 10_000 ||
+      h24VolumeUsd < reserveUsd * 0.01
+    ) {
+      continue;
+    }
+
+    if (
+      spotPriceUsd > 0 &&
+      Math.abs(Math.log10(rawPrice / spotPriceUsd)) > Math.log10(10)
+    ) {
+      continue;
+    }
+
+    byPool.set(poolAddr, {
+      poolAddress: poolAddr,
+      poolName: sanitizeDisplayText(pool.attributes.name, poolAddr.slice(0, 8), 36),
+      dexId: sanitizeDisplayText(pool.relationships?.dex?.data?.id, "solana", 24),
+      priceUsd: rawPrice,
+      reserveUsd,
+      h24VolumeUsd,
+    });
+  }
+
+  const quotes = Array.from(byPool.values()).sort(
+    (a, b) => a.priceUsd - b.priceUsd
+  );
+
+  if (quotes.length < 2) {
+    const only = quotes[0] ?? null;
+    return {
+      status: "single_pool",
+      activePoolCount: quotes.length,
+      spreadBps: null,
+      spreadPct: null,
+      cheapestPool: only,
+      priciestPool: only,
+      headline:
+        quotes.length === 1
+          ? "Single active pool observed"
+          : "Insufficient active pools for spread check",
+    };
+  }
+
+  const cheapestPool = quotes[0];
+  const priciestPool = quotes[quotes.length - 1];
+  const spreadBps = Math.round(
+    ((priciestPool.priceUsd - cheapestPool.priceUsd) / cheapestPool.priceUsd) *
+      10_000
+  );
+  const spreadPct = Math.round((spreadBps / 100) * 100) / 100;
+
+  if (spreadBps >= 150) {
+    return {
+      status: "wide",
+      activePoolCount: quotes.length,
+      spreadBps,
+      spreadPct,
+      cheapestPool,
+      priciestPool,
+      headline: `Wide ${spreadPct.toFixed(2)}% cross-pool spread across ${quotes.length} active pools — route carefully`,
+    };
+  }
+
+  if (spreadBps >= 40) {
+    return {
+      status: "moderate",
+      activePoolCount: quotes.length,
+      spreadBps,
+      spreadPct,
+      cheapestPool,
+      priciestPool,
+      headline: `${spreadPct.toFixed(2)}% price gap across ${quotes.length} active pools — compare execution venue`,
+    };
+  }
+
+  return {
+    status: "tight",
+    activePoolCount: quotes.length,
+    spreadBps,
+    spreadPct,
+    cheapestPool,
+    priciestPool,
+    headline: `Tight cross-pool pricing (${spreadPct.toFixed(2)}% across ${quotes.length} active pools)`,
+  };
+}
+
 export function summarizeTokenAudit(params: {
   tokenAddress: string;
   tokenOverview: TokenOverviewResponse | null;
@@ -2229,6 +2475,11 @@ export function summarizeTokenAudit(params: {
   );
 
   const assetProfile = classifyTokenAssetProfile(params.tokenAddress);
+  const poolSpread = computeCrossPoolSpread(
+    params.tokenAddress,
+    includedPools,
+    priceUsd
+  );
   const makerBot = analyzePoolTradesForMakerBot(params.poolTrades);
   const cloneAndLiquidity = analyzeCopycatClones({
     tokenAddress: params.tokenAddress,
@@ -2306,6 +2557,7 @@ export function summarizeTokenAudit(params: {
       ? params.missingSources
       : [],
     assetProfile,
+    poolSpread,
     preBuyChecks,
     traders,
   };

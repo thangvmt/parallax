@@ -19,10 +19,13 @@ const forensics = await import(
 );
 
 const {
+  classifyTokenAssetProfile,
   classifyTopTrader,
+  computeCrossPoolSpread,
   computeNonLpTop10Pct,
   derivePoolFlowSummary,
   evaluateCopySizeCapacity,
+  getVerifiedAssetLabel,
   mergeOhlcvPoolData,
   parseCompareAddressesParam,
   rankComparedWallets,
@@ -2721,4 +2724,161 @@ test("Buy Entry vs Sell Exit split separates side medians and falls back cleanly
   assert.equal(fallbackStats.buyModeledCount, 1);
   assert.equal(fallbackStats.buyMedianDragBps, p30.buyMedianDragBps);
   assert.equal(fallbackStats.sellMedianDragBps, p30.sellMedianDragBps);
+});
+
+test("xStocks registry recognizes NVDAx/TSLAx/COINx equities while flagging spoofed NVDAx clones", () => {
+  const nvdaxMint = "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh";
+  const tslaxMint = "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB";
+  const coinxMint = "Xs7ZdzSHLU9ftNJsii5fCeJhoRWSC32SQGzGQtePxNu";
+  const spoofMint = "FakeNvdaxCloneMint11111111111111111111111111";
+
+  for (const mint of [nvdaxMint, tslaxMint, coinxMint]) {
+    const profile = classifyTokenAssetProfile(mint);
+    assert.equal(profile.assetClass, "tokenized_equity");
+    assert.equal(profile.expectedManagedAuthority, true);
+    assert.equal(getVerifiedAssetLabel(mint), "Verified Equity");
+  }
+
+  const legitAudit = summarizeTokenAudit({
+    tokenAddress: nvdaxMint,
+    tokenOverview: {
+      data: {
+        attributes: {
+          symbol: "NVDAx",
+          name: "NVIDIA xStock",
+          price_usd: "144.08",
+          market_cap_usd: "25000000",
+          volume_usd: { h24: "5264789" },
+          total_reserve_in_usd: "2442812",
+        },
+      },
+      included: [],
+    },
+    tokenInfo: {
+      data: {
+        attributes: {
+          symbol: "NVDAx",
+          name: "NVIDIA xStock",
+          gt_score: 84,
+          gt_verified: true,
+          mint_authority: "yes",
+          freeze_authority: "yes",
+          holders: { count: 12000 },
+        },
+      },
+    },
+    topHolders: null,
+    topTraders: null,
+    searchPools: { data: [] },
+  });
+  assert.equal(legitAudit.preBuyChecks.cloneAndLiquidity.status, "warn");
+  assert.match(
+    legitAudit.preBuyChecks.cloneAndLiquidity.headline,
+    /Bridge \/ Issuer-Managed Mint/
+  );
+
+  const spoofAudit = summarizeTokenAudit({
+    tokenAddress: spoofMint,
+    tokenOverview: {
+      data: {
+        attributes: {
+          symbol: "NVDAx",
+          name: "NVIDIA xStock",
+          price_usd: "0.02",
+          market_cap_usd: "400000",
+          volume_usd: { h24: "150000" },
+          total_reserve_in_usd: "25000",
+        },
+      },
+      included: [],
+    },
+    tokenInfo: {
+      data: {
+        attributes: {
+          symbol: "NVDAx",
+          name: "NVIDIA xStock",
+          gt_score: 40,
+          gt_verified: false,
+          mint_authority: "yes",
+          freeze_authority: "yes",
+          holders: { count: 120 },
+        },
+      },
+    },
+    topHolders: null,
+    topTraders: null,
+  });
+  assert.equal(spoofAudit.preBuyChecks.cloneAndLiquidity.status, "fail");
+});
+
+test("computeCrossPoolSpread handles base/quote orientation, filters dust LPs, and classifies spread tiers", () => {
+  const nvdaxMint = "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh";
+  const makePool = (addr, name, dex, baseMint, quoteMint, basePrice, quotePrice, reserve, h24Vol) => ({
+    id: `solana_${addr}`,
+    type: "pool",
+    attributes: {
+      address: addr,
+      name,
+      base_token_price_usd: String(basePrice),
+      quote_token_price_usd: String(quotePrice),
+      reserve_in_usd: String(reserve),
+      volume_usd: { h24: String(h24Vol) },
+    },
+    relationships: {
+      base_token: { data: { id: `solana_${baseMint}`, type: "token" } },
+      quote_token: { data: { id: `solana_${quoteMint}`, type: "token" } },
+      dex: { data: { id: dex, type: "dex" } },
+    },
+  });
+
+  // Base vs Quote orientation: SI/NVDAx has NVDAx as quote_token! Must read quote_token_price_usd (143.98), NOT base_token_price_usd (0.015).
+  // Dust pool (<$10K LP) with $200 price must be ignored.
+  const tightSpread = computeCrossPoolSpread(
+    nvdaxMint,
+    [
+      makePool("Pool1", "NVDAx / USDC", "raydium-clmm", nvdaxMint, "USDC", 144.08, 1.0, 2_442_812, 5_264_789),
+      makePool("Pool2", "SI / NVDAx", "raydium", "SIMint", nvdaxMint, 0.0149, 143.98, 478_824, 967_929),
+      makePool("PoolDust", "NVDAx / TINY", "orca", nvdaxMint, "TINY", 200.0, 1.0, 4_000, 15_000),
+    ],
+    144.08
+  );
+  assert.equal(tightSpread.activePoolCount, 2);
+  assert.equal(tightSpread.status, "tight");
+  assert.ok(tightSpread.spreadBps !== null && tightSpread.spreadBps < 20);
+  assert.equal(tightSpread.cheapestPool?.poolAddress, "Pool2");
+  assert.equal(tightSpread.priciestPool?.poolAddress, "Pool1");
+
+  // Moderate gap (~60 bps)
+  const modSpread = computeCrossPoolSpread(
+    nvdaxMint,
+    [
+      makePool("PoolA", "NVDAx / USDC", "raydium-clmm", nvdaxMint, "USDC", 144.00, 1.0, 2_000_000, 5_000_000),
+      makePool("PoolB", "NVDAx / SOL", "orca", nvdaxMint, "SOL", 144.86, 67.5, 400_000, 1_500_000),
+    ],
+    144.0
+  );
+  assert.equal(modSpread.status, "moderate");
+  assert.ok(modSpread.spreadBps !== null && modSpread.spreadBps >= 40 && modSpread.spreadBps < 150);
+
+  // Wide spread (~245 bps like COINx Orca $96.90 vs Raydium $99.28)
+  const coinxMint = "Xs7ZdzSHLU9ftNJsii5fCeJhoRWSC32SQGzGQtePxNu";
+  const wideSpread = computeCrossPoolSpread(
+    coinxMint,
+    [
+      makePool("CoinOrca", "COINx / SOL", "orca", coinxMint, "SOL", 96.90, 67.5, 120_474, 449_200),
+      makePool("CoinRay", "COINx / SOL", "raydium-clmm", coinxMint, "SOL", 99.28, 67.5, 84_937, 46_751),
+    ],
+    97.28
+  );
+  assert.equal(wideSpread.status, "wide");
+  assert.ok(wideSpread.spreadBps !== null && wideSpread.spreadBps >= 240);
+
+  // Single pool fallback
+  const single = computeCrossPoolSpread(
+    coinxMint,
+    [makePool("CoinOnly", "COINx / USDC", "raydium-clmm", coinxMint, "USDC", 97.28, 1.0, 795_900, 107_821)],
+    97.28
+  );
+  assert.equal(single.status, "single_pool");
+  assert.equal(single.spreadPct, null);
 });

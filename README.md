@@ -30,6 +30,7 @@
 2. **Relayer & Bot Filtering (`App Relayer Unmasking`):** Automatically detects shared app co-signers (such as `AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51`, `2.11M+` swaps across `10/30` pools) and multi-pool HFT/maker bots, with one-click Solana RPC `getTransaction (v1)` inspection to reveal underlying co-signers.
 3. **Fail-Closed Edge Guards:** Caps narrow single-token (`< 6h`) and low-sample (`< 5` swaps) wallets at amber `<= 68`, excludes synthetic/anomalous fills before trade slicing, verifies off-DEX inbound transfer dumping, and withholds green verdicts whenever upstream coverage is partial.
 4. **Read-Only Personal Self-Check:** Connect Phantom, Solflare, or Backpack via Solana Wallet Standard (with dedicated provider fallback) or paste any public Solana Base58 address to inspect your own copyability score or benchmark `Compare Me vs Whale` with **zero transaction signing or message approvals**.
+5. **On-Chain Equities (`xStocks`) & Cross-Pool Price Spread:** Audits 14 verified Solana tokenized stocks (`$NVDAx`, `$TSLAx`, `$SPYx`, `$AAPLx`, `$COINx`, `$METAx`, `$AMZNx`, `$GOOGLx`, `$MSFTx`, `$MSTRx`, `$QQQx`, `$SPCXx`, `$CRCLx`, `$ANT`) with issuer-managed authority recognition, anti-clone mint screening, and orientation-aware Cross-Pool Price Spread checks (`top_pools`).
 
 ---
 
