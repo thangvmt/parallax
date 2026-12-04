@@ -38,21 +38,35 @@ export function CleanWalletsView({
   onToggleCompare,
 }: CleanWalletsViewProps) {
   const [onlyHolding, setOnlyHolding] = useState(false);
-  const [hideTrump, setHideTrump] = useState(false);
+  const [hideTrump, setHideTrump] = useState(true);
   const [onlyMultiCoin, setOnlyMultiCoin] = useState(false);
   const [onlyMidSize, setOnlyMidSize] = useState(false);
+  const [sortMode, setSortMode] = useState<"holding_first" | "pnl">("holding_first");
   const [copiedType, setCopiedType] = useState<"addresses" | "gmgn" | string | null>(null);
 
   const stats = summary.watchlistStats;
   const hasMultiCoin = summary.cleanHumanWallets.some((w) => w.tokenCount >= 2);
 
   const filteredWallets = useMemo(() => {
-    return summary.cleanHumanWallets.filter((w) => {
+    const filtered = summary.cleanHumanWallets.filter((w) => {
       if (onlyHolding && !w.stillHolding) return false;
       if (hideTrump && w.isTrumpOnly) return false;
       if (onlyMultiCoin && w.tokenCount < 2) return false;
       if (onlyMidSize && w.totalRealizedPnlUsd >= 50_000) return false;
       return true;
+    });
+    return [...filtered].sort((a, b) => {
+      if (sortMode === "holding_first") {
+        if (a.stillHolding !== b.stillHolding) {
+          return a.stillHolding ? -1 : 1;
+        }
+        if (a.stillHolding && b.stillHolding) {
+          const holdDiff =
+            (b.remainingHoldingUsd ?? 0) - (a.remainingHoldingUsd ?? 0);
+          if (holdDiff !== 0) return holdDiff;
+        }
+      }
+      return b.totalRealizedPnlUsd - a.totalRealizedPnlUsd;
     });
   }, [
     summary.cleanHumanWallets,
@@ -60,6 +74,7 @@ export function CleanWalletsView({
     hideTrump,
     onlyMultiCoin,
     onlyMidSize,
+    sortMode,
   ]);
 
   async function copyText(text: string, tag: string) {
@@ -215,6 +230,20 @@ export function CleanWalletsView({
             >
               Realized PnL &lt; $50K
             </button>
+            <button
+              type="button"
+              onClick={() =>
+                setSortMode((m) => (m === "holding_first" ? "pnl" : "holding_first"))
+              }
+              title="Toggle sort between Holding First and Highest Realized PnL"
+              className={`rounded-lg border px-3 py-1.5 transition ${
+                sortMode === "holding_first"
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                  : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+              }`}
+            >
+              Sort: {sortMode === "holding_first" ? "Holding First" : "Highest PnL"}
+            </button>
           </div>
 
           <span className="text-xs font-semibold text-slate-500 tabular-nums">
@@ -236,7 +265,7 @@ export function CleanWalletsView({
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <th className="py-3 pl-5 pr-3">Wallet</th>
-                  <th className="py-3 px-3">Best Coin</th>
+                  <th className="py-3 px-3">Found in Pool</th>
                   <th className="py-3 px-3 text-right">Realized PnL</th>
                   <th className="py-3 px-3">On-Chain Holding (RPC)</th>
                   <th className="py-3 px-3 text-right whitespace-nowrap">Buys / Sells</th>
@@ -296,7 +325,7 @@ export function CleanWalletsView({
                           <button
                             type="button"
                             onClick={() => onSelectToken(w.bestTokenAddress)}
-                            className="font-bold text-[#4F5BFF] hover:underline text-xs"
+                            className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-bold text-slate-700 hover:border-[#4F5BFF] hover:bg-[#EEF0FF] hover:text-[#4F5BFF] transition"
                           >
                             {formatTicker(w.bestSymbol)}
                           </button>

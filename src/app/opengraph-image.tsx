@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { ImageResponse } from "next/og";
 
 export const alt = "Parallax — Solana Copy-Trade Forensics";
@@ -5,6 +7,11 @@ export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
 export default function Image() {
+  const logoBase64 = fs
+    .readFileSync(path.join(process.cwd(), "public", "parallax-logo.png"))
+    .toString("base64");
+  const logoDataUri = `data:image/png;base64,${logoBase64}`;
+
   return new ImageResponse(
     (
       <div
@@ -32,36 +39,14 @@ export default function Image() {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
-            <svg width="44" height="44" viewBox="0 0 36 36" fill="none">
-              <rect
-                x="1"
-                y="1"
-                width="34"
-                height="34"
-                rx="10"
-                fill="#151A2E"
-                stroke="rgba(255,255,255,0.22)"
-                strokeWidth="1.5"
-              />
-              <path
-                d="M8.5 11.5L20 7.5V22.5L8.5 26.5V11.5Z"
-                fill="rgba(52,211,153,0.32)"
-                stroke="#34D399"
-                strokeWidth="1.6"
-              />
-              <path
-                d="M15.5 13.5L27.5 9.5V24.5L15.5 28.5V13.5Z"
-                fill="#4F5BFF"
-                stroke="#818CF8"
-                strokeWidth="1.4"
-              />
-              <path
-                d="M10.5 22L25.5 14"
-                stroke="#FFFFFF"
-                strokeWidth="2"
-                strokeLinecap="round"
-              />
-            </svg>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={logoDataUri}
+              width={48}
+              height={48}
+              alt="Parallax"
+              style={{ width: "48px", height: "48px", borderRadius: "11px" }}
+            />
             <div style={{ display: "flex", flexDirection: "column" }}>
               <span
                 style={{
