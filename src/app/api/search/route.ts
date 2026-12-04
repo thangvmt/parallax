@@ -58,7 +58,26 @@ interface SearchCachePayload {
     | { error: string };
 }
 
-const searchCache = new CoalescedCache<SearchCachePayload>(200);
+function isValidSharedSearchPayload(value: unknown): value is SearchCachePayload {
+  if (!value || typeof value !== "object") return false;
+  const v = value as SearchCachePayload;
+  return (
+    v.status === 200 &&
+    v.cacheable === true &&
+    Boolean(
+      v.body &&
+        typeof v.body === "object" &&
+        "items" in v.body &&
+        Array.isArray(v.body.items)
+    )
+  );
+}
+
+const searchCache = new CoalescedCache<SearchCachePayload>(200, {
+  sharedNamespace: "search:v2",
+  sharedTtlSec: 120,
+  validateShared: isValidSharedSearchPayload,
+});
 const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/i;
 
 function isSkewedLiquidity(reserveUsd: number, h24VolumeUsd: number): boolean {

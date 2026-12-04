@@ -529,18 +529,110 @@ export class TtlCache<T> {
   }
 }
 
+export interface CoalescedCacheOptions<T> {
+  sharedNamespace?: string;
+  sharedTtlSec?: number;
+  maxSharedBytes?: number;
+  validateShared?: (value: unknown) => value is T;
+}
+
+export interface CoalescedCacheLoadResult<T> {
+  value: T;
+  cacheable: boolean;
+  ttlMs: number;
+  shareInRedis?: boolean;
+}
+
 export class CoalescedCache<T> {
   private readonly cache: TtlCache<T>;
   private readonly inFlight = new Map<string, Promise<T>>();
   private readonly maxInFlight = 200;
+  private readonly sharedNamespace?: string;
+  private readonly sharedTtlSec: number;
+  private readonly maxSharedBytes: number;
+  private readonly validateShared?: (value: unknown) => value is T;
 
-  constructor(maxEntries = 200) {
+  constructor(maxEntries = 200, options?: CoalescedCacheOptions<T>) {
     this.cache = new TtlCache<T>(maxEntries);
+    this.sharedNamespace = options?.sharedNamespace;
+    this.sharedTtlSec = options?.sharedTtlSec ?? 120;
+    this.maxSharedBytes = options?.maxSharedBytes ?? 220_000;
+    this.validateShared = options?.validateShared;
+  }
+
+  private getRedisKey(key: string): string | null {
+    if (!this.sharedNamespace) return null;
+    const encoded = encodeURIComponent(key).slice(0, 120);
+    return `parallax:cache:${this.sharedNamespace}:${encoded}`;
+  }
+
+  private async readSharedRedis(key: string): Promise<T | undefined> {
+    const redisKey = this.getRedisKey(key);
+    const creds = getUpstashCredentials();
+    if (!redisKey || !creds) {
+      return undefined;
+    }
+
+    try {
+      const cleanUrl = validateUpstashRestUrl(creds.url);
+      const res = await fetch(cleanUrl, {
+        method: "POST",
+        redirect: "error",
+        cache: "no-store",
+        headers: {
+          authorization: `Bearer ${creds.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(["GET", redisKey]),
+        signal: AbortSignal.timeout(900),
+      });
+      if (!res.ok) return undefined;
+      const json = (await res.json()) as { result?: unknown; error?: unknown } | null;
+      if (!json || json.error || typeof json.result !== "string") {
+        return undefined;
+      }
+      const parsed: unknown = JSON.parse(json.result);
+      if (this.validateShared && !this.validateShared(parsed)) {
+        return undefined;
+      }
+      return parsed as T;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async writeSharedRedis(key: string, value: T, ttlSec: number): Promise<void> {
+    const redisKey = this.getRedisKey(key);
+    const creds = getUpstashCredentials();
+    if (!redisKey || !creds || ttlSec <= 0) {
+      return;
+    }
+
+    try {
+      const serialized = JSON.stringify(value);
+      if (!serialized || Buffer.byteLength(serialized, "utf8") > this.maxSharedBytes) {
+        return;
+      }
+      const cleanUrl = validateUpstashRestUrl(creds.url);
+      await fetch(cleanUrl, {
+        method: "POST",
+        redirect: "error",
+        cache: "no-store",
+        headers: {
+          authorization: `Bearer ${creds.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(["SET", redisKey, serialized, "EX", Math.max(10, Math.round(ttlSec))]),
+        signal: AbortSignal.timeout(900),
+      });
+    } catch {
+      // L2 write errors must never break the live response path
+    }
   }
 
   async getOrRun(
     key: string,
-    loader: () => Promise<{ value: T; cacheable: boolean; ttlMs: number }>
+    loader: () => Promise<CoalescedCacheLoadResult<T>>
   ): Promise<T> {
     const cached = this.cache.get(key);
     if (cached !== undefined) {
@@ -554,9 +646,18 @@ export class CoalescedCache<T> {
 
     const runPromise = (async () => {
       try {
+        const sharedHit = await this.readSharedRedis(key);
+        if (sharedHit !== undefined) {
+          this.cache.set(key, sharedHit, Math.min(this.sharedTtlSec * 1_000, 45_000));
+          return sharedHit;
+        }
+
         const res = await loader();
         if (res.cacheable && res.ttlMs > 0) {
           this.cache.set(key, res.value, res.ttlMs);
+          if (res.shareInRedis ?? true) {
+            await this.writeSharedRedis(key, res.value, this.sharedTtlSec);
+          }
         }
         return res.value;
       } finally {

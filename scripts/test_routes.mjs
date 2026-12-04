@@ -1210,3 +1210,68 @@ test("walletRoute deduplicates multi-hop legs and fetches limit=1000 OHLCV acros
     else process.env.COINGECKO_API_KEY = prevKey;
   }
 });
+
+test("August B10: walletRoute rejects known or RPC-detected mints with 400 before burning CoinGecko quota", async () => {
+  const prevKey = process.env.COINGECKO_API_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.COINGECKO_API_KEY = "route-test-key";
+
+  let cgCalls = 0;
+  let rpcCalls = 0;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("coingecko.com")) {
+      cgCalls += 1;
+      return jsonRes({}, 500);
+    }
+    rpcCalls += 1;
+    return jsonRes({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        value: {
+          owner: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          executable: false,
+          data: {
+            parsed: {
+              type: "mint",
+              info: { mintAuthority: null, freezeAuthority: null },
+            },
+          },
+        },
+      },
+    });
+  };
+
+  try {
+    // 1) Known protocol/managed mint fails closed immediately (0 RPC, 0 CoinGecko)
+    const solMintRes = await walletRoute.GET(
+      makeMockRequest(`http://localhost/api/audit/wallet?address=${SOL_MINT}`, "203.0.113.88")
+    );
+    assert.equal(solMintRes.status, 400);
+    assert.equal(solMintRes.headers.get("cache-control"), "no-store");
+    assert.equal(cgCalls, 0);
+    assert.equal(rpcCalls, 0);
+
+    // 2) Arbitrary pump/memecoin mint detected via RPC rejects with 400 and 0 CoinGecko calls
+    const memecoinMintRes = await walletRoute.GET(
+      makeMockRequest(`http://localhost/api/audit/wallet?address=${TOKEN_MINT}`, "203.0.113.89")
+    );
+    assert.equal(memecoinMintRes.status, 400);
+    assert.equal(memecoinMintRes.headers.get("cache-control"), "no-store");
+    assert.equal(cgCalls, 0);
+    assert.equal(rpcCalls, 1);
+
+    // 3) Repeat probe hits L1 negative cache with 0 RPC and 0 CoinGecko calls
+    const repeatMintRes = await walletRoute.GET(
+      makeMockRequest(`http://localhost/api/audit/wallet?address=${TOKEN_MINT}`, "203.0.113.90")
+    );
+    assert.equal(repeatMintRes.status, 400);
+    assert.equal(cgCalls, 0);
+    assert.equal(rpcCalls, 1);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
+    else process.env.COINGECKO_API_KEY = prevKey;
+  }
+});

@@ -50,7 +50,28 @@ interface TrendingCachePayload {
   body: { items: TrendingPoolToken[]; xray: ApiXrayTrace[] } | { error: string };
 }
 
-const trendingCache = new CoalescedCache<TrendingCachePayload>(10);
+function isValidSharedTrendingPayload(
+  value: unknown
+): value is TrendingCachePayload {
+  if (!value || typeof value !== "object") return false;
+  const v = value as TrendingCachePayload;
+  return (
+    v.status === 200 &&
+    v.cacheable === true &&
+    Boolean(
+      v.body &&
+        typeof v.body === "object" &&
+        "items" in v.body &&
+        Array.isArray(v.body.items)
+    )
+  );
+}
+
+const trendingCache = new CoalescedCache<TrendingCachePayload>(10, {
+  sharedNamespace: "trending:v2",
+  sharedTtlSec: 90,
+  validateShared: isValidSharedTrendingPayload,
+});
 
 export async function GET(request: NextRequest) {
   const originCheck = checkSameOriginRequest(request);

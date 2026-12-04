@@ -119,13 +119,23 @@ export default function MethodPage() {
               ex-Top1 turns negative, the wallet receives a One-Hit Wonder penalty.
             </li>
             <li>
-              <strong>Measured Delay Est. (Unique Tx OHLCV Only):</strong> Delay
-              estimates (+10s, +30s, +60s, +3m) deduplicate multi-hop router legs
-              by <code className="font-mono">txHash</code> and use aligned
-              CoinGecko 1-minute pool candles only. Because 1m candles do not
-              capture exact sub-minute execution ticks, these are coarse candle
-              estimates; unmatched swaps display <em>No 1m candle</em> instead of
-              guessed constants.
+              <strong>Modeled Delay Cost (1m OHLCV Worst-Case Model):</strong>{" "}
+              Delay estimates (+10s, +30s, +60s, +3m) deduplicate multi-hop
+              router legs by <code className="font-mono">txHash</code> and build
+              a monotonic worst-case adverse-move model from CoinGecko 1-minute
+              pool candles plus a fixed{" "}
+              <code className="font-mono">35 bps (0.35%)</code> DEX/priority-fee
+              floor (+10s: 0.30 intrabar + 0.15 <code className="font-mono">c+1m</code>;
+              +30s: 0.65 + 0.45; +60s: <code className="font-mono">max(c+1m, 0.75 intrabar)</code>;
+              +3m: <code className="font-mono">max(c+3m, c+1m)</code>). We rank
+              using the <strong>median</strong> drag across aligned swaps so
+              one thin-pool outlier does not invert the comparison, while still
+              surfacing Tail Risk. When future <code className="font-mono">+1m</code>{" "}
+              or <code className="font-mono">+3m</code> candles are absent,
+              longer horizons stay <code className="font-mono">null</code>{" "}
+              (&ldquo;No candle&rdquo;) instead of being fabricated, and missing{" "}
+              <code className="font-mono">+1m</code> sub-minute rows are tagged{" "}
+              <em>1m Carry</em>.
             </li>
           </ul>
           <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-[#F2FCF6] p-3.5 text-xs text-emerald-900">
@@ -245,6 +255,13 @@ export default function MethodPage() {
               excludes pre-Sep 2023 tokens, native/wrapped SOL, and major stables.
             </li>
             <li>
+              • Wait/delay slippage depends on pool depth: in thin pools, a
+              large leader swap itself can shift the 1-minute candle range
+              (causing modeled drag to reflect leader market impact), and
+              reference dollar cost (<code className="font-mono">$500 / $1,000 / $5,000</code>)
+              scales linearly without simulating order-book depth.
+            </li>
+            <li>
               • Parallax heuristics filter observable onchain trap patterns and
               cannot guarantee profitability or predict future price action.
             </li>
@@ -261,11 +278,13 @@ export default function MethodPage() {
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
             API keys remain strictly server-side (<code className="font-mono">server-only</code>),
-            with CoinGecko host allowlists, redirect blocking, private RPC SSRF
-            rejection, per-IP rate limits, Upstash{" "}
-            <code className="font-mono">/multi-exec</code> budget metering, strict{" "}
-            <code className="font-mono">no-store</code> on demo &amp; degraded
-            paths, and CSP/security headers.
+            with Same-Origin enforcement across all proxy routes, CoinGecko host
+            allowlists, redirect blocking, private RPC SSRF rejection, per-IP rate
+            limits, Upstash <code className="font-mono">/multi-exec</code> budget
+            metering + server-side Redis response caching behind Same-Origin,{" "}
+            <code className="font-mono">private, max-age</code> cache headers on
+            healthy live responses, strict <code className="font-mono">no-store</code>{" "}
+            on demo, error &amp; degraded paths, and CSP/security headers.
           </p>
         </section>
       </main>

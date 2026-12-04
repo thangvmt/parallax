@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import type { ApiXrayTrace } from "@/lib/coingecko-types";
 import {
+  BASE_EXECUTION_FEE_BPS,
   BENCHMARK_MINTS,
   type LatencyPresetSeconds,
   type PreBuyCheckStatus,
@@ -140,16 +141,31 @@ export function WalletAuditView({
     audit.latencyPresets.find((p) => p.delaySec === selectedDelaySec) ??
     audit.latencyPresets[1];
 
+  const activeDragBps =
+    activePreset.medianDragBps ??
+    replaySummary.medianDragBps ??
+    activePreset.avgDragBps;
+  const activeDragPct =
+    activeDragBps !== null
+      ? Math.round((activeDragBps / 100) * 100) / 100
+      : activePreset.dragPct;
+  const activeMeanPct =
+    activePreset.avgDragBps !== null
+      ? Math.round((activePreset.avgDragBps / 100) * 100) / 100
+      : null;
+
   const curvePoints = useMemo(() => {
+    const baseFeePct = BASE_EXECUTION_FEE_BPS / 100;
     const pts: Array<{
       delaySec: LatencyPresetSeconds | null;
       label: string;
       dragPct: number;
-    }> = [{ delaySec: null, label: "+0s (Wallet)", dragPct: 0 }];
+    }> = [{ delaySec: null, label: "+0s (0.35% fee)", dragPct: baseFeePct }];
     for (const sec of DELAY_OPTIONS) {
       const p = audit.latencyPresets.find((x) => x.delaySec === sec);
-      if (p && p.dragPct !== null) {
-        pts.push({ delaySec: sec, label: p.label, dragPct: p.dragPct });
+      const valPct = p?.medianDragPct ?? p?.dragPct ?? null;
+      if (p && valPct !== null) {
+        pts.push({ delaySec: sec, label: p.label, dragPct: valPct });
       }
     }
     return pts;
@@ -164,9 +180,28 @@ export function WalletAuditView({
   }, [curvePoints]);
 
   const estimatedDragDollars =
-    activePreset.avgDragBps !== null
-      ? Math.round((copySizeUsd * activePreset.avgDragBps) / 10_000)
+    activeDragBps !== null
+      ? Math.round((copySizeUsd * activeDragBps) / 10_000)
       : null;
+
+  const mixCounts = useMemo(() => {
+    let buy = audit.cadence.buyTxCount;
+    let sell = audit.cadence.sellTxCount;
+    let distinct = audit.cadence.distinctTokenCount;
+    let latestTs = audit.cadence.latestTradeAt ?? null;
+    if (buy === undefined || sell === undefined || distinct === undefined) {
+      const uniq = summarizeUniqueTradeReplays(audit.replays, 30).uniqueReplays;
+      buy = uniq.filter((r) => r.kind === "buy").length;
+      sell = uniq.filter((r) => r.kind === "sell").length;
+      distinct = new Set(
+        uniq.map((r) => r.tokenAddress).filter((a) => a && !BENCHMARK_MINTS.has(a))
+      ).size;
+      if (!latestTs && uniq[0]?.timestamp) {
+        latestTs = uniq[0].timestamp;
+      }
+    }
+    return { buy, sell, distinct, latestTs };
+  }, [audit.cadence, audit.replays]);
 
   const toneColors =
     audit.verdictTone === "green"
@@ -253,7 +288,7 @@ export function WalletAuditView({
       item: audit.preCopyChecks.cadenceAndFunding,
     },
     {
-      title: "4. Measured Delay Cost (1m OHLCV Only)",
+      title: "4. Modeled Delay Cost (1m Candles, Worst-Case)",
       item: audit.preCopyChecks.measuredDelay,
     },
   ];
@@ -413,14 +448,16 @@ export function WalletAuditView({
 
             <div>
               <div className="text-3xl font-extrabold text-rose-400">
-                {activePreset.dragPct !== null
-                  ? `-${activePreset.dragPct.toFixed(2)}%`
+                {activeDragPct !== null
+                  ? `-${activeDragPct.toFixed(2)}%`
                   : "N/A"}
               </div>
               <div className="text-xs font-medium text-slate-300 mt-0.5">
-                {audit.uniqueMeasuredTxCount > 0
-                  ? `${activePreset.label} 1m Est (n=${audit.uniqueMeasuredTxCount} txs)`
-                  : `${activePreset.label} No 1m Candles`}
+                {audit.uniqueMeasuredTxCount > 0 && activeDragPct !== null
+                  ? `${activePreset.label} Median Modeled (n=${audit.uniqueMeasuredTxCount} txs)`
+                  : audit.uniqueMeasuredTxCount > 0
+                    ? `${activePreset.label} No ${activePreset.label} Candles`
+                    : `${activePreset.label} No 1m Candles`}
               </div>
             </div>
           </div>
@@ -446,6 +483,36 @@ export function WalletAuditView({
                 {formatCompactUsd(audit.portfolio.totalValueUsd)}
               </span>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 pt-2.5 text-[11px] text-slate-300">
+            <span>
+              <strong className="text-slate-400 font-semibold">Last Active:</strong>{" "}
+              <span className="font-mono">
+                {mixCounts.latestTs
+                  ? `${mixCounts.latestTs.replace("T", " ").slice(0, 16)} UTC`
+                  : "None in window"}
+              </span>
+            </span>
+            <span>
+              <strong className="text-slate-400 font-semibold">Recent Mix:</strong>{" "}
+              <span className="font-mono">
+                {mixCounts.buy}B / {mixCounts.sell}S
+              </span>
+              {mixCounts.buy > 0 && mixCounts.sell === 0 ? (
+                <span className="ml-1.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                  Buy-only sample
+                </span>
+              ) : mixCounts.sell > 0 && mixCounts.buy === 0 ? (
+                <span className="ml-1.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                  Sell-only sample
+                </span>
+              ) : null}
+            </span>
+            <span>
+              <strong className="text-slate-400 font-semibold">Tokens Traded:</strong>{" "}
+              <span className="font-mono">{mixCounts.distinct}</span>
+            </span>
           </div>
 
           {/* Relayer Unmask Action */}
@@ -553,12 +620,12 @@ export function WalletAuditView({
           ) : null}
         </div>
 
-        {/* Measured Latency Controls + Forensic Signals */}
+        {/* Modeled Latency Controls + Forensic Signals */}
         <div className="ceramic-card rounded-[22px] p-6 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
-                <Clock className="h-3.5 w-3.5 text-[#4F5BFF]" /> Measured Copy Delay
+                <Clock className="h-3.5 w-3.5 text-[#4F5BFF]" /> Modeled Copy Delay (1m Candles)
               </span>
               <span className="font-mono text-[11px] text-slate-500">
                 {audit.uniqueMeasuredTxCount} / {audit.uniqueRecentTxCount} txs OHLCV 1m
@@ -568,6 +635,7 @@ export function WalletAuditView({
             <div className="grid grid-cols-4 gap-2">
               {DELAY_OPTIONS.map((sec) => {
                 const p = audit.latencyPresets.find((x) => x.delaySec === sec);
+                const valPct = p?.medianDragPct ?? p?.dragPct ?? null;
                 const active = selectedDelaySec === sec;
                 return (
                   <button
@@ -584,9 +652,7 @@ export function WalletAuditView({
                       {p?.label ?? `+${sec}s`}
                     </div>
                     <div className="text-[11px] font-semibold opacity-80">
-                      {p?.dragPct !== null && p?.dragPct !== undefined
-                        ? `-${p.dragPct.toFixed(1)}%`
-                        : "N/A"}
+                      {valPct !== null ? `-${valPct.toFixed(1)}%` : "N/A"}
                     </div>
                   </button>
                 );
@@ -840,19 +906,19 @@ export function WalletAuditView({
         </div>
       </section>
 
-      {/* Copy-Delay Reality Curve */}
+      {/* Copy-Delay Model Curve */}
       <section className="ceramic-card rounded-[22px] p-5 sm:p-6 space-y-4 tabular-nums">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-extrabold text-[#181C2E]">
-              Copy-Delay Execution Curve
+              Copy-Delay Model Curve (Worst-Case 1m Candles)
             </h3>
             <p className="text-xs text-slate-500">
-              How much entry/exit price you lose vs. the original wallet as execution delay grows (+0s to +3m)
+              Modeled adverse entry/exit drag vs. wallet fill across discrete delay presets (+0s 0.35% fee floor to +3m, worst-case model · discrete presets, not linear time).
             </p>
           </div>
           <span className="rounded-full bg-[#EEF0FF] border border-indigo-200 px-3 py-1 font-mono text-[11px] font-bold text-[#4F5BFF]">
-            {audit.uniqueMeasuredTxCount} / {audit.uniqueRecentTxCount} unique swaps measured (1m OHLCV)
+            {audit.uniqueMeasuredTxCount} / {audit.uniqueRecentTxCount} unique swaps aligned (1m OHLCV)
           </span>
         </div>
 
@@ -979,7 +1045,9 @@ export function WalletAuditView({
                                   : "fill-rose-600"
                             }`}
                           >
-                            {isZero ? "0.0%" : `-${pt.dragPct.toFixed(2)}%`}
+                            {isZero
+                              ? `-${(BASE_EXECUTION_FEE_BPS / 100).toFixed(2)}%`
+                              : `-${pt.dragPct.toFixed(2)}%`}
                           </text>
                           <text
                             x={pt.x}
@@ -1002,31 +1070,31 @@ export function WalletAuditView({
             <div className="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-1">
               <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Selected ({activePreset.label} on ${copySizeUsd.toLocaleString("en-US")})
+                  Selected Median ({activePreset.label} on ${copySizeUsd.toLocaleString("en-US")})
                 </div>
                 <div className="mt-1 flex items-baseline justify-between gap-2">
                   <span className="text-lg font-extrabold text-rose-600">
-                    {activePreset.dragPct !== null
-                      ? `-${activePreset.dragPct.toFixed(2)}%`
+                    {activeDragPct !== null
+                      ? `-${activeDragPct.toFixed(2)}%`
                       : "N/A"}
                   </span>
-                  <span className="font-mono text-xs font-bold text-slate-700">
-                    {formatDragDollarCost(copySizeUsd, activePreset.avgDragBps)} / trade
+                  <span className="font-mono text-xs font-bold text-slate-700 whitespace-nowrap shrink-0">
+                    {formatDragDollarCost(copySizeUsd, activeDragBps)} / trade
                   </span>
                 </div>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Median Fill Drag ({activePreset.label})
+                  Mean &amp; Best Swap ({activePreset.label})
                 </div>
                 <div className="mt-1 flex items-baseline justify-between gap-2">
                   <span className="text-lg font-extrabold text-[#181C2E]">
-                    {replaySummary.medianDragBps !== null
-                      ? `-${(replaySummary.medianDragBps / 100).toFixed(2)}%`
+                    {activeMeanPct !== null
+                      ? `-${activeMeanPct.toFixed(2)}%`
                       : "N/A"}
                   </span>
-                  <span className="font-mono text-[11px] text-slate-500">
+                  <span className="font-mono text-[11px] text-slate-500 whitespace-nowrap shrink-0">
                     {replaySummary.best
                       ? `best -${(replaySummary.best.dragBps / 100).toFixed(2)}%`
                       : `n=${replaySummary.measuredCount}`}
@@ -1123,7 +1191,7 @@ export function WalletAuditView({
                   <th className="py-3 px-3 text-right">
                     {activePreset.label} Copy Price
                   </th>
-                  <th className="py-3 px-3 text-right">Measured Drag</th>
+                  <th className="py-3 px-3 text-right">Modeled Drag</th>
                   <th className="py-3 px-3 text-right">
                     Est. Cost (${copySizeUsd.toLocaleString("en-US")})
                   </th>
@@ -1211,21 +1279,48 @@ export function WalletAuditView({
                         {formatDragDollarCost(copySizeUsd, dragBps)}
                       </td>
                       <td className="py-3 pl-3 pr-6 text-right">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                            r.matchMode === "ohlcv_1m"
-                              ? "bg-[#EEF0FF] text-[#4F5BFF]"
-                              : r.matchMode === "unmeasured"
-                                ? "bg-slate-100 text-slate-500"
-                                : "bg-amber-50 text-amber-700"
-                          }`}
-                        >
-                          {r.matchMode === "ohlcv_1m"
-                            ? "OHLCV 1m"
-                            : r.matchMode === "unmeasured"
-                              ? "No 1m candle"
-                              : "Unpriced"}
-                        </span>
+                        {(() => {
+                          const candleRes = r.candleResolutionBySec?.[selectedDelaySec];
+                          if (r.matchMode === "ohlcv_1m") {
+                            if (candleRes === "carry_forward") {
+                              return (
+                                <span
+                                  title="Used trade-minute candle close because +1m candle was absent"
+                                  className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-800"
+                                >
+                                  1m Carry
+                                </span>
+                              );
+                            }
+                            if (candleRes === "missing") {
+                              return (
+                                <span
+                                  title={`Future candle for ${activePreset.label} was missing`}
+                                  className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600"
+                                >
+                                  No {activePreset.label} candle
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="rounded-full bg-[#EEF0FF] px-2.5 py-0.5 text-[11px] font-bold text-[#4F5BFF]">
+                                1m Exact
+                              </span>
+                            );
+                          }
+                          if (r.matchMode === "unmeasured") {
+                            return (
+                              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-500">
+                                No 1m candle
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700">
+                              Unpriced
+                            </span>
+                          );
+                        })()}
                       </td>
                     </tr>
                   );

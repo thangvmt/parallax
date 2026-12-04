@@ -346,8 +346,9 @@ export async function exportWalletReceiptPng(
     audit.latencyPresets.find((p) => p.delaySec === selectedDelaySec) ??
     audit.latencyPresets[1];
 
+  const dragPct = preset.medianDragPct ?? preset.dragPct;
   const dragPctText =
-    preset.dragPct !== null ? `-${preset.dragPct.toFixed(2)}%` : "No candle";
+    dragPct !== null ? `-${dragPct.toFixed(2)}%` : "No candle";
   const exTop1Text = formatCompactUsd(audit.exTop1.realizedPnlExTop1Usd, true);
   const scoreHeadline =
     audit.copyabilityScore !== null
@@ -404,9 +405,9 @@ export async function exportWalletReceiptPng(
         (audit.exTop1.realizedPnlExTop1Usd ?? 0) > 0 ? "#34D399" : "#FBBF24",
     },
     {
-      label: `OHLCV ${preset.label} EST (n=${audit.uniqueMeasuredTxCount})`,
+      label: `1M MODELED ${preset.label} (n=${audit.uniqueMeasuredTxCount})`,
       val: dragPctText,
-      color: preset.dragPct !== null ? "#F87171" : "#94A3B8",
+      color: dragPct !== null ? "#F87171" : "#94A3B8",
     },
     {
       label: "INBOUND FUNDED SELLS",

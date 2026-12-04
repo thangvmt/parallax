@@ -458,20 +458,145 @@ export const KNOWN_AUTOMATED_BOTS: Record<string, KnownOperatorInfo> = {
     label: "Multi-Token Automated Bot",
     kind: "repeat_bot",
     canUnmaskRelayer: false,
-    totalSwaps: 19_143,
+    totalSwaps: 19_178,
+  },
+  "2NVzrXBBLYeSYdSqvDR71KkMBAtkArp1cMbVBj7FjJ85": {
+    label: "Multi-Token Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 282_963,
+  },
+  AY8hKzMQva6otqqDU7DZVF2rFLK7VHt9NRKq9kY2Hwvr: {
+    label: "Multi-Token Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 6_429,
+  },
+  "3H9LVHarjBoZ2YPEsgFbVD1zuERCGwfp4AeyHoHsFSEC": {
+    label: "Multi-Token Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 3_077,
+  },
+  "81cyWDnEL5PoSEkdeHcbEwBvgCPTs3Lq4RXtrTC2FpS4": {
+    label: "Burst-Cadence Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 2_746,
+  },
+  "3JansGYQpHfPTVi4Q4b26pfH7zyj6S8ZbT2K1puXPsyj": {
+    label: "Multi-Token Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 4_528,
+  },
+  DNLFULTWBTkpfwpXZeMA7ckMbQntHuLqxZq6RH6xnaji: {
+    label: "Multi-Token Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 2_630,
+  },
+  "257NW6dpsweSLuWuCzn2NhYmwRKkZ152me9h7hxZwqJr": {
+    label: "Burst-Cadence Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 1_092,
+  },
+  "7Di42mhPAkuWpWV9Wpu1C5GNMYVftzYcJiw9eArmxgH3": {
+    label: "Multi-Token Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 2_470,
+  },
+  "2aKJam4z1fNcdTY4JCQoFAZ4As5kUMJCWxhesujozBqs": {
+    label: "Burst-Cadence Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 1_076,
+  },
+  EqiFgyNw6kgrmYstWyrP8VjKhka7XEmKTZzHSmwpr1Zb: {
+    label: "Multi-Token Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 25_275,
+  },
+  VJSDW6S74YXR4rRR9P4xwhMvLZJQMhrUb8XMFirUsy1: {
+    label: "Multi-Token Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 43_863,
+  },
+  AuPp4YTMTyqxYXQnHc5KUc6pUuCSsHQpBJhgnD45yqrf: {
+    label: "Multi-Token Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 7_738,
+  },
+  "6M8veUzgjRH9uEbKs8JFjLoAcTcZKfJ6WCWdUsahwp7F": {
+    label: "Multi-Token Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 7_131,
+  },
+  DqpBbRozamFgjixAoQy6aUUh4ueZZcMnyfNRKagMofMM: {
+    label: "Burst-Cadence Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 1_974,
+  },
+  GFEiwBRnFPcHj7XgV6izo8Qpx6KoqEp9LKHSqy4L8mRs: {
+    label: "Multi-Token Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 2_279,
+  },
+  "6zLffsScmCYnKh78LtteTA53zCQ9WSrEuCMiHVzBU3LR": {
+    label: "Burst-Cadence Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 2_674,
+  },
+  "9Mxii8yyhJreryi1PsGUSjBQ4ENtiAijdHeUHKTGWQp8": {
+    label: "Burst-Cadence Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 198,
+  },
+  "4xbeoxDPTUeiaAvt5afxNtLHPYqUW7Xb3X4sK8sMvCqQ": {
+    label: "Multi-Token Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 3_749,
+  },
+  ERjCjBRinnL5zGgURC2DneErtqzojV7oNHhqiGnHcXW1: {
+    label: "Multi-Token Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 3_835,
+  },
+  "9SbpRzApy9ruStXLPXNsAqEHKrF3jPKLxSEyQ9monnsB": {
+    label: "Burst-Cadence Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 338,
   },
 };
 
 export type LatencyPresetSeconds = 10 | 30 | 60 | 180;
+export type CandleResolutionStatus = "exact" | "carry_forward" | "missing";
 
 export interface LatencyPresetSummary {
   delaySec: LatencyPresetSeconds;
   label: string;
   avgDragBps: number | null;
+  medianDragBps?: number | null;
+  medianDragPct?: number | null;
   dragPct: number | null;
   estimatedCostPer1000Usd: number | null;
   ohlcvMatchedCount: number;
   modeledCount: number;
+  exactCandleCount?: number;
+  carryForwardCount?: number;
 }
 
 export interface TradeLatencyReplay {
@@ -488,6 +613,7 @@ export interface TradeLatencyReplay {
   matchMode: "ohlcv_1m" | "unmeasured" | "unpriced";
   delayedPriceBySec: Record<LatencyPresetSeconds, number | null>;
   dragBpsBySec: Record<LatencyPresetSeconds, number | null>;
+  candleResolutionBySec?: Record<LatencyPresetSeconds, CandleResolutionStatus>;
 }
 
 export interface OhlcvPoolData {
@@ -559,6 +685,11 @@ export interface WalletCadenceSummary {
   estimatedTradesPerDay: number | null;
   totalLifetimeSwaps: number;
   hasBurst: boolean;
+  buyTxCount?: number;
+  sellTxCount?: number;
+  distinctTokenCount?: number;
+  latestTradeAt?: string | null;
+  isSmallRecentSample?: boolean;
 }
 
 export interface WalletAuditResult {
@@ -636,7 +767,7 @@ const LATENCY_PRESETS: Array<{ delaySec: LatencyPresetSeconds; label: string }> 
   { delaySec: 60, label: "+60s" },
   { delaySec: 180, label: "+3m" },
 ];
-const BASE_EXECUTION_FEE_BPS = 35;
+export const BASE_EXECUTION_FEE_BPS = 35;
 const BASE58_REGEX = /^[1-9A-HJ-NP-Za-km-z]+$/;
 
 export function parseNum(value: string | number | null | undefined): number {
@@ -2230,6 +2361,26 @@ export interface PrimaryOhlcvWindowTarget {
 }
 
 /**
+ * Filter out anomalous/malformed trades BEFORE slicing the recent 20-leg window so
+ * fetch targets and replay scoring always operate on the exact same trade slice.
+ */
+export function selectRecentValidWalletTrades(
+  rawTrades: WalletTradeItem[] | null | undefined,
+  limit = 20
+): WalletTradeItem[] {
+  if (!Array.isArray(rawTrades) || limit <= 0) {
+    return [];
+  }
+  return rawTrades
+    .filter(
+      (t): t is WalletTradeItem =>
+        Boolean(t && typeof t === "object" && t.attributes) &&
+        !t.attributes.is_anomalous
+    )
+    .slice(0, limit);
+}
+
+/**
  * Deduplicate multi-hop swap legs into 1 primary leg per unique tx, then
  * partition each pool's primary legs into 15-hour 1m-OHLCV clusters ranked
  * by tx count and USD volume.
@@ -2249,13 +2400,13 @@ export function selectPrimaryOhlcvWindows(
     volumeUsd: number;
   }
 
-  const recent = rawTrades.slice(0, 20);
+  const recent = selectRecentValidWalletTrades(rawTrades, 20);
   const primaryByTx = new Map<string, PrimaryLegEntry>();
 
   for (let idx = 0; idx < recent.length; idx += 1) {
     const item = recent[idx];
     const a = item?.attributes;
-    if (!a || a.is_anomalous || typeof a.pool_address !== "string") continue;
+    if (!a || typeof a.pool_address !== "string") continue;
     const poolAddress = a.pool_address.trim();
     if (!poolAddress) continue;
     const epochSec = Math.floor(Date.parse(a.block_timestamp) / 1_000);
@@ -2443,8 +2594,10 @@ function findOhlcvWindow(
   tradeEpochSec: number
 ): {
   c0: OhlcvCandleTuple;
-  c1: OhlcvCandleTuple;
-  c3: OhlcvCandleTuple;
+  c1: OhlcvCandleTuple | null;
+  c3: OhlcvCandleTuple | null;
+  hasExactC1: boolean;
+  hasExactC3: boolean;
 } | null {
   if (candleMap.size === 0 || !Number.isFinite(tradeEpochSec)) {
     return null;
@@ -2454,10 +2607,15 @@ function findOhlcvWindow(
   if (!c0) {
     return null;
   }
-  const c1 = candleMap.get(bucketSec + 60) ?? c0;
-  const c3 =
-    candleMap.get(bucketSec + 180) ?? candleMap.get(bucketSec + 120) ?? c1;
-  return { c0, c1, c3 };
+  const c1 = candleMap.get(bucketSec + 60) ?? null;
+  const c3 = candleMap.get(bucketSec + 180) ?? null;
+  return {
+    c0,
+    c1,
+    c3,
+    hasExactC1: Boolean(c1),
+    hasExactC3: Boolean(c3),
+  };
 }
 
 function computeDelayedTradeOutcome(
@@ -2466,19 +2624,28 @@ function computeDelayedTradeOutcome(
   tradeSecIntoMinute: number,
   ohlcvWindow: {
     c0: OhlcvCandleTuple;
-    c1: OhlcvCandleTuple;
-    c3: OhlcvCandleTuple;
+    c1: OhlcvCandleTuple | null;
+    c3: OhlcvCandleTuple | null;
+    hasExactC1: boolean;
+    hasExactC3: boolean;
   } | null
 ): {
   matchMode: "ohlcv_1m" | "unmeasured" | "unpriced";
   delayedPriceBySec: Record<LatencyPresetSeconds, number | null>;
   dragBpsBySec: Record<LatencyPresetSeconds, number | null>;
+  candleResolutionBySec: Record<LatencyPresetSeconds, CandleResolutionStatus>;
 } {
   if (basePrice === null || !Number.isFinite(basePrice) || basePrice <= 0) {
     return {
       matchMode: "unpriced",
       delayedPriceBySec: { 10: null, 30: null, 60: null, 180: null },
       dragBpsBySec: { 10: null, 30: null, 60: null, 180: null },
+      candleResolutionBySec: {
+        10: "missing",
+        30: "missing",
+        60: "missing",
+        180: "missing",
+      },
     };
   }
 
@@ -2486,8 +2653,8 @@ function computeDelayedTradeOutcome(
 
   if (ohlcvWindow) {
     const [, , high0, low0, close0] = ohlcvWindow.c0;
-    const close1 = ohlcvWindow.c1[4] ?? close0;
-    const close3 = ohlcvWindow.c3[4] ?? close1;
+    const close1 = ohlcvWindow.c1 ? (ohlcvWindow.c1[4] ?? close0) : close0;
+    const close3 = ohlcvWindow.c3 ? (ohlcvWindow.c3[4] ?? close1) : null;
 
     // Require close0 within 5x of trade fill price to guarantee same-token alignment
     const scaleAligned =
@@ -2518,7 +2685,7 @@ function computeDelayedTradeOutcome(
               basePrice + 0.75 * Math.max(0, effHigh0 - basePrice)
             );
           } else {
-            adversePrice = Math.max(basePrice, close3, close1);
+            adversePrice = Math.max(basePrice, close3 ?? close1, close1);
           }
           const moveBps = ((adversePrice - basePrice) / basePrice) * 10_000;
           return Math.min(
@@ -2543,7 +2710,7 @@ function computeDelayedTradeOutcome(
               basePrice - 0.75 * Math.max(0, basePrice - effLow0)
             );
           } else {
-            adversePrice = Math.min(basePrice, close3, close1);
+            adversePrice = Math.min(basePrice, close3 ?? close1, close1);
           }
           const moveBps =
             ((basePrice - Math.max(adversePrice, 0)) / basePrice) * 10_000;
@@ -2556,13 +2723,21 @@ function computeDelayedTradeOutcome(
 
       const b10 = rawBps(10);
       const b30 = Math.max(b10, rawBps(30));
-      const b60 = Math.max(b30, rawBps(60));
-      const b180 = Math.max(b60, rawBps(180));
+      const b60 = ohlcvWindow.hasExactC1 ? Math.max(b30, rawBps(60)) : null;
+      const b180 = ohlcvWindow.hasExactC3
+        ? Math.max(b60 ?? b30, rawBps(180))
+        : null;
 
-      const applyBps = (bps: number) =>
-        isBuy
-          ? basePrice * (1 + bps / 10_000)
-          : basePrice * Math.max(0.05, 1 - bps / 10_000);
+      const applyBps = (bps: number | null) =>
+        bps === null
+          ? null
+          : isBuy
+            ? basePrice * (1 + bps / 10_000)
+            : basePrice * Math.max(0.05, 1 - bps / 10_000);
+
+      const subMinuteRes: CandleResolutionStatus = ohlcvWindow.hasExactC1
+        ? "exact"
+        : "carry_forward";
 
       return {
         matchMode: "ohlcv_1m",
@@ -2573,6 +2748,12 @@ function computeDelayedTradeOutcome(
           60: applyBps(b60),
           180: applyBps(b180),
         },
+        candleResolutionBySec: {
+          10: subMinuteRes,
+          30: subMinuteRes,
+          60: ohlcvWindow.hasExactC1 ? "exact" : "missing",
+          180: ohlcvWindow.hasExactC3 ? "exact" : "missing",
+        },
       };
     }
   }
@@ -2582,6 +2763,12 @@ function computeDelayedTradeOutcome(
     matchMode: "unmeasured",
     dragBpsBySec: { 10: null, 30: null, 60: null, 180: null },
     delayedPriceBySec: { 10: null, 30: null, 60: null, 180: null },
+    candleResolutionBySec: {
+      10: "missing",
+      30: "missing",
+      60: "missing",
+      180: "missing",
+    },
   };
 }
 
@@ -2835,14 +3022,7 @@ export function simulateWalletCopyLatency(params: {
       };
     });
 
-  const rawTrades = (
-    Array.isArray(params.walletTrades?.data) ? params.walletTrades.data : []
-  ).filter(
-    (t) =>
-      Boolean(t && typeof t === "object" && t.attributes) &&
-      !t.attributes.is_anomalous
-  );
-  const recentTrades = rawTrades.slice(0, 20);
+  const recentTrades = selectRecentValidWalletTrades(params.walletTrades?.data, 20);
 
   // Track sold non-benchmark tokens (latest sell timestamp + sold amount) for transfer matching
   const soldStatsByToken = new Map<
@@ -2948,13 +3128,14 @@ export function simulateWalletCopyLatency(params: {
       matchMode: outcome.matchMode,
       delayedPriceBySec: outcome.delayedPriceBySec,
       dragBpsBySec: outcome.dragBpsBySec,
+      candleResolutionBySec: outcome.candleResolutionBySec,
     };
   });
 
   const ohlcvReplays = replays.filter(
     (r) => r.matchMode === "ohlcv_1m" && r.dragBpsBySec[10] !== null
   );
-  // Deduplicate multi-leg router splits sharing one txHash before averaging slippage presets
+  // Deduplicate multi-leg router splits sharing one txHash before modeling slippage presets
   const uniqueOhlcvByTx = new Map<string, TradeLatencyReplay>();
   for (let idx = 0; idx < ohlcvReplays.length; idx += 1) {
     const r = ohlcvReplays[idx];
@@ -2979,37 +3160,63 @@ export function simulateWalletCopyLatency(params: {
   const unmeasuredTrades = replays.filter(
     (r) => r.matchMode === "unmeasured"
   ).length;
-  const modeledTrades = 0;
+  // All aligned 1m-OHLCV swaps use the worst-case delay model; unmatched legs stay null
+  const modeledTrades = ohlcvMatchedTrades;
   const pricedReplays = replays.filter((r) => r.matchMode !== "unpriced");
 
-  // Average entry drag strictly across deduplicated unique transactions matched to real 1m OHLCV
+  // Summarize modeled drag (median primary + mean fallback) strictly across aligned 1m OHLCV txs
   const latencyPresets: LatencyPresetSummary[] = LATENCY_PRESETS.map(
     ({ delaySec, label }) => {
-      if (uniqueOhlcvReplays.length === 0) {
+      const validValues = uniqueOhlcvReplays
+        .map((r) => r.dragBpsBySec[delaySec])
+        .filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+        .sort((a, b) => a - b);
+
+      const exactCandleCount = uniqueOhlcvReplays.filter(
+        (r) => r.candleResolutionBySec?.[delaySec] === "exact"
+      ).length;
+      const carryForwardCount = uniqueOhlcvReplays.filter(
+        (r) => r.candleResolutionBySec?.[delaySec] === "carry_forward"
+      ).length;
+
+      if (validValues.length === 0) {
         return {
           delaySec,
           label,
           avgDragBps: null,
+          medianDragBps: null,
+          medianDragPct: null,
           dragPct: null,
           estimatedCostPer1000Usd: null,
           ohlcvMatchedCount: 0,
           modeledCount: 0,
+          exactCandleCount: 0,
+          carryForwardCount: 0,
         };
       }
+
       const avgDragBps = Math.round(
-        uniqueOhlcvReplays.reduce(
-          (acc, r) => acc + (r.dragBpsBySec[delaySec] ?? 0),
-          0
-        ) / uniqueOhlcvReplays.length
+        validValues.reduce((acc, v) => acc + v, 0) / validValues.length
       );
+      const mid = Math.floor(validValues.length / 2);
+      const medianDragBps =
+        validValues.length % 2 === 1
+          ? validValues[mid]
+          : Math.round((validValues[mid - 1] + validValues[mid]) / 2);
+      const medianDragPct = Math.round((medianDragBps / 100) * 100) / 100;
+
       return {
         delaySec,
         label,
         avgDragBps,
-        dragPct: Math.round((avgDragBps / 100) * 100) / 100,
-        estimatedCostPer1000Usd: Math.round((1000 * avgDragBps) / 10_000),
+        medianDragBps,
+        medianDragPct,
+        dragPct: medianDragPct,
+        estimatedCostPer1000Usd: Math.round((1000 * medianDragBps) / 10_000),
         ohlcvMatchedCount: ohlcvMatchedTrades,
-        modeledCount: 0,
+        modeledCount: validValues.length,
+        exactCandleCount,
+        carryForwardCount,
       };
     }
   );
@@ -3063,6 +3270,8 @@ export function simulateWalletCopyLatency(params: {
 
   const fillCoverageRatio =
     uniqueRecentTxCount > 0 ? uniqueMeasuredTxCount / uniqueRecentTxCount : 0;
+  const hasZeroFillCoverage =
+    uniqueRecentTxCount > 0 && uniqueMeasuredTxCount === 0;
   const hasLowFillCoverage =
     uniqueRecentTxCount > 0 &&
     uniqueMeasuredTxCount > 0 &&
@@ -3105,7 +3314,11 @@ export function simulateWalletCopyLatency(params: {
         : `Pool 1m OHLCV (${ohlcvUsablePools}/${ohlcvRequested} pools matched)`
     );
   }
-  if (hasLowFillCoverage) {
+  if (hasZeroFillCoverage) {
+    missingSources.push(
+      `1m OHLCV Fill Coverage (0/${uniqueRecentTxCount} unique txs matched)`
+    );
+  } else if (hasLowFillCoverage) {
     missingSources.push(
       `1m OHLCV Fill Coverage (${uniqueMeasuredTxCount}/${uniqueRecentTxCount} unique txs)`
     );
@@ -3156,6 +3369,32 @@ export function simulateWalletCopyLatency(params: {
           ? `${Math.max(1, Math.round(spanSeconds / 60))}m`
           : `${(spanSeconds / 3_600).toFixed(1)}h`;
 
+  const uniqueRecentReplays = summarizeUniqueTradeReplays(replays, 30).uniqueReplays;
+  let buyTxCount = 0;
+  let sellTxCount = 0;
+  const distinctTokenAddrs = new Set<string>();
+  let latestTradeMs = -1;
+  let latestTradeAt: string | null = null;
+  for (const r of uniqueRecentReplays) {
+    if (r.kind === "buy") buyTxCount += 1;
+    else if (r.kind === "sell") sellTxCount += 1;
+    if (r.tokenAddress && !BENCHMARK_MINTS.has(r.tokenAddress)) {
+      distinctTokenAddrs.add(r.tokenAddress);
+    }
+    const ms = Date.parse(r.timestamp);
+    if (Number.isFinite(ms) && ms > latestTradeMs) {
+      latestTradeMs = ms;
+      latestTradeAt = r.timestamp;
+    }
+  }
+  const distinctTokenCount = distinctTokenAddrs.size;
+  const isSmallRecentSample = Boolean(
+    uniqueRecentTxCount >= 5 &&
+      distinctTokenCount === 1 &&
+      spanSeconds !== null &&
+      spanSeconds < 3_600
+  );
+
   const cadence: WalletCadenceSummary = {
     uniqueTxCount: txTimestampsMs.length,
     spanHours,
@@ -3166,6 +3405,11 @@ export function simulateWalletCopyLatency(params: {
       effectiveOperator?.totalSwaps ?? 0
     ),
     hasBurst,
+    buyTxCount,
+    sellTxCount,
+    distinctTokenCount,
+    latestTradeAt,
+    isSmallRecentSample,
   };
 
   const buildPreCopyChecks = (
@@ -3187,6 +3431,12 @@ export function simulateWalletCopyLatency(params: {
             detail:
               "6+ distinct tx swaps fired under 2 minutes — fast execution required.",
           }
+        : isSmallRecentSample
+          ? {
+              status: "warn",
+              headline: "Narrow 1-token sample (verify cadence)",
+              detail: `${uniqueRecentTxCount} unique txs in ${formattedSpanLabel} on 1 token only — too narrow to confirm repeatable human copyability.`,
+            }
         : replays.length === 0 && cadence.totalLifetimeSwaps === 0
           ? {
               status: "unavailable",
@@ -3272,15 +3522,16 @@ export function simulateWalletCopyLatency(params: {
               detail: "Too few recent unique swaps to compute time span.",
             };
 
-    const drag30Val = latencyPresets.find((p) => p.delaySec === 30)?.avgDragBps ?? null;
+    const preset30 = latencyPresets.find((p) => p.delaySec === 30);
+    const drag30Val = preset30?.medianDragBps ?? preset30?.avgDragBps ?? null;
     const measuredDelay: PreCopyCheckItem = overrideMeasuredDelay
       ? overrideMeasuredDelay
       : uniqueRecentTxCount === 0
         ? {
             status: "unavailable",
-            headline: "No recent swaps to measure delay",
+            headline: "No recent swaps to model delay",
             detail:
-              "0 recent DEX swaps returned in CoinGecko's live window; latency drag cannot be measured.",
+              "0 recent DEX swaps returned in CoinGecko's live window; latency drag cannot be modeled.",
           }
         : uniqueMeasuredTxCount === 0 || drag30Val === null
           ? {
@@ -3291,13 +3542,13 @@ export function simulateWalletCopyLatency(params: {
           : hasLowFillCoverage
             ? {
                 status: drag30Val >= 400 ? "fail" : "warn",
-                headline: `+30s 1m-candle est: -${(drag30Val / 100).toFixed(2)}% (low sample n=${uniqueMeasuredTxCount}/${uniqueRecentTxCount} txs)`,
+                headline: `+30s median modeled drag: -${(drag30Val / 100).toFixed(2)}% (low sample n=${uniqueMeasuredTxCount}/${uniqueRecentTxCount} txs)`,
                 detail: `Only ${uniqueMeasuredTxCount} of ${uniqueRecentTxCount} unique txs matched 1m OHLCV candles (${Math.round(fillCoverageRatio * 100)}%). Green status withheld until >=40% of recent txs match.`,
               }
             : {
                 status: drag30Val >= 400 ? "fail" : drag30Val >= 275 ? "warn" : "pass",
-                headline: `+30s 1m-candle est: -${(drag30Val / 100).toFixed(2)}% (n=${uniqueMeasuredTxCount}/${uniqueRecentTxCount} txs)`,
-                detail: `Estimated strictly from aligned CoinGecko 1m pool candles (${unmeasuredTrades} unmeasured legs excluded).`,
+                headline: `+30s median modeled drag: -${(drag30Val / 100).toFixed(2)}% (n=${uniqueMeasuredTxCount}/${uniqueRecentTxCount} txs)`,
+                detail: `Modeled worst-case drag (incl. 35 bps fee floor) from aligned CoinGecko 1m pool candles (${unmeasuredTrades} unmatched legs excluded).`,
               };
 
     return {
@@ -3328,7 +3579,7 @@ export function simulateWalletCopyLatency(params: {
       );
     } else {
       insufficientFlags.push(
-        "Recent DEX swaps lacked valid USD fill pricing to measure execution delay"
+        "Recent DEX swaps lacked valid USD fill pricing to model execution delay"
       );
     }
     if (inboundFundedSymbols.length > 0) {
@@ -3404,22 +3655,27 @@ export function simulateWalletCopyLatency(params: {
     flags.push("Negative lifetime realized PnL on Solana");
   }
 
-  const drag30 = latencyPresets.find((p) => p.delaySec === 30)?.avgDragBps ?? null;
+  const preset30Summary = latencyPresets.find((p) => p.delaySec === 30);
+  const drag30 =
+    preset30Summary?.medianDragBps ?? preset30Summary?.avgDragBps ?? null;
   if (drag30 !== null) {
     if (drag30 >= 400) {
       score -= 22;
       scoreBreakdown.push({
-        label: "Severe +30s OHLCV drag",
+        label: "Severe +30s modeled drag (worst-case 1m model)",
         delta: -22,
       });
       flags.push(
-        `Severe +30s measured slippage drag (${(drag30 / 100).toFixed(2)}% across ${uniqueMeasuredTxCount} unique txs)`
+        `Severe +30s modeled median drag (-${(drag30 / 100).toFixed(2)}% across ${uniqueMeasuredTxCount} unique txs)`
       );
     } else if (drag30 >= 275) {
       score -= 10;
-      scoreBreakdown.push({ label: "Elevated +30s OHLCV drag", delta: -10 });
+      scoreBreakdown.push({
+        label: "Elevated +30s modeled drag (worst-case 1m model)",
+        delta: -10,
+      });
       flags.push(
-        `Elevated +30s measured slippage drag (${(drag30 / 100).toFixed(2)}% across ${uniqueMeasuredTxCount} unique txs)`
+        `Elevated +30s modeled median drag (-${(drag30 / 100).toFixed(2)}% across ${uniqueMeasuredTxCount} unique txs)`
       );
     }
   }
@@ -3474,6 +3730,10 @@ export function simulateWalletCopyLatency(params: {
     });
     flags.push(
       "High-frequency burst detected (6+ distinct tx swaps under 2 minutes)"
+    );
+  } else if (isSmallRecentSample && !isAutomatedOperator) {
+    flags.push(
+      `Narrow recent sample (${uniqueRecentTxCount} txs in ${formattedSpanLabel}, 1 token only) — verify repeat behavior before copying`
     );
   }
 
@@ -3629,9 +3889,11 @@ export interface WalletCompareEntry {
   rank: number;
   eligibleWinner: boolean;
   copyabilityScore: number | null;
+  delayAdjustedScore?: number | null;
   verdictTone: WalletAuditResult["verdictTone"];
   verdictLabel: string;
   selectedDelayDragBps: number | null;
+  selectedDelayMeanDragBps?: number | null;
   selectedDelayDragPct: number | null;
   worstTradeDragBps: number | null;
   worstTradeSymbol: string | null;
@@ -3666,10 +3928,18 @@ function getCompareToneRank(tone: WalletAuditResult["verdictTone"]): number {
   }
 }
 
+function dragPenaltyForBps(dragBps: number | null): number {
+  if (dragBps === null || !Number.isFinite(dragBps)) return 0;
+  if (dragBps >= 400) return 22;
+  if (dragBps >= 275) return 10;
+  return 0;
+}
+
 /**
  * Ranks 2-3 audited Solana wallets head-to-head for manual copy-trading at
- * `delaySec`. Fail-closed: automated operators, shared relayers, unverified
- * neutral wallets, and red (<45) wallets are never crowned as a winner.
+ * `delaySec` using median modeled drag. Fail-closed: automated operators, shared
+ * relayers, degraded wallets, red (<45) wallets, and wallets lacking 1m candle
+ * data at `delaySec` are never crowned as a winner.
  */
 export function rankComparedWallets(
   audits: WalletAuditResult[],
@@ -3683,16 +3953,66 @@ export function rankComparedWallets(
     deduped.push(audit);
   }
 
-  const rawEntries: WalletCompareEntry[] = deduped.map((audit) => {
+  const delayLabel = formatDelayPresetLabel(delaySec);
+
+  const rawEntries: Array<
+    WalletCompareEntry & { _sortTone: WalletAuditResult["verdictTone"] }
+  > = deduped.map((audit) => {
+    const preset30 = audit.latencyPresets.find((p) => p.delaySec === 30);
+    const summary30 = summarizeUniqueTradeReplays(audit.replays, 30);
+    const drag30Bps =
+      preset30?.medianDragBps ?? summary30.medianDragBps ?? preset30?.avgDragBps ?? null;
+
     const preset = audit.latencyPresets.find((p) => p.delaySec === delaySec);
     const replaySummary = summarizeUniqueTradeReplays(audit.replays, delaySec);
+    const selectedDelayDragBps =
+      preset?.medianDragBps ?? replaySummary.medianDragBps ?? preset?.avgDragBps ?? null;
+    const selectedDelayMeanDragBps = preset?.avgDragBps ?? null;
+    const selectedDelayDragPct =
+      selectedDelayDragBps !== null
+        ? Math.round((selectedDelayDragBps / 100) * 100) / 100
+        : preset?.dragPct ?? null;
+
+    let delayAdjustedScore: number | null = audit.copyabilityScore;
+    let effectiveTone = audit.verdictTone;
+    if (
+      audit.copyabilityScore !== null &&
+      !audit.knownOperator &&
+      !audit.coverage.degraded &&
+      selectedDelayDragBps !== null
+    ) {
+      const shifted = Math.max(
+        5,
+        Math.min(
+          98,
+          audit.copyabilityScore +
+            dragPenaltyForBps(drag30Bps) -
+            dragPenaltyForBps(selectedDelayDragBps)
+        )
+      );
+      const isOneHitCapped =
+        audit.exTop1.isOneHitWonder &&
+        audit.exTop1.realizedPnlExTop1Usd !== null &&
+        audit.exTop1.realizedPnlExTop1Usd <= 0;
+      delayAdjustedScore = isOneHitCapped ? Math.min(68, shifted) : shifted;
+      if (effectiveTone !== "neutral") {
+        effectiveTone =
+          delayAdjustedScore >= 70
+            ? "green"
+            : delayAdjustedScore >= 45
+              ? "amber"
+              : "red";
+      }
+    }
+
     const eligibleWinner =
       audit.copyabilityScore !== null &&
       audit.copyabilityScore >= 45 &&
       audit.verdictTone !== "red" &&
       audit.verdictTone !== "neutral" &&
       !audit.knownOperator &&
-      !audit.coverage.degraded;
+      !audit.coverage.degraded &&
+      selectedDelayDragBps !== null;
 
     let disqualifyReason: string | null = null;
     if (audit.knownOperator) {
@@ -3707,6 +4027,8 @@ export function rankComparedWallets(
         audit.coverage.missingSources.length > 0
           ? `Incomplete coverage (${audit.coverage.missingSources[0]})`
           : "Incomplete verification coverage";
+    } else if (selectedDelayDragBps === null) {
+      disqualifyReason = `No 1m candle data at ${delayLabel}`;
     } else if (audit.verdictTone === "red" || audit.copyabilityScore < 45) {
       disqualifyReason = "Uncopyable / high-risk verdict (<45/100)";
     }
@@ -3716,10 +4038,12 @@ export function rankComparedWallets(
       rank: 0,
       eligibleWinner,
       copyabilityScore: audit.copyabilityScore,
+      delayAdjustedScore,
       verdictTone: audit.verdictTone,
       verdictLabel: audit.verdictLabel,
-      selectedDelayDragBps: preset?.avgDragBps ?? null,
-      selectedDelayDragPct: preset?.dragPct ?? null,
+      selectedDelayDragBps,
+      selectedDelayMeanDragBps,
+      selectedDelayDragPct,
       worstTradeDragBps: replaySummary.worst?.dragBps ?? null,
       worstTradeSymbol: replaySummary.worst?.tokenSymbol ?? null,
       exTop1PnlUsd: audit.exTop1.realizedPnlExTop1Usd,
@@ -3727,6 +4051,7 @@ export function rankComparedWallets(
       uniqueMeasuredTxCount: audit.uniqueMeasuredTxCount,
       uniqueRecentTxCount: audit.uniqueRecentTxCount,
       disqualifyReason,
+      _sortTone: effectiveTone,
     };
   });
 
@@ -3735,11 +4060,11 @@ export function rankComparedWallets(
       return a.eligibleWinner ? -1 : 1;
     }
     const toneDiff =
-      getCompareToneRank(b.verdictTone) - getCompareToneRank(a.verdictTone);
+      getCompareToneRank(b._sortTone) - getCompareToneRank(a._sortTone);
     if (toneDiff !== 0) return toneDiff;
 
-    const scoreA = a.copyabilityScore ?? -1;
-    const scoreB = b.copyabilityScore ?? -1;
+    const scoreA = a.delayAdjustedScore ?? a.copyabilityScore ?? -1;
+    const scoreB = b.delayAdjustedScore ?? b.copyabilityScore ?? -1;
     if (scoreB !== scoreA) return scoreB - scoreA;
 
     const dragA = a.selectedDelayDragBps ?? Number.POSITIVE_INFINITY;
@@ -3757,12 +4082,15 @@ export function rankComparedWallets(
     return a.walletAddress.localeCompare(b.walletAddress);
   });
 
-  const entries = rawEntries.map((entry, idx) => ({
-    ...entry,
-    rank: idx + 1,
-  }));
+  const entries: WalletCompareEntry[] = rawEntries.map((raw, idx) => {
+    const { _sortTone, ...entry } = raw;
+    void _sortTone;
+    return {
+      ...entry,
+      rank: idx + 1,
+    };
+  });
 
-  const delayLabel = formatDelayPresetLabel(delaySec);
   if (entries.length === 0) {
     return {
       delaySec,
@@ -3790,19 +4118,21 @@ export function rankComparedWallets(
     winnerReason = `Only clean copyable candidate (${top.copyabilityScore}/100 ${top.verdictLabel}); other compared wallet(s) disqualified (${entries[1].disqualifyReason}).`;
   } else {
     const runner = entries[1];
+    const topScore = top.delayAdjustedScore ?? top.copyabilityScore;
+    const runnerScore = runner.delayAdjustedScore ?? runner.copyabilityScore;
     const parts = [
-      `Highest Copyability (${top.copyabilityScore} vs ${runner.copyabilityScore}/100, ${top.verdictLabel})`,
+      `Highest Copyability at ${delayLabel} (${topScore} vs ${runnerScore}/100, ${top.verdictLabel})`,
     ];
     if (
       top.selectedDelayDragPct !== null &&
       runner.selectedDelayDragPct !== null
     ) {
       parts.push(
-        `-${top.selectedDelayDragPct.toFixed(2)}% vs -${runner.selectedDelayDragPct.toFixed(2)}% drag at ${delayLabel}`
+        `-${top.selectedDelayDragPct.toFixed(2)}% vs -${runner.selectedDelayDragPct.toFixed(2)}% median modeled drag`
       );
     } else if (top.selectedDelayDragPct !== null) {
       parts.push(
-        `measured -${top.selectedDelayDragPct.toFixed(2)}% drag at ${delayLabel}`
+        `modeled -${top.selectedDelayDragPct.toFixed(2)}% median drag at ${delayLabel}`
       );
     }
     if (top.verdictTone === "green" && runner.verdictTone === "amber") {

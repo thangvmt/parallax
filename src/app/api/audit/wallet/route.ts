@@ -14,6 +14,8 @@ import {
   toXrayTrace,
 } from "@/lib/coingecko";
 import {
+  KNOWN_MANAGED_SOLANA_MINTS,
+  KNOWN_PROTOCOL_SOLANA_MINTS,
   type OhlcvPoolData,
   type SourceStatus,
   type WalletAuditResult,
@@ -51,7 +53,21 @@ interface CachedWalletPayload {
   body: { audit: WalletAuditResult; xray: ApiXrayTrace[] } | { error: string };
 }
 
-const walletCache = new CoalescedCache<CachedWalletPayload>(150);
+function isValidSharedWalletPayload(value: unknown): value is CachedWalletPayload {
+  if (!value || typeof value !== "object") return false;
+  const v = value as CachedWalletPayload;
+  return (
+    v.status === 200 &&
+    v.cacheable === true &&
+    Boolean(v.body && typeof v.body === "object" && "audit" in v.body)
+  );
+}
+
+const walletCache = new CoalescedCache<CachedWalletPayload>(150, {
+  sharedNamespace: "wallet:v2",
+  sharedTtlSec: 120,
+  validateShared: isValidSharedWalletPayload,
+});
 
 function classifyRejection(reason: unknown): {
   status: SourceStatus;
@@ -117,6 +133,16 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  if (KNOWN_MANAGED_SOLANA_MINTS[address] || KNOWN_PROTOCOL_SOLANA_MINTS[address]) {
+    return noStoreJson(
+      {
+        error:
+          "This address is a Solana token mint, not a wallet. Run Token Audit instead.",
+      },
+      400
+    );
+  }
+
   try {
     const result = await walletCache.getOrRun(address, async () => {
       const releaseSlot = acquireAuditSlot();
@@ -137,38 +163,37 @@ export async function GET(request: NextRequest) {
 
       try {
         const deadlineMs = Date.now() + 23_000;
-        const phase1Deadline = Math.min(deadlineMs, Date.now() + 14_000);
-        const rpcDeadline = Math.min(deadlineMs, Date.now() + 3_500);
-        const encodedAddr = encodeURIComponent(address);
+        const rpcDeadline = Math.min(deadlineMs, Date.now() + 2_200);
+        const rpcAccount = await inspectSolanaAccount(address, rpcDeadline);
 
-        const [pnlRes, tradesRes, transfersRes, balancesRes, rpcRes] =
-          await Promise.allSettled([
-            getSolanaWalletPnl(address, 30, { deadlineMs: phase1Deadline }),
-            getSolanaWalletTrades(address, { deadlineMs: phase1Deadline }),
-            getSolanaWalletTransfers(address, { deadlineMs: phase1Deadline }),
-            getSolanaWalletBalances(address, { deadlineMs: phase1Deadline }),
-            inspectSolanaAccount(address, rpcDeadline),
-          ]);
-
-        if (
-          rpcRes.status === "fulfilled" &&
-          (rpcRes.value.kind === "mint" || rpcRes.value.kind === "program")
-        ) {
+        if (rpcAccount.kind === "mint" || rpcAccount.kind === "program") {
           return {
-            cacheable: false,
-            ttlMs: 0,
+            cacheable: true,
+            shareInRedis: false,
+            ttlMs: 120_000,
             value: {
               status: 400,
               cacheable: false,
               body: {
                 error:
-                  rpcRes.value.kind === "mint"
+                  rpcAccount.kind === "mint"
                     ? "This address is a Solana token mint, not a wallet. Run Token Audit instead."
                     : "This address is an executable Solana program, not a trader wallet.",
               },
             },
           };
         }
+
+        const phase1Deadline = Math.min(deadlineMs, Date.now() + 14_000);
+        const encodedAddr = encodeURIComponent(address);
+
+        const [pnlRes, tradesRes, transfersRes, balancesRes] =
+          await Promise.allSettled([
+            getSolanaWalletPnl(address, 30, { deadlineMs: phase1Deadline }),
+            getSolanaWalletTrades(address, { deadlineMs: phase1Deadline }),
+            getSolanaWalletTransfers(address, { deadlineMs: phase1Deadline }),
+            getSolanaWalletBalances(address, { deadlineMs: phase1Deadline }),
+          ]);
 
         const xray: ApiXrayTrace[] = [];
 

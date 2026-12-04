@@ -30,7 +30,22 @@ interface ResolveResult {
   programRejected?: boolean;
 }
 
-const resolveCache = new CoalescedCache<ResolveResult>(500);
+function isValidSharedResolveResult(value: unknown): value is ResolveResult {
+  if (!value || typeof value !== "object") return false;
+  const v = value as ResolveResult;
+  return (
+    (v.kind === "token" || v.kind === "wallet") &&
+    v.degraded === false &&
+    !v.emptyAccount &&
+    !v.programRejected
+  );
+}
+
+const resolveCache = new CoalescedCache<ResolveResult>(500, {
+  sharedNamespace: "resolve:v2",
+  sharedTtlSec: 300,
+  validateShared: isValidSharedResolveResult,
+});
 
 export async function GET(request: NextRequest) {
   const originCheck = checkSameOriginRequest(request);

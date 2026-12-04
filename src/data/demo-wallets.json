@@ -771,7 +771,7 @@
         },
         "flags": [
           "Not a trader: FOMO App Relayer Co-Signer co-signs orders for many app users across 10 pools.",
-          "Severe +30s measured slippage drag (4.69% across 5 unique txs)",
+          "Severe +30s modeled slippage drag (4.69% across 5 unique txs)",
           "High-frequency burst detected (6+ distinct tx swaps under 2 minutes)"
         ],
         "scoreBreakdown": [
@@ -828,7 +828,7 @@
           "measuredDelay": {
             "status": "fail",
             "headline": "+30s 1m-candle est: -4.69% (n=5/8 txs)",
-            "detail": "Estimated strictly from aligned CoinGecko 1m pool candles (11 unmeasured legs excluded)."
+            "detail": "Modeled worst-case drag (incl. 35 bps fee floor) from aligned CoinGecko 1m pool candles (11 unmatched legs excluded)."
           }
         },
         "lifetime": {

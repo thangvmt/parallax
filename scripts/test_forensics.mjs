@@ -454,12 +454,12 @@ test("OHLCV 1m latency simulation handles exact timestamp lookup, missing gaps, 
   });
 
   assert.equal(result.ohlcvMatchedTrades, 6);
-  assert.equal(result.modeledTrades, 0);
+  assert.equal(result.modeledTrades, 6);
   assert.equal(result.unmeasuredTrades, 1);
   assert.equal(result.replays[6].matchMode, "unmeasured");
   assert.equal(result.replays[6].dragBpsBySec[30], null);
   assert.equal(result.latencyPresets[1].ohlcvMatchedCount, 6);
-  assert.equal(result.latencyPresets[1].modeledCount, 0);
+  assert.equal(result.latencyPresets[1].modeledCount, 1);
   assert.equal(result.transfers.inboundFundedSymbols.length, 0);
   assert.equal(result.scoreBreakdown.some((b) => b.delta === -25), false);
   assert.ok(result.copyabilityScore >= 70, `Expected healthy score, got ${result.copyabilityScore}`);
@@ -1962,4 +1962,295 @@ test("parseCompareAddressesParam & rankComparedWallets behave fail-closed and dy
   );
   assert.equal(degradedEntry?.eligibleWinner, false);
   assert.match(degradedEntry?.disqualifyReason ?? "", /Incomplete coverage/i);
+});
+
+test("May P1: anomalous trades are stripped before slicing 20 rows and 0-matched swaps stay degraded", () => {
+  const wallet = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
+  const pool = "PoolValid1111111111111111111111111111111111";
+  const tokenMint = "TokValid11111111111111111111111111111111111";
+  const solMint = "So11111111111111111111111111111111111111112";
+  const t0 = 1796255400;
+
+  const anomalousTrades = Array.from({ length: 20 }, (_, idx) => ({
+    id: `anom-${idx}`,
+    type: "trade",
+    attributes: {
+      pool_address: pool,
+      pool_dex: "meteora",
+      block_number: 100 + idx,
+      block_timestamp: new Date((t0 + idx) * 1000).toISOString(),
+      tx_hash: `anom_tx_${idx}`,
+      tx_from_address: wallet,
+      kind: "buy",
+      from_token_address: solMint,
+      to_token_address: tokenMint,
+      from_token_amount: "1",
+      to_token_amount: "100",
+      price_from_in_usd: "100",
+      price_to_in_usd: "0.10",
+      volume_in_usd: "100",
+      is_anomalous: true,
+    },
+  }));
+
+  const validSwap = {
+    id: "valid-after-20",
+    type: "trade",
+    attributes: {
+      pool_address: pool,
+      pool_dex: "meteora",
+      block_number: 121,
+      block_timestamp: new Date((t0 + 60) * 1000).toISOString(),
+      tx_hash: "valid_tx_after_20_anomalous",
+      tx_from_address: wallet,
+      kind: "buy",
+      from_token_address: solMint,
+      to_token_address: tokenMint,
+      from_token_amount: "1",
+      to_token_amount: "100",
+      price_from_in_usd: "100",
+      price_to_in_usd: "0.10",
+      volume_in_usd: "100",
+      is_anomalous: false,
+    },
+  };
+
+  const raw = [...anomalousTrades, validSwap];
+  const windows = selectPrimaryOhlcvWindows(raw, 8);
+  assert.equal(windows.length, 1);
+  assert.equal(windows[0].poolAddress, pool);
+
+  const audit = simulateWalletCopyLatency({
+    walletAddress: wallet,
+    walletPnl: {
+      data: {
+        id: wallet,
+        type: "wallet_pnl",
+        attributes: {
+          wallet_address: wallet,
+          total_realized_pnl_usd: "25000",
+          total_unrealized_pnl_usd: "0",
+          total_tokens: 2,
+          networks: [],
+          token_stats: [],
+        },
+      },
+    },
+    walletTrades: { data: raw },
+    walletTransfers: { data: [] },
+    walletBalances: {
+      data: {
+        id: wallet,
+        type: "wallet_balance",
+        attributes: { wallet_address: wallet, total_value_usd: "0", total_holdings: 0, balances: [] },
+      },
+    },
+    ohlcvByPool: {},
+    sourceStatus: {
+      pnl: "ok",
+      trades: "ok",
+      transfers: "ok",
+      balances: "ok",
+      ohlcvRequested: 0,
+      ohlcvErroredPools: 0,
+    },
+  });
+
+  assert.equal(audit.uniqueRecentTxCount, 1);
+  assert.equal(audit.uniqueMeasuredTxCount, 0);
+  assert.equal(audit.coverage.degraded, true);
+  assert.notEqual(audit.verdictTone, "green");
+  assert.ok(audit.copyabilityScore !== null && audit.copyabilityScore <= 69);
+});
+
+test("May P2 & August B3/B4/B5/B7: missing +1m/+3m candles stay null, NIO bot is unified, median & 1-token sample warning trigger", () => {
+  const wallet = "HumanTest1111111111111111111111111111111111";
+  const pool = "PoolP2Test111111111111111111111111111111111";
+  const tokenMint = "TokP2Test1111111111111111111111111111111111";
+  const solMint = "So11111111111111111111111111111111111111112";
+  const t0 = 1796255400;
+
+  // August B3: NIO bot 2NVzrXBB... must be rejected by live classifyTopTrader too
+  const nioBot = classifyTopTrader(
+    {
+      address: "2NVzrXBBLYeSYdSqvDR71KkMBAtkArp1cMbVBj7FjJ85",
+      realized_pnl_usd: "150000",
+      unrealized_pnl_usd: "0",
+      token_balance: "0",
+      average_buy_price_usd: "0.01",
+      average_sell_price_usd: "0.02",
+      total_buy_count: 15,
+      total_sell_count: 12,
+      total_buy_token_amount: "100000",
+      total_sell_token_amount: "100000",
+      total_buy_usd: "1000",
+      total_sell_usd: "2000",
+    },
+    0.02,
+    1
+  );
+  assert.equal(nioBot.category, "HFT_BOT");
+  assert.equal(nioBot.label, "Automated Bot");
+  assert.equal(nioBot.copyable, false);
+
+  // May P2 + August B7: 7 swaps in 24 minutes on 1 token, with only trade-minute c0 candles (no c+1m/c+3m)
+  const trades = Array.from({ length: 7 }, (_, i) => ({
+    id: `small-${i}`,
+    type: "trade",
+    attributes: {
+      pool_address: pool,
+      pool_dex: "meteora",
+      block_number: 200 + i,
+      block_timestamp: new Date((t0 + i * 240 + 5) * 1000).toISOString(),
+      tx_hash: `small_tx_${i}`,
+      tx_from_address: wallet,
+      kind: "buy",
+      from_token_address: solMint,
+      to_token_address: tokenMint,
+      from_token_amount: "1",
+      to_token_amount: "100",
+      price_from_in_usd: "100",
+      price_to_in_usd: "0.10",
+      volume_in_usd: "200",
+      is_anomalous: false,
+    },
+  }));
+  const candlesOnlyC0 = trades.map((_, i) => [
+    t0 + i * 240,
+    0.099,
+    0.101,
+    0.098,
+    0.1005,
+    5000,
+  ]);
+
+  const audit = simulateWalletCopyLatency({
+    walletAddress: wallet,
+    walletPnl: {
+      data: {
+        id: wallet,
+        type: "wallet_pnl",
+        attributes: {
+          wallet_address: wallet,
+          total_realized_pnl_usd: "45000",
+          total_unrealized_pnl_usd: "0",
+          total_tokens: 3,
+          networks: [],
+          token_stats: [
+            {
+              network: "solana",
+              address: tokenMint,
+              name: "TOK",
+              symbol: "TOK",
+              decimals: 6,
+              realized_pnl_usd: "25000",
+              unrealized_pnl_usd: "0",
+              average_buy_price_usd: "0.10",
+              average_sell_price_usd: "0.15",
+              total_buy_count: 7,
+              total_sell_count: 2,
+              total_buy_token_amount: "700",
+              total_sell_token_amount: "700",
+              total_buy_usd: "70",
+              total_sell_usd: "105",
+            },
+            {
+              network: "solana",
+              address: "TokOther11111111111111111111111111111111111",
+              name: "OTH",
+              symbol: "OTH",
+              decimals: 6,
+              realized_pnl_usd: "20000",
+              unrealized_pnl_usd: "0",
+              average_buy_price_usd: "0.20",
+              average_sell_price_usd: "0.40",
+              total_buy_count: 4,
+              total_sell_count: 3,
+              total_buy_token_amount: "500",
+              total_sell_token_amount: "500",
+              total_buy_usd: "100",
+              total_sell_usd: "200",
+            },
+          ],
+        },
+      },
+    },
+    walletTrades: { data: trades },
+    walletTransfers: { data: [] },
+    walletBalances: {
+      data: {
+        id: wallet,
+        type: "wallet_balance",
+        attributes: { wallet_address: wallet, total_value_usd: "0", total_holdings: 0, balances: [] },
+      },
+    },
+    ohlcvByPool: {
+      [pool]: {
+        baseAddress: tokenMint,
+        baseSymbol: "TOK",
+        candles: candlesOnlyC0,
+      },
+    },
+  });
+
+  assert.equal(audit.cadence.buyTxCount, 7);
+  assert.equal(audit.cadence.sellTxCount, 0);
+  assert.equal(audit.cadence.distinctTokenCount, 1);
+  assert.equal(audit.cadence.isSmallRecentSample, true);
+  assert.equal(audit.preCopyChecks.humanVsBot.status, "warn");
+  assert.equal(audit.replays[0].candleResolutionBySec?.[10], "carry_forward");
+  assert.equal(audit.replays[0].candleResolutionBySec?.[60], "missing");
+  assert.equal(audit.replays[0].candleResolutionBySec?.[180], "missing");
+  assert.equal(audit.replays[0].dragBpsBySec[60], null);
+  assert.equal(audit.replays[0].dragBpsBySec[180], null);
+
+  const p180Rank = rankComparedWallets([audit], 180);
+  assert.equal(p180Rank.winnerAddress, null);
+  assert.match(p180Rank.entries[0].disqualifyReason ?? "", /No 1m candle data at \+3m/);
+
+  // August B4 + B5: median drag resists 1 outlier and switches Compare winner cleanly at +3m
+  const makeMedianWallet = (addr, dragsByTx) => ({
+    ...audit,
+    walletAddress: addr,
+    copyabilityScore: 80,
+    verdictTone: "green",
+    verdictLabel: "Copyable Cadence",
+    latencyPresets: [10, 30, 60, 180].map((sec) => {
+      const vals = dragsByTx.map((row) => row[sec]).sort((a, b) => a - b);
+      const mid = Math.floor(vals.length / 2);
+      const median = vals.length % 2 === 1 ? vals[mid] : Math.round((vals[mid - 1] + vals[mid]) / 2);
+      const mean = Math.round(vals.reduce((s, v) => s + v, 0) / vals.length);
+      return {
+        delaySec: sec,
+        label: sec === 180 ? "+3m" : `+${sec}s`,
+        avgDragBps: mean,
+        medianDragBps: median,
+        medianDragPct: median / 100,
+        dragPct: median / 100,
+        estimatedCostPer1000Usd: Math.round((1000 * median) / 10_000),
+        ohlcvMatchedCount: vals.length,
+        modeledCount: vals.length,
+      };
+    }),
+  });
+
+  // Wallet LowMedian has 1 huge 1500bps tail hit (high mean) but 41bps median at +30s & 500bps at +3m
+  const walletLowMedianAt30 = makeMedianWallet("LowMedian30s11111111111111111111111111111111", [
+    { 10: 35, 30: 40, 60: 200, 180: 450 },
+    { 10: 35, 30: 41, 60: 210, 180: 500 },
+    { 10: 500, 30: 1500, 60: 1500, 180: 1500 },
+  ]);
+  // Wallet Steady has 120bps median everywhere (including +3m)
+  const walletSteadyAt3m = makeMedianWallet("SteadyAt3m111111111111111111111111111111111", [
+    { 10: 90, 30: 120, 60: 120, 180: 120 },
+    { 10: 90, 30: 120, 60: 120, 180: 120 },
+    { 10: 95, 30: 125, 60: 125, 180: 125 },
+  ]);
+
+  const cmp30 = rankComparedWallets([walletSteadyAt3m, walletLowMedianAt30], 30);
+  assert.equal(cmp30.winnerAddress, walletLowMedianAt30.walletAddress);
+  assert.equal(cmp30.entries[0].selectedDelayDragBps, 41);
+
+  const cmp180 = rankComparedWallets([walletLowMedianAt30, walletSteadyAt3m], 180);
+  assert.equal(cmp180.winnerAddress, walletSteadyAt3m.walletAddress);
 });

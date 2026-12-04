@@ -50,7 +50,21 @@ interface CachedTokenPayload {
   body: { audit: TokenAuditResult; xray: ApiXrayTrace[] } | { error: string };
 }
 
-const tokenCache = new CoalescedCache<CachedTokenPayload>(150);
+function isValidSharedTokenPayload(value: unknown): value is CachedTokenPayload {
+  if (!value || typeof value !== "object") return false;
+  const v = value as CachedTokenPayload;
+  return (
+    v.status === 200 &&
+    v.cacheable === true &&
+    Boolean(v.body && typeof v.body === "object" && "audit" in v.body)
+  );
+}
+
+const tokenCache = new CoalescedCache<CachedTokenPayload>(150, {
+  sharedNamespace: "token:v2",
+  sharedTtlSec: 120,
+  validateShared: isValidSharedTokenPayload,
+});
 
 function isNotFoundLikeError(reason: unknown): boolean {
   return (

@@ -578,3 +578,79 @@ test("isSharedBudgetConfigured detects UPSTASH_REDIS_REST_* and KV_REST_API_* fa
     }
   }
 });
+
+test("CoalescedCache reads and writes Upstash Redis L2 cache while skipping non-shareable entries", async () => {
+  const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const prevTok = process.env.UPSTASH_REDIS_REST_TOKEN;
+  const prevFetch = globalThis.fetch;
+
+  process.env.UPSTASH_REDIS_REST_URL = "https://mock-upstash.upstash.io";
+  process.env.UPSTASH_REDIS_REST_TOKEN = "mock-token";
+
+  const redisStore = new Map();
+  let setCalls = 0;
+  globalThis.fetch = async (_url, init) => {
+    const cmd = JSON.parse(String(init?.body ?? "[]"));
+    if (cmd[0] === "GET") {
+      return new Response(
+        JSON.stringify({ result: redisStore.get(cmd[1]) ?? null }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    }
+    if (cmd[0] === "SET") {
+      setCalls += 1;
+      redisStore.set(cmd[1], cmd[2]);
+      return new Response(JSON.stringify({ result: "OK" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response("{}", { status: 404 });
+  };
+
+  try {
+    const cacheA = new rateLimit.CoalescedCache(20, {
+      sharedNamespace: "test:v1",
+      sharedTtlSec: 120,
+      validateShared: (v) => Boolean(v && typeof v === "object" && v.ok === true),
+    });
+    const cacheB = new rateLimit.CoalescedCache(20, {
+      sharedNamespace: "test:v1",
+      sharedTtlSec: 120,
+      validateShared: (v) => Boolean(v && typeof v === "object" && v.ok === true),
+    });
+
+    let runsA = 0;
+    const v1 = await cacheA.getOrRun("wallet-1", async () => {
+      runsA += 1;
+      return { value: { ok: true, n: 42 }, cacheable: true, ttlMs: 60_000 };
+    });
+    assert.equal(runsA, 1);
+    assert.equal(v1.n, 42);
+    assert.equal(setCalls, 1);
+
+    // Separate cold cache instance must hit Redis L2 without running loader
+    let runsB = 0;
+    const v2 = await cacheB.getOrRun("wallet-1", async () => {
+      runsB += 1;
+      return { value: { ok: true, n: 99 }, cacheable: true, ttlMs: 60_000 };
+    });
+    assert.equal(runsB, 0);
+    assert.equal(v2.n, 42);
+
+    // shareInRedis: false caches locally in L1 without polluting shared Redis
+    await cacheA.getOrRun("local-only-400", async () => ({
+      value: { ok: false },
+      cacheable: true,
+      shareInRedis: false,
+      ttlMs: 60_000,
+    }));
+    assert.equal(setCalls, 1);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+    else process.env.UPSTASH_REDIS_REST_URL = prevUrl;
+    if (prevTok === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    else process.env.UPSTASH_REDIS_REST_TOKEN = prevTok;
+  }
+});

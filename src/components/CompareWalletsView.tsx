@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import type { ApiXrayTrace } from "@/lib/coingecko-types";
 import {
+  BASE_EXECUTION_FEE_BPS,
+  BENCHMARK_MINTS,
   type LatencyPresetSeconds,
   type PreBuyCheckStatus,
   type WalletAuditResult,
@@ -28,6 +30,7 @@ import {
   formatTicker,
   isBase58String,
   rankComparedWallets,
+  summarizeUniqueTradeReplays,
 } from "@/lib/forensics";
 
 const LIVE_SHOWDOWN_WALLETS = [
@@ -257,14 +260,23 @@ async function fetchWalletCompareSlots(
           `/api/audit/wallet?address=${encodeURIComponent(item.addr)}`,
           { signal: slotController.signal }
         );
-        const json = (await res.json()) as {
+        let json: {
           audit?: WalletAuditResult;
           xray?: ApiXrayTrace[];
           error?: string;
-        };
-        if (!res.ok || !json.audit) {
+        } | null = null;
+        try {
+          json = (await res.json()) as {
+            audit?: WalletAuditResult;
+            xray?: ApiXrayTrace[];
+            error?: string;
+          };
+        } catch {
+          json = null;
+        }
+        if (!res.ok || !json?.audit) {
           throw new Error(
-            json.error || `Failed to audit Solana wallet (${res.status}).`
+            json?.error || `Failed to audit Solana wallet (${res.status}).`
           );
         }
         const xray = Array.isArray(json.xray) ? json.xray : [];
@@ -584,16 +596,51 @@ export function CompareWalletsView({
   }, [ranking.entries]);
 
   const maxChartDragPct = useMemo(() => {
-    let peak = 0;
+    let peak = BASE_EXECUTION_FEE_BPS / 100;
     for (const slot of okSlots) {
       for (const preset of slot.audit.latencyPresets) {
-        if (preset.dragPct !== null && preset.dragPct > peak) {
-          peak = preset.dragPct;
+        const val = preset.medianDragPct ?? preset.dragPct;
+        if (val !== null && val > peak) {
+          peak = val;
         }
       }
     }
     return Math.max(0.5, peak * 1.2);
   }, [okSlots]);
+
+  const sampleMixByAddress = useMemo(() => {
+    const map = new Map<
+      string,
+      { buy: number; sell: number; distinct: number; latestTs: string | null }
+    >();
+    for (const slot of okSlots) {
+      const a = slot.audit;
+      let buy = a.cadence.buyTxCount;
+      let sell = a.cadence.sellTxCount;
+      let distinct = a.cadence.distinctTokenCount;
+      let latestTs = a.cadence.latestTradeAt ?? null;
+      if (buy === undefined || sell === undefined || distinct === undefined) {
+        const uniq = summarizeUniqueTradeReplays(a.replays, 30).uniqueReplays;
+        buy = uniq.filter((r) => r.kind === "buy").length;
+        sell = uniq.filter((r) => r.kind === "sell").length;
+        distinct = new Set(
+          uniq.map((r) => r.tokenAddress).filter((m) => m && !BENCHMARK_MINTS.has(m))
+        ).size;
+        if (!latestTs && uniq[0]?.timestamp) {
+          latestTs = uniq[0].timestamp;
+        }
+      }
+      map.set(slot.address, { buy, sell, distinct, latestTs });
+    }
+    return map;
+  }, [okSlots]);
+
+  const hasDirectionalMismatch = useMemo(() => {
+    const mixes = Array.from(sampleMixByAddress.values());
+    const hasBuyOnly = mixes.some((m) => m.buy > 0 && m.sell === 0);
+    const hasSellOnly = mixes.some((m) => m.sell > 0 && m.buy === 0);
+    return hasBuyOnly && hasSellOnly;
+  }, [sampleMixByAddress]);
 
   const showdownPreset = demoMode ? DEMO_SHOWDOWN_WALLETS : LIVE_SHOWDOWN_WALLETS;
   const selectedDelayLabel = formatDelayLabel(selectedDelaySec);
@@ -634,7 +681,7 @@ export function CompareWalletsView({
               Compare 2–3 Solana wallets before picking who to copy
             </h2>
             <p className="text-xs text-slate-500">
-              Overlays real +10s to +3m 1m-OHLCV slippage decay curves and rejects shared relayers, bots &amp; unverified PnL.
+              Overlays modeled +10s to +3m worst-case 1m-OHLCV fill drag curves and rejects shared relayers, bots &amp; unverified PnL.
             </p>
           </div>
 
@@ -902,16 +949,16 @@ export function CompareWalletsView({
               <div className="flex flex-wrap items-center gap-5 shrink-0">
                 <div>
                   <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                    Score
+                    Score ({selectedDelayLabel})
                   </div>
                   <div className="text-2xl font-extrabold text-emerald-300">
-                    {winnerEntry.copyabilityScore ?? "N/A"}
+                    {winnerEntry.delayAdjustedScore ?? winnerEntry.copyabilityScore ?? "N/A"}
                     <span className="text-sm text-slate-400">/100</span>
                   </div>
                 </div>
                 <div>
                   <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                    {selectedDelayLabel} Drag
+                    {selectedDelayLabel} Median Drag
                   </div>
                   <div className="text-2xl font-extrabold text-white">
                     {winnerEntry.selectedDelayDragPct !== null
@@ -966,10 +1013,10 @@ export function CompareWalletsView({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-base font-extrabold text-[#181C2E]">
-                Overlay Copy-Delay Execution Curve (+0s to +3m)
+                Overlay Copy-Delay Model Curve (Discrete Presets: +0s to +3m)
               </h3>
               <p className="text-xs text-slate-500">
-                Higher curve = steeper adverse fill drag from CoinGecko 1m OHLCV candles. Click any delay column to compare dollar cost.
+                Higher curve = steeper worst-case adverse fill drag from 1m OHLCV candles (incl. 0.35% base fee floor; discrete presets, not linear time).
               </p>
             </div>
             <span className="rounded-full bg-[#EEF0FF] border border-indigo-200 px-3 py-1 font-mono text-[11px] font-bold text-[#4F5BFF]">
@@ -977,19 +1024,31 @@ export function CompareWalletsView({
             </span>
           </div>
 
+          {hasDirectionalMismatch ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-2 text-xs text-amber-900 flex items-center gap-2">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+              <span>
+                Directional sample note: one candidate has a <strong>buy-only</strong> recent window while another has a <strong>sell-only</strong> recent window; compare entry vs. exit drag with sample size in mind.
+              </span>
+            </div>
+          ) : null}
+
           {(() => {
             const W = 600;
             const H = 195;
             const topY = 26;
             const bottomY = 154;
             const innerH = bottomY - topY;
+            const baseFeePct = BASE_EXECUTION_FEE_BPS / 100;
+            const baseY =
+              bottomY - Math.min(1, baseFeePct / maxChartDragPct) * innerH;
             const xPositions = [62, 184, 306, 428, 550];
             const columns: Array<{
               delaySec: LatencyPresetSeconds | null;
               label: string;
               x: number;
             }> = [
-              { delaySec: null, label: "+0s", x: xPositions[0] },
+              { delaySec: null, label: "+0s (0.35% fee)", x: xPositions[0] },
               { delaySec: 10, label: "+10s", x: xPositions[1] },
               { delaySec: 30, label: "+30s", x: xPositions[2] },
               { delaySec: 60, label: "+60s", x: xPositions[3] },
@@ -1009,21 +1068,22 @@ export function CompareWalletsView({
                 x: number;
                 y: number;
                 dragPct: number;
-              }> = [{ delaySec: null, x: xPositions[0], y: bottomY, dragPct: 0 }];
+              }> = [{ delaySec: null, x: xPositions[0], y: baseY, dragPct: baseFeePct }];
 
               DELAY_OPTIONS.forEach((sec, idx) => {
                 const preset = audit.latencyPresets.find((p) => p.delaySec === sec);
-                if (preset && preset.dragPct !== null) {
+                const valPct = preset?.medianDragPct ?? preset?.dragPct ?? null;
+                if (preset && valPct !== null) {
                   const clamped = Math.min(
                     1,
-                    Math.max(0, preset.dragPct / maxChartDragPct)
+                    Math.max(0, valPct / maxChartDragPct)
                   );
                   const y = bottomY - clamped * innerH;
                   points.push({
                     delaySec: sec,
                     x: xPositions[idx + 1],
                     y,
-                    dragPct: preset.dragPct,
+                    dragPct: valPct,
                   });
                 }
               });
@@ -1190,14 +1250,14 @@ export function CompareWalletsView({
                         {shortAddr(c.entry.walletAddress)}
                       </span>
                       <span className="font-bold text-slate-600">
-                        ({c.entry.copyabilityScore ?? "N/A"}/100)
+                        ({c.entry.delayAdjustedScore ?? c.entry.copyabilityScore ?? "N/A"}/100)
                       </span>
                       <span className="font-mono text-[11px] text-slate-500">
                         {c.hasCurve
                           ? `n=${c.entry.uniqueMeasuredTxCount}/${c.entry.uniqueRecentTxCount} txs · ${
                               c.entry.selectedDelayDragPct !== null
                                 ? `-${c.entry.selectedDelayDragPct.toFixed(2)}%`
-                                : "N/A"
+                                : `No ${selectedDelayLabel} candle`
                             }`
                           : "No 1m OHLCV candles"}
                       </span>
@@ -1312,6 +1372,11 @@ export function CompareWalletsView({
                   </td>
                   {ranking.entries.map((entry) => {
                     const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    const displayScore = entry.delayAdjustedScore ?? entry.copyabilityScore;
+                    const shiftedFromBase =
+                      displayScore !== null &&
+                      entry.copyabilityScore !== null &&
+                      displayScore !== entry.copyabilityScore;
                     return (
                       <td
                         key={entry.walletAddress}
@@ -1319,9 +1384,14 @@ export function CompareWalletsView({
                       >
                         <div className="space-y-1">
                           <div className="text-base font-extrabold text-[#181C2E]">
-                            {entry.copyabilityScore !== null
-                              ? `${entry.copyabilityScore}/100`
+                            {displayScore !== null
+                              ? `${displayScore}/100`
                               : "N/A"}
+                            {shiftedFromBase ? (
+                              <span className="ml-1.5 text-[11px] font-semibold text-slate-400">
+                                (base {entry.copyabilityScore})
+                              </span>
+                            ) : null}
                           </div>
                           <span
                             className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${verdictPillClass(
@@ -1367,10 +1437,10 @@ export function CompareWalletsView({
                   })}
                 </tr>
 
-                {/* Row 3: Selected Delay Fill Drag */}
+                {/* Row 3: Selected Delay Modeled Fill Drag (Median) */}
                 <tr>
                   <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
-                    {selectedDelayLabel} Measured Fill Drag
+                    {selectedDelayLabel} Modeled Fill Drag (Median)
                   </td>
                   {ranking.entries.map((entry) => {
                     const isLowest =
@@ -1378,6 +1448,11 @@ export function CompareWalletsView({
                       entry.eligibleWinner &&
                       entry.selectedDelayDragBps === minMeasuredDragBps;
                     const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    const meanDiffers =
+                      entry.selectedDelayMeanDragBps !== null &&
+                      entry.selectedDelayMeanDragBps !== undefined &&
+                      entry.selectedDelayDragBps !== null &&
+                      entry.selectedDelayMeanDragBps !== entry.selectedDelayDragBps;
                     return (
                       <td
                         key={entry.walletAddress}
@@ -1405,6 +1480,9 @@ export function CompareWalletsView({
                                 entry.selectedDelayDragBps
                               )}{" "}
                               / ${copySizeUsd.toLocaleString("en-US")}
+                              {meanDiffers
+                                ? ` · mean -${(entry.selectedDelayMeanDragBps! / 100).toFixed(2)}%`
+                                : ""}
                             </div>
                           </div>
                         ) : (
@@ -1488,7 +1566,47 @@ export function CompareWalletsView({
                   })}
                 </tr>
 
-                {/* Row 6: Lifetime Realized PnL */}
+                {/* Row 6: Recent Sample & Mix */}
+                <tr>
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                    Recent Sample &amp; Mix
+                  </td>
+                  {ranking.entries.map((entry) => {
+                    const mix = sampleMixByAddress.get(entry.walletAddress) ?? {
+                      buy: 0,
+                      sell: 0,
+                      distinct: 0,
+                      latestTs: null,
+                    };
+                    const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    return (
+                      <td
+                        key={entry.walletAddress}
+                        className={`py-3 px-4 text-xs ${isWinner ? "bg-emerald-50/30" : ""}`}
+                      >
+                        <div className="font-mono font-bold text-[#181C2E]">
+                          {mix.buy}B / {mix.sell}S · {mix.distinct} tok
+                          {mix.buy > 0 && mix.sell === 0 ? (
+                            <span className="ml-1.5 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 font-sans text-[10px] font-bold text-amber-800">
+                              Buy-only
+                            </span>
+                          ) : mix.sell > 0 && mix.buy === 0 ? (
+                            <span className="ml-1.5 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 font-sans text-[10px] font-bold text-amber-800">
+                              Sell-only
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="font-mono text-[11px] text-slate-500 mt-0.5">
+                          {mix.latestTs
+                            ? `Last: ${mix.latestTs.replace("T", " ").slice(0, 16)} UTC`
+                            : "No recent swap timestamp"}
+                        </div>
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Row 7: Lifetime Realized PnL */}
                 <tr>
                   <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Lifetime Realized PnL
