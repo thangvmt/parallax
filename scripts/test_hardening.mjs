@@ -1368,10 +1368,12 @@ test("parseSolanaTxVerification & buildUnsignedMemoTransaction verify BigInt tok
       preTokenBalances: [
         { owner: wallet, mint, uiTokenAmount: { amount: "100500000", decimals: 6, uiAmountString: "100.5" } },
         { owner: wallet, mint: tinyMint, uiTokenAmount: { amount: "1000000000", decimals: 9, uiAmountString: "1.0" } },
+        { owner: wallet, mint: jitoTip, uiTokenAmount: { amount: "0", decimals: 19, uiAmountString: "0" } },
       ],
       postTokenBalances: [
         { owner: wallet, mint, uiTokenAmount: { amount: "350750000", decimals: 6, uiAmountString: "350.75" } },
         { owner: wallet, mint: tinyMint, uiTokenAmount: { amount: "1000000001", decimals: 9, uiAmountString: "1.000000001" } },
+        { owner: wallet, mint: jitoTip, uiTokenAmount: { amount: "1", decimals: 19, uiAmountString: "0.0000000000000000001" } },
       ],
     },
     transaction: {
@@ -1391,11 +1393,14 @@ test("parseSolanaTxVerification & buildUnsignedMemoTransaction verify BigInt tok
   assert.equal(verified.jitoTipLamports, 1_000_000);
   assert.equal(verified.solDeltaLamports, -1_025_000);
   assert.equal(verified.tokenBalanceMetadataIncomplete, false);
-  assert.equal(verified.tokenChanges.length, 2);
+  assert.equal(verified.tokenChanges.length, 3);
   assert.equal(verified.tokenChanges[0].deltaUiString, "250.25");
   assert.equal(verified.tokenChanges[0].deltaRaw, "250250000");
   assert.equal(verified.tokenChanges[1].deltaRaw, "1");
   assert.equal(verified.tokenChanges[1].deltaUiString, "0.000000001");
+  const u8Delta = verified.tokenChanges.find((c) => c.mint === jitoTip);
+  assert.equal(u8Delta?.deltaRaw, "1");
+  assert.equal(u8Delta?.deltaUiString, "0.0000000000000000001");
 
   const absentRes = solana.parseSolanaTxVerification(sig, absentWallet, {
     slot: 477_600_223,
@@ -1420,6 +1425,43 @@ test("parseSolanaTxVerification & buildUnsignedMemoTransaction verify BigInt tok
   assert.equal(absentRes.walletRole, "absent");
   assert.equal(absentRes.tokenBalanceMetadataIncomplete, true);
   assert.equal(absentRes.tokenChanges.length, 0);
+
+  // Missing BOTH preTokenBalances & postTokenBalances must still flag incomplete, while empty [] arrays mean 0 deltas cleanly
+  const missingBothRes = solana.parseSolanaTxVerification(sig, wallet, {
+    slot: 477_600_224,
+    blockTime: 1_796_255_510,
+    meta: {
+      err: null,
+      fee: 5_000,
+      preBalances: [1_000_000],
+      postBalances: [995_000],
+    },
+    transaction: {
+      message: { accountKeys: [{ pubkey: wallet, signer: true }], instructions: [] },
+    },
+  });
+  assert.equal(missingBothRes.verified, true);
+  assert.equal(missingBothRes.tokenBalanceMetadataIncomplete, true);
+  assert.equal(missingBothRes.tokenChanges.length, 0);
+
+  const presentEmptyRes = solana.parseSolanaTxVerification(sig, wallet, {
+    slot: 477_600_225,
+    blockTime: 1_796_255_515,
+    meta: {
+      err: null,
+      fee: 5_000,
+      preBalances: [1_000_000],
+      postBalances: [995_000],
+      preTokenBalances: [],
+      postTokenBalances: [],
+    },
+    transaction: {
+      message: { accountKeys: [{ pubkey: wallet, signer: true }], instructions: [] },
+    },
+  });
+  assert.equal(presentEmptyRes.verified, true);
+  assert.equal(presentEmptyRes.tokenBalanceMetadataIncomplete, false);
+  assert.equal(presentEmptyRes.tokenChanges.length, 0);
 
   const [offCurvePda] = await PublicKey.findProgramAddress(
     [Buffer.from("offcurve")],

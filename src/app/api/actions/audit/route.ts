@@ -93,7 +93,6 @@ export function GET(request: NextRequest) {
   if (!rawWallet || !isValidSolanaAddress(rawWallet)) {
     return blinkJson({
       type: "action",
-      disabled: true,
       icon: `${origin}/api/og`,
       title: "Parallax · Solana Pre-Copy Risk Desk",
       description:
@@ -117,10 +116,9 @@ export function GET(request: NextRequest) {
   if (!meta.hasComputedVerdict) {
     return blinkJson({
       type: "action",
-      disabled: true,
       icon: `${origin}/api/og?wallet=${encodeURIComponent(rawWallet)}`,
       title: `Parallax: ${shortW} · Unscored (Live Audit Required)`,
-      description: `No verified snapshot verdict is stored for ${shortW}. Parallax does not stamp uncomputed verdicts on-chain. Open ${origin}/w/${rawWallet} to run a live read-only audit first.`,
+      description: `No pre-verified snapshot verdict is stored for ${shortW}. On-chain Memo receipts are only available for pre-verified snapshot wallets; open ${origin}/w/${rawWallet} to run a live read-only audit.`,
       label: "Run Live Audit on Parallax",
       links: {
         actions: [
@@ -187,7 +185,7 @@ export async function POST(request: NextRequest) {
   if (!meta.hasComputedVerdict || !meta.snapshotDate) {
     return blinkJson(
       {
-        message: `No verified Parallax snapshot verdict exists for ${shortenAddress(wallet, 5, 4)}. Run a live audit at ${getConfiguredOrigin()}/w/${wallet} first.`,
+        message: `On-chain Memo receipts are only available for pre-verified snapshot wallets (${shortenAddress(wallet, 5, 4)} is not in snapshot). Open ${getConfiguredOrigin()}/w/${wallet} to run a live read-only audit.`,
       },
       422
     );

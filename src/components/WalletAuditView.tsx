@@ -2226,6 +2226,11 @@ export function WalletAuditView({
                                           : "Window still open (partial)"}
                                       </span>
                                     ) : null}
+                                    {tickRes.targetTxFound === false ? (
+                                      <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                        Target tx outside tape window
+                                      </span>
+                                    ) : null}
                                   </div>
                                   {tickRes.swapBlockNumber ? (
                                     <span className="font-mono text-slate-500">
@@ -2344,7 +2349,7 @@ export function WalletAuditView({
                                         </div>
                                         {rpcVerify.tokenBalanceMetadataIncomplete ? (
                                           <div className="text-[10px] font-semibold text-amber-800">
-                                            RPC omitted pre/post token balance array — token deltas withheld.
+                                            RPC omitted token balance metadata — token deltas unavailable.
                                           </div>
                                         ) : null}
                                         {rpcVerify.tokenChanges.length > 0 ||

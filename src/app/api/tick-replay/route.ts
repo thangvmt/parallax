@@ -4,6 +4,7 @@ import {
   CoinGeckoApiError,
   CoinGeckoConfigError,
   getSolanaPoolTradesRange,
+  getTickTapeCache,
   isCoinGeckoConfigured,
   RequestBudgetExceededError,
   toXrayTrace,
@@ -14,7 +15,6 @@ import {
   acquireAuditSlot,
   checkRateLimit,
   checkSameOriginRequest,
-  CoalescedCache,
   forbiddenOriginResponse,
   getClientIp,
   noStoreJson,
@@ -26,23 +26,6 @@ import { isValidSolanaAddress, isValidSolanaSignature } from "@/lib/solana";
 export const maxDuration = 15;
 
 const MAX_TICK_TAPE_PAGES = 5;
-
-interface CachedTickTape {
-  trades: PoolTradeItem[];
-  truncated: boolean;
-  windowIncomplete: boolean;
-  pagesFetched: number;
-  effectiveToSec: number;
-  endpoint: string;
-  fetchedAt: string;
-  latencyMs: number;
-}
-
-let tickTapeCache = new CoalescedCache<CachedTickTape>(200);
-
-export function resetTickTapeCacheForTests() {
-  tickTapeCache = new CoalescedCache<CachedTickTape>(200);
-}
 
 function createTradeDedupeKey(item: PoolTradeItem, fallbackIdx: number): string {
   const id = typeof item.id === "string" ? item.id.trim() : "";
@@ -128,7 +111,7 @@ export async function GET(request: NextRequest) {
     const fromSec = Math.min(ts - 2, effectiveToSec - 1);
     const tapeCacheKey = `${pool}:${fromSec}:${effectiveToSec}`;
 
-    const tape = await tickTapeCache.getOrRun(tapeCacheKey, async () => {
+    const tape = await getTickTapeCache().getOrRun(tapeCacheKey, async () => {
       const deadlineMs = Date.now() + 9_000;
       const seenTrades = new Map<string, PoolTradeItem>();
       const seenCursors = new Set<string>();

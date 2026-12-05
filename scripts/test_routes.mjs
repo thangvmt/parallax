@@ -89,7 +89,7 @@ transpileFile("src/lib/forensics.ts", "forensics.mjs");
 transpileFile("src/lib/schemas.ts", "schemas.mjs");
 const solanaLibHref = transpileFile("src/lib/solana.ts", "solana.mjs");
 const jupiterLibHref = transpileFile("src/lib/jupiter.ts", "jupiter.mjs");
-transpileFile("src/lib/coingecko.ts", "coingecko.mjs");
+const coingeckoLibHref = transpileFile("src/lib/coingecko.ts", "coingecko.mjs");
 const realityIndexHref = transpileFile("src/lib/reality-index.ts", "reality-index.mjs");
 const walletRouteHref = transpileFile("src/app/api/audit/wallet/route.ts", "wallet-route.mjs");
 const tokenRouteHref = transpileFile("src/app/api/audit/token/route.ts", "token-route.mjs");
@@ -109,6 +109,7 @@ const actionsAuditRouteHref = transpileFile("src/app/api/actions/audit/route.ts"
 
 const solanaLib = await import(solanaLibHref);
 const jupiterLib = await import(jupiterLibHref);
+const coingeckoLib = await import(coingeckoLibHref);
 const realityIndex = await import(realityIndexHref);
 const walletRoute = await import(walletRouteHref);
 const tokenRoute = await import(tokenRouteHref);
@@ -2149,7 +2150,7 @@ test("/api/quote returns Jupiter v1 round-trip cost with 0 CoinGecko calls and e
 test("/api/tick-replay enforces demo 503, 403 same-origin, cursor pagination, truncated non-caching, and wallet-isolated tape cache", async () => {
   const prevKey = process.env.COINGECKO_API_KEY;
   const prevFetch = globalThis.fetch;
-  tickReplayRoute.resetTickTapeCacheForTests();
+  coingeckoLib.resetTickTapeCacheForTests();
   delete process.env.COINGECKO_API_KEY;
   let fetchCalls = 0;
 
@@ -2279,7 +2280,7 @@ test("/api/tick-replay enforces demo 503, 403 same-origin, cursor pagination, tr
     assert.equal(j2.replay.horizons[2].dragBps, 500);
 
     // Truncated tape (>5 pages) marks partial=true, incomplete_tape, and is NEVER cached
-    tickReplayRoute.resetTickTapeCacheForTests();
+    coingeckoLib.resetTickTapeCacheForTests();
     simulateTruncated = true;
     const partialRes = await tickReplayRoute.GET(
       makeMockRequest(`http://localhost/api/tick-replay?${qs}`, "203.0.113.139")
@@ -2296,7 +2297,7 @@ test("/api/tick-replay enforces demo 503, 403 same-origin, cursor pagination, tr
     );
     assert.equal(fetchCalls, 12);
   } finally {
-    tickReplayRoute.resetTickTapeCacheForTests();
+    coingeckoLib.resetTickTapeCacheForTests();
     globalThis.fetch = prevFetch;
     if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
     else process.env.COINGECKO_API_KEY = prevKey;
@@ -2443,7 +2444,8 @@ test("/actions.json & /api/actions/audit restrict Blink Memo tx strictly to veri
     );
     assert.equal(getUnscoredRes.status, 200);
     const getUnscoredJson = await getUnscoredRes.json();
-    assert.equal(getUnscoredJson.disabled, true);
+    assert.equal(getUnscoredJson.disabled, undefined);
+    assert.equal(getUnscoredJson.links.actions[0].type, "external-link");
     assert.equal(
       getUnscoredJson.links.actions.some((a) => a.type === "transaction"),
       false

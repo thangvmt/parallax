@@ -1917,7 +1917,7 @@ function parseRawTokenAmount(
     typeof dec === "number" &&
     Number.isInteger(dec) &&
     dec >= 0 &&
-    dec <= 18
+    dec <= 255
   ) {
     return { raw: BigInt(rawAmtStr), decimals: dec };
   }
@@ -1931,11 +1931,11 @@ function parseRawTokenAmount(
   }
 
   const [intPart, fracPart = ""] = uiStr.split(".");
-  if (fracPart.length > 18) {
-    const trimmedFrac = fracPart.slice(0, 18);
+  if (fracPart.length > 255) {
+    const trimmedFrac = fracPart.slice(0, 255);
     return {
       raw: BigInt(`${intPart}${trimmedFrac}`),
-      decimals: 18,
+      decimals: 255,
     };
   }
   return {
@@ -2154,7 +2154,7 @@ export function parseSolanaTxVerification(
 
   const hasPreTokens = Array.isArray(tx.meta.preTokenBalances);
   const hasPostTokens = Array.isArray(tx.meta.postTokenBalances);
-  const tokenBalanceMetadataIncomplete = hasPreTokens !== hasPostTokens;
+  const tokenBalanceMetadataIncomplete = !hasPreTokens || !hasPostTokens;
 
   const deltaMap = new Map<
     string,

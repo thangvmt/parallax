@@ -3,6 +3,7 @@ import type {
   ApiXrayTrace,
   MegafilterResponse,
   PoolOhlcvResponse,
+  PoolTradeItem,
   PoolTradesResponse,
   TokenInfoResponse,
   TokenOverviewResponse,
@@ -14,6 +15,7 @@ import type {
   WalletTransfersResponse,
 } from "./coingecko-types";
 import {
+  CoalescedCache,
   UpstreamBudgetExceededError,
   consumeSharedUpstreamBudget,
 } from "./rate-limit";
@@ -430,6 +432,27 @@ export async function getSolanaPoolTrades(
     undefined,
     { ...fetchOpts }
   );
+}
+
+export interface CachedTickTape {
+  trades: PoolTradeItem[];
+  truncated: boolean;
+  windowIncomplete: boolean;
+  pagesFetched: number;
+  effectiveToSec: number;
+  endpoint: string;
+  fetchedAt: string;
+  latencyMs: number;
+}
+
+let tickTapeCache = new CoalescedCache<CachedTickTape>(200);
+
+export function getTickTapeCache(): CoalescedCache<CachedTickTape> {
+  return tickTapeCache;
+}
+
+export function resetTickTapeCacheForTests() {
+  tickTapeCache = new CoalescedCache<CachedTickTape>(200);
 }
 
 export async function getSolanaPoolTradesRange(

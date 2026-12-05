@@ -72,9 +72,15 @@ export async function GET(request: NextRequest) {
           docsUrl: "https://solana.com/docs/rpc/http/gettransaction",
           ok: verification.verified,
           note: verification.verified
-            ? verification.walletRole === "absent"
-              ? `Slot ${verification.slot ?? "N/A"} · target wallet absent from tx`
-              : `Slot ${verification.slot ?? "N/A"} · ${verification.tokenChanges.length} token balance delta(s)`
+            ? [
+                `Slot ${verification.slot ?? "N/A"}`,
+                ...(verification.walletRole === "absent"
+                  ? ["target wallet absent from tx"]
+                  : []),
+                verification.tokenBalanceMetadataIncomplete
+                  ? "token balance metadata unavailable"
+                  : `${verification.tokenChanges.length} token balance delta(s)`,
+              ].join(" · ")
             : verification.errorReason ?? "Verification unavailable",
         },
         mode: isCoinGeckoConfigured() ? "live" : "demo",
