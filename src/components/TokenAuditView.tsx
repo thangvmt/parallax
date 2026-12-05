@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -10,11 +10,14 @@ import {
   Download,
   ExternalLink,
   HelpCircle,
+  Loader2,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   XCircle,
+  Zap,
 } from "lucide-react";
+import type { ApiXrayTrace } from "@/lib/coingecko-types";
 import {
   type ClassifiedTrader,
   type PreBuyCheckStatus,
@@ -29,6 +32,25 @@ import {
 } from "@/lib/forensics";
 import { exportTokenReceiptPng } from "@/lib/export-receipt";
 
+const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const QUOTE_SIZES = [500, 1000, 5000] as const;
+
+interface LiveJupiterQuote {
+  mint: string;
+  sizeUsd: number;
+  effectiveBuyPriceUsd: number | null;
+  effectiveSellPriceUsd: number | null;
+  roundTripReturnUsd: number;
+  roundTripLossUsd: number;
+  roundTripCostBps: number;
+  buyPriceImpactPct: number | null;
+  sellPriceImpactPct: number | null;
+  buyRouteLabels: string[];
+  sellRouteLabels: string[];
+  contextSlot: number | null;
+  fetchedAt: string;
+}
+
 interface TokenAuditViewProps {
   audit: TokenAuditResult;
   demoMode: boolean;
@@ -37,6 +59,7 @@ interface TokenAuditViewProps {
   demoWalletAddresses: Set<string>;
   onSelectToken?: (tokenAddress: string) => void;
   onSelectWallet: (walletAddress: string) => void;
+  onAppendXray?: (trace: ApiXrayTrace) => void;
   compareQueue?: string[];
   onToggleCompare?: (walletAddress: string) => void;
 }
@@ -110,6 +133,7 @@ export function TokenAuditView({
   demoWalletAddresses,
   onSelectToken,
   onSelectWallet,
+  onAppendXray,
   compareQueue = [],
   onToggleCompare,
 }: TokenAuditViewProps) {
@@ -117,6 +141,61 @@ export function TokenAuditView({
     audit.humanCount > 0 ? "HUMAN" : "ALL"
   );
   const [copiedAddr, setCopiedAddr] = useState<string | null>(null);
+  const [quoteSizeUsd, setQuoteSizeUsd] = useState<number>(1000);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [quoteResult, setQuoteResult] = useState<LiveJupiterQuote | null>(null);
+  const quoteAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      quoteAbortRef.current?.abort();
+    };
+  }, []);
+
+  async function handleRunJupiterQuote(targetSize = quoteSizeUsd) {
+    if (audit.tokenAddress === USDC_MINT) return;
+    quoteAbortRef.current?.abort();
+    const controller = new AbortController();
+    quoteAbortRef.current = controller;
+
+    setQuoteSizeUsd(targetSize);
+    setQuoteLoading(true);
+    setQuoteError(null);
+    try {
+      const decParam =
+        typeof audit.safety.tokenDecimals === "number"
+          ? `&decimals=${audit.safety.tokenDecimals}`
+          : "";
+      const res = await fetch(
+        `/api/quote?mint=${encodeURIComponent(audit.tokenAddress)}&sizeUsd=${targetSize}${decParam}`,
+        { signal: controller.signal }
+      );
+      const json = (await res.json()) as {
+        quote?: LiveJupiterQuote;
+        xray?: ApiXrayTrace;
+        error?: string;
+      };
+      if (controller.signal.aborted) return;
+      if (json.xray) {
+        onAppendXray?.(json.xray);
+      }
+      if (!res.ok || !json.quote) {
+        throw new Error(json.error || "Failed to fetch live Jupiter Swap v1 quote.");
+      }
+      setQuoteResult(json.quote);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setQuoteResult(null);
+      setQuoteError(
+        err instanceof Error ? err.message : "Failed to fetch Jupiter quote."
+      );
+    } finally {
+      if (!controller.signal.aborted) {
+        setQuoteLoading(false);
+      }
+    }
+  }
 
   const filteredTraders = useMemo(() => {
     switch (filter) {
@@ -464,6 +543,112 @@ export function TokenAuditView({
           audit.totalTradersAnalyzed > 0 ? (
             <div className="rounded-xl border border-indigo-200 bg-[#EEF0FF]/70 px-3.5 py-2 text-[11px] font-medium text-[#181C2E]">
               <strong>On-Chain Equity Note:</strong> Regulated Token-2022 stock wrapper — issuer retains pause, freeze, and permanent-delegate controls, and UI balances can scale on splits/dividends. Top-20 pool volume is MM/arbitrage-dominated rather than copy-tradeable humans.
+            </div>
+          ) : null}
+
+          {audit.tokenAddress !== USDC_MINT ? (
+            <div className="rounded-2xl border border-slate-200/90 bg-slate-50/75 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#181C2E]">
+                    <Zap className="h-3.5 w-3.5 text-[#4F5BFF]" />
+                    Executable Size Quote (Jupiter v1)
+                  </span>
+                  <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
+                    {QUOTE_SIZES.map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => setQuoteSizeUsd(sz)}
+                        className={`rounded-md px-2 py-0.5 transition tabular-nums ${
+                          quoteSizeUsd === sz
+                            ? "bg-[#181C2E] text-white"
+                            : "text-slate-600 hover:text-[#181C2E]"
+                        }`}
+                      >
+                        ${sz.toLocaleString("en-US")}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={quoteLoading}
+                  onClick={() => void handleRunJupiterQuote(quoteSizeUsd)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#4F5BFF] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#3E4AE8] disabled:opacity-60 transition"
+                >
+                  {quoteLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : quoteResult ? (
+                    "Re-run Quote"
+                  ) : (
+                    "Check Live Quote"
+                  )}
+                </button>
+              </div>
+
+              {quoteError ? (
+                <p className="text-xs font-semibold text-rose-600">{quoteError}</p>
+              ) : null}
+
+              {quoteResult ? (
+                <div className="space-y-2.5 text-xs tabular-nums">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Round-Trip Execution Cost (${quoteResult.sizeUsd.toLocaleString("en-US")})
+                      </div>
+                      <div
+                        className={`mt-0.5 text-sm font-extrabold ${
+                          quoteResult.roundTripCostBps >= 200
+                            ? "text-rose-600"
+                            : quoteResult.roundTripCostBps >= 60
+                              ? "text-amber-700"
+                              : "text-emerald-700"
+                        }`}
+                      >
+                        {quoteResult.roundTripCostBps} bps ($
+                        {quoteResult.roundTripLossUsd.toFixed(2)} loss)
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Effective Buy vs Sell Price
+                      </div>
+                      <div className="mt-0.5 font-mono text-xs font-bold text-[#181C2E]">
+                        {quoteResult.effectiveBuyPriceUsd !== null &&
+                        quoteResult.effectiveSellPriceUsd !== null
+                          ? `${formatTokenPriceUsd(quoteResult.effectiveBuyPriceUsd)} / ${formatTokenPriceUsd(quoteResult.effectiveSellPriceUsd)}`
+                          : `Return $${quoteResult.roundTripReturnUsd.toFixed(2)} USDC`}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Jupiter Route Hops
+                      </div>
+                      <div className="mt-0.5 text-[11px] font-semibold text-slate-700 truncate">
+                        Buy: {quoteResult.buyRouteLabels.join(" -> ") || "Direct"} · Sell:{" "}
+                        {quoteResult.sellRouteLabels.join(" -> ") || "Direct"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                    <span>
+                      Live Jupiter Swap v1 executable quote (read-only) — excludes priority fees, Jito tips, and Token-2022 transfer fees if any.
+                    </span>
+                    <span className="font-mono">
+                      Impact: Buy {quoteResult.buyPriceImpactPct ?? 0}% · Sell{" "}
+                      {quoteResult.sellPriceImpactPct ?? 0}%
+                      {quoteResult.contextSlot ? ` · Slot ${quoteResult.contextSlot}` : ""}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-500">
+                  On-demand executable round-trip quote (<code className="font-mono">USDC -&gt; {formatTicker(audit.symbol)} -&gt; USDC</code>) via Jupiter Swap v1 with zero CoinGecko calls and zero transaction signing.
+                </p>
+              )}
             </div>
           ) : null}
         </div>

@@ -16,22 +16,24 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://parallax.tatthang.io"),
-  title: "Parallax · Solana Copy-Trade Forensics",
+  title: "Parallax · Solana Pre-Trade & Pre-Copy Risk Desk",
   description:
-    "Test if a Solana wallet's PnL survives your copy delay. Model +10s to +3m fill drag on CoinGecko 1m candles, compare 2-3 wallets head-to-head, and unmask shared app relayers.",
+    "Compare 2-3 copy-trade wallets head-to-head, verify +2s/+5s/+10s tick tape & +10s/+3m 1m OHLCV drag, inspect Jupiter v1 executable size quotes, verify Solana RPC fills, and audit 14 tokenized US xStocks.",
   openGraph: {
-    title: "Parallax · Solana Copy-Trade Forensics",
+    title: "Parallax · Solana Pre-Trade & Pre-Copy Risk Desk",
     description:
-      "Test if a Solana wallet's PnL survives your copy delay. Model +10s to +3m fill drag on CoinGecko 1m candles & filter shared app relayers.",
+      "Compare copy-trade wallets, check Jupiter v1 executable size quotes, verify +2s/+5s/+10s tick fills, unmask relayers & audit 14 tokenized xStocks.",
     url: "https://parallax.tatthang.io",
     siteName: "Parallax",
     type: "website",
+    images: [{ url: "/api/og", width: 1200, height: 630 }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Parallax · Solana Copy-Trade Forensics",
+    title: "Parallax · Solana Pre-Trade & Pre-Copy Risk Desk",
     description:
-      "Test if a Solana wallet's PnL survives your copy delay. Model +10s to +3m fill drag on CoinGecko 1m candles & filter shared app relayers.",
+      "Compare copy-trade wallets, check Jupiter v1 executable size quotes, verify +2s/+5s/+10s tick fills & audit 14 tokenized xStocks.",
+    images: ["/api/og"],
   },
 };
 

@@ -70,11 +70,13 @@ function transpileFile(relSrc, outRel) {
     .replace(/from\s+"next\/server";/g, 'from "./next-server-stub.mjs";')
     .replace(/from\s+"@\/lib\/coingecko";/g, 'from "./coingecko.mjs";')
     .replace(/from\s+"@\/lib\/forensics";/g, 'from "./forensics.mjs";')
+    .replace(/from\s+"@\/lib\/jupiter";/g, 'from "./jupiter.mjs";')
     .replace(/from\s+"@\/lib\/rate-limit";/g, 'from "./rate-limit.mjs";')
     .replace(/from\s+"@\/lib\/reality-index";/g, 'from "./reality-index.mjs";')
     .replace(/from\s+"@\/lib\/schemas";/g, 'from "./schemas.mjs";')
     .replace(/from\s+"@\/lib\/solana";/g, 'from "./solana.mjs";')
     .replace(/from\s+"\.\/rate-limit";/g, 'from "./rate-limit.mjs";')
+    .replace(/from\s+"\.\/solana";/g, 'from "./solana.mjs";')
     .replace(/from\s+"\.\/forensics";/g, 'from "./forensics.mjs";');
 
   const outPath = path.join(TMP_ROUTES_DIR, outRel);
@@ -86,6 +88,7 @@ transpileFile("src/lib/rate-limit.ts", "rate-limit.mjs");
 transpileFile("src/lib/forensics.ts", "forensics.mjs");
 transpileFile("src/lib/schemas.ts", "schemas.mjs");
 const solanaLibHref = transpileFile("src/lib/solana.ts", "solana.mjs");
+const jupiterLibHref = transpileFile("src/lib/jupiter.ts", "jupiter.mjs");
 transpileFile("src/lib/coingecko.ts", "coingecko.mjs");
 const realityIndexHref = transpileFile("src/lib/reality-index.ts", "reality-index.mjs");
 const walletRouteHref = transpileFile("src/app/api/audit/wallet/route.ts", "wallet-route.mjs");
@@ -98,8 +101,14 @@ const solanaExecRouteHref = transpileFile(
   "src/app/api/solana-execution/route.ts",
   "solana-exec-route.mjs"
 );
+const quoteRouteHref = transpileFile("src/app/api/quote/route.ts", "quote-route.mjs");
+const tickReplayRouteHref = transpileFile("src/app/api/tick-replay/route.ts", "tick-replay-route.mjs");
+const txVerifyRouteHref = transpileFile("src/app/api/tx-verify/route.ts", "tx-verify-route.mjs");
+const actionsJsonRouteHref = transpileFile("src/app/actions.json/route.ts", "actions-json-route.mjs");
+const actionsAuditRouteHref = transpileFile("src/app/api/actions/audit/route.ts", "actions-audit-route.mjs");
 
 const solanaLib = await import(solanaLibHref);
+const jupiterLib = await import(jupiterLibHref);
 const realityIndex = await import(realityIndexHref);
 const walletRoute = await import(walletRouteHref);
 const tokenRoute = await import(tokenRouteHref);
@@ -108,6 +117,11 @@ const searchRoute = await import(searchRouteHref);
 const resolveRoute = await import(resolveRouteHref);
 const unmaskRoute = await import(unmaskRouteHref);
 const solanaExecRoute = await import(solanaExecRouteHref);
+const quoteRoute = await import(quoteRouteHref);
+const tickReplayRoute = await import(tickReplayRouteHref);
+const txVerifyRoute = await import(txVerifyRouteHref);
+const actionsJsonRoute = await import(actionsJsonRouteHref);
+const actionsAuditRoute = await import(actionsAuditRouteHref);
 
 test.after(() => {
   fs.rmSync(TMP_ROUTES_DIR, { recursive: true, force: true });
@@ -2050,5 +2064,299 @@ test("/api/audit/token propagates Token-2022 extensions and snapshot equity exte
     globalThis.fetch = prevFetch;
     if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
     else process.env.COINGECKO_API_KEY = prevKey;
+  }
+});
+
+test("/api/quote returns Jupiter v1 round-trip cost with 0 CoinGecko calls and enforces 400/403", async () => {
+  const prevFetch = globalThis.fetch;
+  jupiterLib.resetJupiterQuoteCacheForTests();
+  solanaLib.resetMintDecimalsCacheForTests();
+  let cgCalls = 0;
+
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("coingecko.com")) {
+      cgCalls += 1;
+      return jsonRes({}, 500);
+    }
+    if (u.includes("inputMint=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v")) {
+      return jsonRes({
+        inAmount: "1000000000",
+        outAmount: "700000000",
+        priceImpactPct: "0.001",
+        contextSlot: 477601000,
+        routePlan: [{ swapInfo: { label: "Raydium" } }],
+      });
+    }
+    if (u.includes("lite-api.jup.ag")) {
+      return jsonRes({
+        inAmount: "700000000",
+        outAmount: "995000000",
+        priceImpactPct: "0.001",
+        contextSlot: 477601001,
+        routePlan: [{ swapInfo: { label: "Orca" } }],
+      });
+    }
+    return jsonRes({}, 404);
+  };
+
+  try {
+    const prevVercel = process.env.VERCEL;
+    process.env.VERCEL = "1";
+    try {
+      const forbidden = await quoteRoute.GET(
+        makeMockRequest(`https://parallax.tatthang.io/api/quote?mint=${TOKEN_MINT}&sizeUsd=1000`, "203.0.113.130", {
+          host: "parallax.tatthang.io",
+        })
+      );
+      assert.equal(forbidden.status, 403);
+    } finally {
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+    }
+
+    const badUsdc = await quoteRoute.GET(
+      makeMockRequest(
+        "http://localhost/api/quote?mint=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&sizeUsd=1000",
+        "203.0.113.131"
+      )
+    );
+    assert.equal(badUsdc.status, 400);
+
+    const badSize = await quoteRoute.GET(
+      makeMockRequest(`http://localhost/api/quote?mint=${TOKEN_MINT}&sizeUsd=999`, "203.0.113.132")
+    );
+    assert.equal(badSize.status, 400);
+
+    const ok = await quoteRoute.GET(
+      makeMockRequest(`http://localhost/api/quote?mint=${TOKEN_MINT}&sizeUsd=1000&decimals=8`, "203.0.113.133")
+    );
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get("cache-control"), "no-store");
+    const json = await ok.json();
+    assert.equal(cgCalls, 0);
+    assert.equal(json.quote.roundTripCostBps, 50);
+    assert.equal(json.quote.roundTripLossUsd, 5);
+    assert.equal(json.xray.ok, true);
+  } finally {
+    jupiterLib.resetJupiterQuoteCacheForTests();
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test("/api/tick-replay enforces demo 503 zero-fetch, 403 same-origin, and caches trades/range fills", async () => {
+  const prevKey = process.env.COINGECKO_API_KEY;
+  const prevFetch = globalThis.fetch;
+  delete process.env.COINGECKO_API_KEY;
+  let fetchCalls = 0;
+
+  const swapTs = Math.floor(Date.now() / 1000) - 3600;
+  const targetTx = "4".repeat(88);
+
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    return jsonRes({
+      data: [
+        {
+          id: "other-buy",
+          type: "trade",
+          attributes: {
+            block_number: 477_600_010,
+            block_timestamp: new Date((swapTs + 3) * 1000).toISOString(),
+            tx_hash: "5".repeat(88),
+            tx_from_address: VALID_WALLET_2,
+            kind: "buy",
+            from_token_address: "So11111111111111111111111111111111111111112",
+            to_token_address: TOKEN_MINT,
+            price_to_in_usd: "1.05",
+            volume_in_usd: "400",
+            is_anomalous: false,
+          },
+        },
+      ],
+    });
+  };
+
+  try {
+    const qs = `wallet=${VALID_WALLET_1}&pool=${POOL_ADDR}&token=${TOKEN_MINT}&txHash=${targetTx}&ts=${swapTs}&kind=buy&walletPrice=1.0`;
+    const demoRes = await tickReplayRoute.GET(
+      makeMockRequest(`http://localhost/api/tick-replay?${qs}`, "203.0.113.135")
+    );
+    assert.equal(demoRes.status, 503);
+    assert.equal(fetchCalls, 0);
+
+    const prevVercel = process.env.VERCEL;
+    process.env.VERCEL = "1";
+    try {
+      const forbidden = await tickReplayRoute.GET(
+        makeMockRequest(`https://parallax.tatthang.io/api/tick-replay?${qs}`, "203.0.113.136", {
+          host: "parallax.tatthang.io",
+        })
+      );
+      assert.equal(forbidden.status, 403);
+    } finally {
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+    }
+
+    process.env.COINGECKO_API_KEY = "live-tick-test";
+    const ok1 = await tickReplayRoute.GET(
+      makeMockRequest(`http://localhost/api/tick-replay?${qs}`, "203.0.113.137")
+    );
+    assert.equal(ok1.status, 200);
+    assert.equal(fetchCalls, 1);
+    const j1 = await ok1.json();
+    assert.equal(j1.replay.horizons[2].refPriceUsd, 1.05);
+    assert.equal(j1.replay.horizons[2].dragBps, 500);
+
+    // Cached immutable window -> 0 additional CG calls
+    const ok2 = await tickReplayRoute.GET(
+      makeMockRequest(`http://localhost/api/tick-replay?${qs}`, "203.0.113.138")
+    );
+    assert.equal(ok2.status, 200);
+    assert.equal(fetchCalls, 1);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
+    else process.env.COINGECKO_API_KEY = prevKey;
+  }
+});
+
+test("/api/tx-verify verifies confirmed slot and net token deltas with 0 CoinGecko calls and enforces 403/400", async () => {
+  const prevFetch = globalThis.fetch;
+  solanaLib.resetSolanaTxCacheForTests();
+  const txSig = "6".repeat(88);
+  let cgCalls = 0;
+
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("coingecko.com")) {
+      cgCalls += 1;
+      return jsonRes({}, 500);
+    }
+    return jsonRes({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        slot: 477_600_999,
+        blockTime: 1_796_255_600,
+        meta: {
+          err: null,
+          fee: 15_000,
+          preBalances: [1_000_000_000],
+          postBalances: [999_985_000],
+          preTokenBalances: [
+            { owner: VALID_WALLET_1, mint: TOKEN_MINT, uiTokenAmount: { uiAmountString: "10" } },
+          ],
+          postTokenBalances: [
+            { owner: VALID_WALLET_1, mint: TOKEN_MINT, uiTokenAmount: { uiAmountString: "55.5" } },
+          ],
+        },
+        transaction: {
+          message: {
+            accountKeys: [{ pubkey: VALID_WALLET_1, signer: true }],
+            instructions: [],
+          },
+        },
+      },
+    });
+  };
+
+  try {
+    const prevVercel = process.env.VERCEL;
+    process.env.VERCEL = "1";
+    try {
+      const forbidden = await txVerifyRoute.GET(
+        makeMockRequest(`https://parallax.tatthang.io/api/tx-verify?tx=${txSig}`, "203.0.113.140", {
+          host: "parallax.tatthang.io",
+        })
+      );
+      assert.equal(forbidden.status, 403);
+    } finally {
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+    }
+
+    const badSig = await txVerifyRoute.GET(
+      makeMockRequest("http://localhost/api/tx-verify?tx=bad", "203.0.113.141")
+    );
+    assert.equal(badSig.status, 400);
+
+    const ok = await txVerifyRoute.GET(
+      makeMockRequest(`http://localhost/api/tx-verify?tx=${txSig}&wallet=${VALID_WALLET_1}`, "203.0.113.142")
+    );
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get("cache-control"), "no-store");
+    const json = await ok.json();
+    assert.equal(cgCalls, 0);
+    assert.equal(json.verification.verified, true);
+    assert.equal(json.verification.slot, 477_600_999);
+    assert.equal(json.verification.tokenChanges[0].deltaUi, 45.5);
+  } finally {
+    solanaLib.resetSolanaTxCacheForTests();
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test("/actions.json & /api/actions/audit expose Action v2.4 Blink with 0 CoinGecko calls and build unsigned Memo tx", async () => {
+  const prevFetch = globalThis.fetch;
+  let cgCalls = 0;
+
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("coingecko.com")) {
+      cgCalls += 1;
+      return jsonRes({}, 500);
+    }
+    return jsonRes({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        value: {
+          blockhash: "11111111111111111111111111111111",
+          lastValidBlockHeight: 350_000_000,
+        },
+      },
+    });
+  };
+
+  try {
+    const rulesRes = await actionsJsonRoute.GET();
+    assert.equal(rulesRes.status, 200);
+    assert.equal(rulesRes.headers.get("x-action-version"), "2.4");
+    const rulesJson = await rulesRes.json();
+    assert.equal(rulesJson.rules[0].pathPattern, "/w/**");
+
+    const getRes = await actionsAuditRoute.GET(
+      makeMockRequest(`https://parallax.tatthang.io/api/actions/audit?wallet=${VALID_WALLET_1}`, "203.0.113.145", {
+        host: "parallax.tatthang.io",
+      })
+    );
+    assert.equal(getRes.status, 200);
+    assert.equal(getRes.headers.get("x-action-version"), "2.4");
+    assert.equal(cgCalls, 0);
+    const getJson = await getRes.json();
+    assert.equal(getJson.type, "action");
+    assert.match(getJson.icon, /\/api\/og\?wallet=/);
+
+    const postBad = await actionsAuditRoute.POST(
+      makeMockRequest(`https://parallax.tatthang.io/api/actions/audit?wallet=${VALID_WALLET_1}`, "203.0.113.146", {
+        host: "parallax.tatthang.io",
+      })
+    );
+    assert.equal(postBad.status, 400);
+
+    const postReq = {
+      ...makeMockRequest(`https://parallax.tatthang.io/api/actions/audit?wallet=${VALID_WALLET_1}`, "203.0.113.147", {
+        host: "parallax.tatthang.io",
+      }),
+      json: async () => ({ account: VALID_WALLET_2 }),
+    };
+    const postOk = await actionsAuditRoute.POST(postReq);
+    assert.equal(postOk.status, 200);
+    assert.equal(cgCalls, 0);
+    const postJson = await postOk.json();
+    assert.equal(postJson.type, "transaction");
+    assert.ok(Buffer.from(postJson.transaction, "base64").length > 80);
+  } finally {
+    globalThis.fetch = prevFetch;
   }
 });

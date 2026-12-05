@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import { PublicKey } from "@solana/web3.js";
+import {
+  PublicKey,
+  Transaction,
+  TransactionInstruction,
+} from "@solana/web3.js";
 import { CoalescedCache } from "./rate-limit";
 
 const DEFAULT_SOLANA_RPC = "https://api.mainnet-beta.solana.com";
@@ -73,6 +77,7 @@ export interface Token2022ExtensionsSummary {
 export interface SolanaAccountInspection {
   kind: "mint" | "wallet" | "program" | "empty" | "unknown";
   tokenProgramId?: string;
+  decimals?: number;
   executable?: boolean;
   mintAuthorityPresent?: boolean;
   freezeAuthorityPresent?: boolean;
@@ -370,6 +375,7 @@ export async function inspectSolanaAccount(
             parsed?: {
               type?: string;
               info?: {
+                decimals?: number;
                 mintAuthority?: string | null;
                 freezeAuthority?: string | null;
                 extensions?: unknown[];
@@ -401,9 +407,17 @@ export async function inspectSolanaAccount(
       info.data?.parsed?.type === "mint"
     ) {
       const parsedInfo = info.data.parsed.info;
+      const decimals =
+        typeof parsedInfo?.decimals === "number" &&
+        Number.isInteger(parsedInfo.decimals) &&
+        parsedInfo.decimals >= 0 &&
+        parsedInfo.decimals <= 18
+          ? parsedInfo.decimals
+          : undefined;
       return {
         kind: "mint",
         tokenProgramId: info.owner,
+        ...(decimals !== undefined ? { decimals } : {}),
         mintAuthorityPresent: Boolean(parsedInfo?.mintAuthority),
         freezeAuthorityPresent: Boolean(parsedInfo?.freezeAuthority),
         ...(info.owner === TOKEN_2022_PROGRAM_ID
@@ -419,6 +433,36 @@ export async function inspectSolanaAccount(
   } catch {
     return { kind: "unknown", rpcErrored: true };
   }
+}
+
+let mintDecimalsCache = new CoalescedCache<number | null>(300);
+
+export function resetMintDecimalsCacheForTests() {
+  mintDecimalsCache = new CoalescedCache<number | null>(300);
+}
+
+export async function getSolanaMintDecimals(
+  mintAddress: string,
+  deadlineMs?: number
+): Promise<number | null> {
+  if (!isValidSolanaAddress(mintAddress)) {
+    return null;
+  }
+  return mintDecimalsCache.getOrRun(mintAddress, async () => {
+    const info = await inspectSolanaAccount(mintAddress, deadlineMs);
+    if (!info.rpcErrored && info.kind === "mint" && typeof info.decimals === "number") {
+      return {
+        cacheable: true,
+        ttlMs: 600_000,
+        value: info.decimals,
+      };
+    }
+    return {
+      cacheable: false,
+      ttlMs: 0,
+      value: null,
+    };
+  });
 }
 
 export async function getBatchSplAtaBalances(params: {
@@ -1324,13 +1368,25 @@ interface RawParsedInstruction {
   };
 }
 
+interface RawTokenBalanceEntry {
+  owner?: string;
+  mint?: string;
+  uiTokenAmount?: {
+    uiAmountString?: string | null;
+    uiAmount?: number | null;
+  };
+}
+
 interface RawTransactionShape {
+  slot?: number;
   blockTime?: number | null;
   meta?: {
     err?: unknown;
     fee?: number;
     preBalances?: number[];
     postBalances?: number[];
+    preTokenBalances?: RawTokenBalanceEntry[];
+    postTokenBalances?: RawTokenBalanceEntry[];
     computeUnitsConsumed?: number;
     loadedAddresses?: {
       writable?: string[];
@@ -1800,4 +1856,428 @@ function dexSeenHelper(set: Set<string>, value: string): boolean {
   if (set.has(value)) return true;
   set.add(value);
   return false;
+}
+
+export interface SolanaTxTokenDelta {
+  owner: string;
+  mint: string;
+  deltaUi: number;
+}
+
+export interface SolanaTxVerificationResult {
+  txHash: string;
+  verified: boolean;
+  slot: number | null;
+  blockTime: number | null;
+  feePayer: string | null;
+  signers: string[];
+  walletRole: "fee_payer" | "signer" | "account_only" | "absent" | null;
+  feeLamports: number | null;
+  priorityFeeLamports: number | null;
+  jitoTipLamports: number;
+  solDeltaLamports: number | null;
+  tokenChanges: SolanaTxTokenDelta[];
+  rpcErrored: boolean;
+  errorReason: string | null;
+}
+
+function parseUiTokenAmount(entry: RawTokenBalanceEntry): number {
+  const s = entry.uiTokenAmount?.uiAmountString;
+  if (typeof s === "string" && s.trim().length > 0) {
+    const n = Number(s);
+    if (Number.isFinite(n)) return n;
+  }
+  const u = entry.uiTokenAmount?.uiAmount;
+  return typeof u === "number" && Number.isFinite(u) ? u : 0;
+}
+
+/**
+ * Parses a confirmed Solana RPC getTransaction payload into verifiable on-chain proof
+ * (slot, signers, fees/Jito tips, and net post-pre token balance deltas per owner+mint).
+ */
+export function parseSolanaTxVerification(
+  txHash: string,
+  targetWallet: string | null,
+  rawTx: unknown
+): SolanaTxVerificationResult {
+  const tx = (rawTx && typeof rawTx === "object"
+    ? rawTx
+    : null) as RawTransactionShape | null;
+  if (!tx) {
+    return {
+      txHash,
+      verified: false,
+      slot: null,
+      blockTime: null,
+      feePayer: null,
+      signers: [],
+      walletRole: null,
+      feeLamports: null,
+      priorityFeeLamports: null,
+      jitoTipLamports: 0,
+      solDeltaLamports: null,
+      tokenChanges: [],
+      rpcErrored: false,
+      errorReason: "Transaction not found on RPC",
+    };
+  }
+
+  const rawKeys = tx.transaction?.message?.accountKeys;
+  if (
+    !tx.meta ||
+    typeof tx.meta !== "object" ||
+    !Array.isArray(rawKeys) ||
+    rawKeys.length === 0
+  ) {
+    return {
+      txHash,
+      verified: false,
+      slot: typeof tx.slot === "number" ? tx.slot : null,
+      blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
+      feePayer: null,
+      signers: [],
+      walletRole: null,
+      feeLamports: null,
+      priorityFeeLamports: null,
+      jitoTipLamports: 0,
+      solDeltaLamports: null,
+      tokenChanges: [],
+      rpcErrored: false,
+      errorReason: "Incomplete Solana transaction payload",
+    };
+  }
+
+  const blockTime = typeof tx.blockTime === "number" ? tx.blockTime : null;
+  const slot =
+    typeof tx.slot === "number" && Number.isFinite(tx.slot) ? tx.slot : null;
+
+  if (!("err" in tx.meta) || tx.meta.err === undefined) {
+    return {
+      txHash,
+      verified: false,
+      slot,
+      blockTime,
+      feePayer: null,
+      signers: [],
+      walletRole: null,
+      feeLamports: null,
+      priorityFeeLamports: null,
+      jitoTipLamports: 0,
+      solDeltaLamports: null,
+      tokenChanges: [],
+      rpcErrored: false,
+      errorReason: "Missing Solana transaction outcome (meta.err)",
+    };
+  }
+  if (tx.meta.err !== null) {
+    return {
+      txHash,
+      verified: false,
+      slot,
+      blockTime,
+      feePayer: null,
+      signers: [],
+      walletRole: null,
+      feeLamports: null,
+      priorityFeeLamports: null,
+      jitoTipLamports: 0,
+      solDeltaLamports: null,
+      tokenChanges: [],
+      rpcErrored: false,
+      errorReason: "Transaction failed on-chain",
+    };
+  }
+
+  const accountKeys = resolveAccountKeysWithLoaded(tx);
+  const feePayer =
+    typeof accountKeys[0]?.pubkey === "string" ? accountKeys[0].pubkey : null;
+  const signers = accountKeys
+    .filter((k) => Boolean(k?.signer) && typeof k?.pubkey === "string")
+    .map((k) => k.pubkey as string)
+    .filter((addr, idx, arr) => arr.indexOf(addr) === idx);
+
+  let walletRole: SolanaTxVerificationResult["walletRole"] = null;
+  let solDeltaLamports: number | null = null;
+  const preBalances = Array.isArray(tx.meta.preBalances) ? tx.meta.preBalances : null;
+  const postBalances = Array.isArray(tx.meta.postBalances) ? tx.meta.postBalances : null;
+
+  if (targetWallet) {
+    const inTx = accountKeys.some((k) => k?.pubkey === targetWallet);
+    if (!inTx) {
+      walletRole = "absent";
+    } else if (feePayer === targetWallet && signers.includes(targetWallet)) {
+      walletRole = "fee_payer";
+    } else if (signers.includes(targetWallet)) {
+      walletRole = "signer";
+    } else {
+      walletRole = "account_only";
+    }
+    const walletIdx = accountKeys.findIndex((k) => k?.pubkey === targetWallet);
+    if (
+      walletIdx >= 0 &&
+      preBalances &&
+      postBalances &&
+      walletIdx < preBalances.length &&
+      walletIdx < postBalances.length
+    ) {
+      const pre = preBalances[walletIdx];
+      const post = postBalances[walletIdx];
+      if (typeof pre === "number" && typeof post === "number") {
+        solDeltaLamports = post - pre;
+      }
+    }
+  }
+
+  const sigArrayLen = Array.isArray(tx.transaction?.signatures)
+    ? tx.transaction.signatures.length
+    : 0;
+  const baseFeeLamports = Math.max(signers.length, sigArrayLen, 1) * 5_000;
+  const feeLamports =
+    typeof tx.meta.fee === "number" && Number.isFinite(tx.meta.fee) && tx.meta.fee >= 0
+      ? tx.meta.fee
+      : null;
+  const priorityFeeLamports =
+    feeLamports !== null ? Math.max(0, feeLamports - baseFeeLamports) : null;
+
+  const outerIxs = Array.isArray(tx.transaction?.message?.instructions)
+    ? tx.transaction.message.instructions
+    : [];
+  const innerIxs = Array.isArray(tx.meta.innerInstructions)
+    ? tx.meta.innerInstructions.flatMap((grp) =>
+        Array.isArray(grp?.instructions) ? grp.instructions : []
+      )
+    : [];
+  let parsedTip = 0;
+  for (const ix of [...outerIxs, ...innerIxs]) {
+    if (
+      (ix?.programId === SYSTEM_PROGRAM_ID || ix?.program === "system") &&
+      ix?.parsed?.type === "transfer" &&
+      typeof ix.parsed.info?.destination === "string" &&
+      JITO_TIP_ACCOUNTS.has(ix.parsed.info.destination) &&
+      typeof ix.parsed.info?.lamports === "number" &&
+      Number.isFinite(ix.parsed.info.lamports) &&
+      ix.parsed.info.lamports > 0
+    ) {
+      parsedTip += ix.parsed.info.lamports;
+    }
+  }
+  let balanceDeltaTip = 0;
+  if (
+    preBalances &&
+    postBalances &&
+    preBalances.length === postBalances.length &&
+    accountKeys.length === preBalances.length
+  ) {
+    accountKeys.forEach((k, idx) => {
+      if (typeof k?.pubkey === "string" && JITO_TIP_ACCOUNTS.has(k.pubkey)) {
+        const pre = preBalances[idx];
+        const post = postBalances[idx];
+        if (typeof pre === "number" && typeof post === "number" && post > pre) {
+          balanceDeltaTip += post - pre;
+        }
+      }
+    });
+  }
+  const jitoTipLamports = parsedTip > 0 ? parsedTip : balanceDeltaTip;
+
+  const deltaMap = new Map<string, SolanaTxTokenDelta>();
+  const addBalanceEntries = (entries: RawTokenBalanceEntry[], sign: 1 | -1) => {
+    for (const entry of entries) {
+      const owner = typeof entry?.owner === "string" ? entry.owner : "";
+      const mint = typeof entry?.mint === "string" ? entry.mint : "";
+      if (!owner || !mint) continue;
+      const key = `${owner}:${mint}`;
+      const existing = deltaMap.get(key);
+      const amt = sign * parseUiTokenAmount(entry);
+      if (existing) {
+        existing.deltaUi += amt;
+      } else {
+        deltaMap.set(key, { owner, mint, deltaUi: amt });
+      }
+    }
+  };
+  if (Array.isArray(tx.meta.postTokenBalances)) {
+    addBalanceEntries(tx.meta.postTokenBalances, 1);
+  }
+  if (Array.isArray(tx.meta.preTokenBalances)) {
+    addBalanceEntries(tx.meta.preTokenBalances, -1);
+  }
+
+  const tokenChanges = Array.from(deltaMap.values())
+    .filter((d) => Math.abs(d.deltaUi) > 1e-9)
+    .map((d) => ({
+      ...d,
+      deltaUi: Math.round(d.deltaUi * 1_000_000) / 1_000_000,
+    }))
+    .sort((a, b) => {
+      if (targetWallet) {
+        const aTarget = a.owner === targetWallet ? 0 : 1;
+        const bTarget = b.owner === targetWallet ? 0 : 1;
+        if (aTarget !== bTarget) return aTarget - bTarget;
+      }
+      return Math.abs(b.deltaUi) - Math.abs(a.deltaUi);
+    })
+    .slice(0, 8);
+
+  return {
+    txHash,
+    verified: true,
+    slot,
+    blockTime,
+    feePayer,
+    signers,
+    walletRole,
+    feeLamports,
+    priorityFeeLamports,
+    jitoTipLamports,
+    solDeltaLamports,
+    tokenChanges,
+    rpcErrored: false,
+    errorReason: null,
+  };
+}
+
+export async function verifySolanaTransaction(
+  txHash: string,
+  targetWallet?: string | null,
+  deadlineMs?: number
+): Promise<SolanaTxVerificationResult> {
+  if (!isValidSolanaSignature(txHash)) {
+    return {
+      txHash,
+      verified: false,
+      slot: null,
+      blockTime: null,
+      feePayer: null,
+      signers: [],
+      walletRole: null,
+      feeLamports: null,
+      priorityFeeLamports: null,
+      jitoTipLamports: 0,
+      solDeltaLamports: null,
+      tokenChanges: [],
+      rpcErrored: false,
+      errorReason: "Invalid transaction signature",
+    };
+  }
+  const cleanWallet =
+    targetWallet && isValidSolanaAddress(targetWallet) ? targetWallet.trim() : null;
+  const fetched = await fetchConfirmedTransactionRaw(txHash, deadlineMs);
+  if (!fetched.tx || fetched.rpcErrored || fetched.errorReason) {
+    return {
+      txHash,
+      verified: false,
+      slot: null,
+      blockTime: null,
+      feePayer: null,
+      signers: [],
+      walletRole: null,
+      feeLamports: null,
+      priorityFeeLamports: null,
+      jitoTipLamports: 0,
+      solDeltaLamports: null,
+      tokenChanges: [],
+      rpcErrored: fetched.rpcErrored,
+      errorReason: fetched.errorReason ?? "Transaction not found on RPC",
+    };
+  }
+  return parseSolanaTxVerification(txHash, cleanWallet, fetched.tx);
+}
+
+const SPL_MEMO_PROGRAM_ID = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
+
+/**
+ * Builds an unsigned SPL Memo legacy transaction for Solana Actions / Blinks.
+ * Parallax web UI stays strictly read-only; external Blink wallets sign/broadcast if invoked.
+ */
+export async function buildUnsignedMemoTransaction(
+  payerAddress: string,
+  memoText: string,
+  deadlineMs?: number
+): Promise<{
+  transactionBase64: string;
+  blockhash: string;
+  lastValidBlockHeight: number | null;
+}> {
+  const cleanPayer = payerAddress.trim();
+  if (!isValidSolanaAddress(cleanPayer)) {
+    throw new Error("Invalid payer wallet address.");
+  }
+  const payerPk = new PublicKey(cleanPayer);
+  if (!PublicKey.isOnCurve(payerPk.toBytes())) {
+    throw new Error("Payer account must be a valid on-curve Solana keypair.");
+  }
+  if (!/^[\x20-\x7E]{1,180}$/.test(memoText)) {
+    throw new Error("Memo payload must be 1-180 printable ASCII characters.");
+  }
+
+  const rpcUrl = validateSolanaRpcUrl(
+    process.env.SOLANA_RPC_URL?.trim() || DEFAULT_SOLANA_RPC
+  );
+  const remaining = deadlineMs !== undefined ? deadlineMs - Date.now() : 4_000;
+  if (remaining < 400) {
+    throw new Error("Solana RPC latency budget exceeded.");
+  }
+
+  const res = await fetch(rpcUrl, {
+    method: "POST",
+    redirect: "error",
+    cache: "no-store",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "getLatestBlockhash",
+      params: [{ commitment: "finalized" }],
+    }),
+    signal: AbortSignal.timeout(Math.min(4_000, remaining)),
+  });
+  if (!res.ok) {
+    throw new Error(sanitizeRpcErrorReason(undefined, res.status));
+  }
+  const json = (await res.json()) as {
+    error?: { code?: number } | unknown;
+    result?: {
+      value?: {
+        blockhash?: string;
+        lastValidBlockHeight?: number;
+      };
+    };
+  };
+  if (!json || typeof json !== "object" || json.error || !json.result?.value?.blockhash) {
+    const errCode =
+      json && typeof json.error === "object" && json.error
+        ? (json.error as { code?: number }).code
+        : undefined;
+    throw new Error(sanitizeRpcErrorReason(errCode));
+  }
+
+  const blockhash = json.result.value.blockhash;
+  const lastValidBlockHeight =
+    typeof json.result.value.lastValidBlockHeight === "number"
+      ? json.result.value.lastValidBlockHeight
+      : null;
+
+  const tx = new Transaction({
+    feePayer: payerPk,
+    blockhash: blockhash as NonNullable<Transaction["recentBlockhash"]>,
+    lastValidBlockHeight: lastValidBlockHeight ?? 0,
+  });
+  tx.add(
+    new TransactionInstruction({
+      programId: new PublicKey(SPL_MEMO_PROGRAM_ID),
+      keys: [{ pubkey: payerPk, isSigner: true, isWritable: false }],
+      data: Buffer.from(memoText, "utf8"),
+    })
+  );
+
+  const bytes = await tx.serialize({
+    requireAllSignatures: false,
+    verifySignatures: false,
+  });
+  return {
+    transactionBase64: Buffer.from(bytes).toString("base64"),
+    blockhash,
+    lastValidBlockHeight,
+  };
 }

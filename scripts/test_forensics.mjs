@@ -28,6 +28,7 @@ const {
   getVerifiedAssetLabel,
   mergeOhlcvPoolData,
   parseCompareAddressesParam,
+  computeTickDelayReplay,
   rankComparedWallets,
   resolvePresetSideStats,
   selectPrimaryOhlcvWindows,
@@ -3071,4 +3072,140 @@ test("May B(c): Copyability Score & verdict remain invariant and make zero RPC/f
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("computeTickDelayReplay handles same-side matches, any-side fallback, quiet windows, anomalous/self-trade filter, and slot gap", () => {
+  const wallet = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
+  const otherA = "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk";
+  const otherB = "86xCnPeV69n6t3DnyGvkKobf9FdN2H9oiVDdaMpo2MMY";
+  const token = "TokenTick11111111111111111111111111111111111";
+  const sol = "So11111111111111111111111111111111111111112";
+  const t0 = 1_796_255_400;
+
+  const poolTrades = [
+    // Wallet's own swap (gives swapBlockNumber = 400000000)
+    {
+      id: "self-tx",
+      type: "trade",
+      attributes: {
+        block_number: 400_000_000,
+        block_timestamp: new Date(t0 * 1000).toISOString(),
+        tx_hash: "txTarget1111111111111111111111111111111111111111111111111111111111",
+        tx_from_address: wallet,
+        kind: "buy",
+        from_token_address: sol,
+        to_token_address: token,
+        price_to_in_usd: "0.10",
+        volume_in_usd: "500",
+        is_anomalous: false,
+      },
+    },
+    // Another trade at +2s by SAME wallet -> MUST be excluded as self-trade
+    {
+      id: "same-wallet-later",
+      type: "trade",
+      attributes: {
+        block_number: 400_000_004,
+        block_timestamp: new Date((t0 + 2) * 1000).toISOString(),
+        tx_hash: "txSelfOther1111111111111111111111111111111111111111111111111111111",
+        tx_from_address: wallet,
+        kind: "buy",
+        from_token_address: sol,
+        to_token_address: token,
+        price_to_in_usd: "0.50",
+        volume_in_usd: "500",
+        is_anomalous: false,
+      },
+    },
+    // Anomalous spike at +2s -> MUST be excluded
+    {
+      id: "anomalous-2s",
+      type: "trade",
+      attributes: {
+        block_number: 400_000_005,
+        block_timestamp: new Date((t0 + 2) * 1000).toISOString(),
+        tx_hash: "txAnom111111111111111111111111111111111111111111111111111111111111",
+        tx_from_address: otherA,
+        kind: "buy",
+        from_token_address: sol,
+        to_token_address: token,
+        price_to_in_usd: "9.99",
+        volume_in_usd: "100",
+        is_anomalous: true,
+      },
+    },
+    // At +3s: sell (any-side), followed at +4s by buy (same-side) -> +2s must pick same-side buy at +4s!
+    {
+      id: "sell-3s",
+      type: "trade",
+      attributes: {
+        block_number: 400_000_007,
+        block_timestamp: new Date((t0 + 3) * 1000).toISOString(),
+        tx_hash: "txSell3s1111111111111111111111111111111111111111111111111111111111",
+        tx_from_address: otherA,
+        kind: "sell",
+        from_token_address: token,
+        to_token_address: sol,
+        price_from_in_usd: "0.105",
+        volume_in_usd: "200",
+        is_anomalous: false,
+      },
+    },
+    {
+      id: "buy-4s",
+      type: "trade",
+      attributes: {
+        block_number: 400_000_010,
+        block_timestamp: new Date((t0 + 4) * 1000).toISOString(),
+        tx_hash: "txBuy4s11111111111111111111111111111111111111111111111111111111111",
+        tx_from_address: otherB,
+        kind: "buy",
+        from_token_address: sol,
+        to_token_address: token,
+        price_to_in_usd: "0.11",
+        volume_in_usd: "300",
+        is_anomalous: false,
+      },
+    },
+    // Only a sell at +8s inside +5..+20s -> +5s uses any_side fallback (slotGap = 19)
+    {
+      id: "sell-8s",
+      type: "trade",
+      attributes: {
+        block_number: 400_000_019,
+        block_timestamp: new Date((t0 + 8) * 1000).toISOString(),
+        tx_hash: "txSell8s1111111111111111111111111111111111111111111111111111111111",
+        tx_from_address: otherA,
+        kind: "sell",
+        from_token_address: token,
+        to_token_address: sol,
+        price_from_in_usd: "0.12",
+        volume_in_usd: "250",
+        is_anomalous: false,
+      },
+    },
+  ];
+
+  const replay = computeTickDelayReplay({
+    txHash: "txTarget1111111111111111111111111111111111111111111111111111111111",
+    swapTimestampSec: t0,
+    kind: "buy",
+    tokenAddress: token,
+    walletAddress: wallet,
+    walletPriceUsd: 0.10,
+    poolTrades,
+    poolAddress: "PoolTick111111111111111111111111111111111111",
+  });
+
+  assert.equal(replay.swapBlockNumber, 400_000_000);
+  assert.equal(replay.horizons[2].matchType, "same_side");
+  assert.equal(replay.horizons[2].refPriceUsd, 0.11);
+  assert.equal(replay.horizons[2].dragBps, 1000);
+  assert.equal(replay.horizons[2].slotGap, 10);
+  assert.equal(replay.horizons[5].matchType, "any_side");
+  assert.equal(replay.horizons[5].refPriceUsd, 0.12);
+  assert.equal(replay.horizons[5].dragBps, 2000);
+  assert.equal(replay.horizons[5].slotGap, 19);
+  assert.equal(replay.horizons[10].matchType, "no_trade_in_window");
+  assert.equal(replay.horizons[10].refPriceUsd, null);
 });

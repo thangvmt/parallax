@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -14,7 +14,9 @@ import {
   HelpCircle,
   Loader2,
   Scale,
+  Share2,
   ShieldAlert,
+  ShieldCheck,
   TrendingUp,
   UserSearch,
   XCircle,
@@ -25,6 +27,9 @@ import {
   BENCHMARK_MINTS,
   type LatencyPresetSeconds,
   type PreBuyCheckStatus,
+  type TickDelayHorizon,
+  type TickReplayResult,
+  type TradeLatencyReplay,
   type WalletAuditResult,
   buildGmgnWalletUrl,
   buildSolscanAccountUrl,
@@ -133,6 +138,23 @@ interface UnmaskRow {
   errorReason?: string | null;
 }
 
+interface SolanaTxVerificationSummary {
+  txHash: string;
+  verified: boolean;
+  slot: number | null;
+  blockTime: number | null;
+  feePayer: string | null;
+  signers: string[];
+  walletRole: "fee_payer" | "signer" | "account_only" | "absent" | null;
+  feeLamports: number | null;
+  priorityFeeLamports: number | null;
+  jitoTipLamports: number;
+  solDeltaLamports: number | null;
+  tokenChanges: Array<{ owner: string; mint: string; deltaUi: number }>;
+  rpcErrored: boolean;
+  errorReason: string | null;
+}
+
 const DELAY_OPTIONS: LatencyPresetSeconds[] = [10, 30, 60, 180];
 const COPY_SIZE_OPTIONS = [500, 1000, 5000];
 
@@ -194,6 +216,7 @@ export function WalletAuditView({
   const [sideFilter, setSideFilter] = useState<"all" | "buy" | "sell">("all");
   const [showAllRawLegs, setShowAllRawLegs] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
+  const [copiedShare, setCopiedShare] = useState(false);
 
   const [unmasking, setUnmasking] = useState(false);
   const [unmaskError, setUnmaskError] = useState<string | null>(null);
@@ -207,10 +230,28 @@ export function WalletAuditView({
   const [execRows, setExecRows] = useState<SolanaTxExecutionRow[] | null>(null);
   const execAbortRef = useRef<AbortController | null>(null);
 
+  const [tickByTx, setTickByTx] = useState<Record<string, TickReplayResult>>({});
+  const [tickLoadingTx, setTickLoadingTx] = useState<Record<string, boolean>>({});
+  const [tickErrByTx, setTickErrByTx] = useState<Record<string, string>>({});
+  const tickAbortMapRef = useRef<Map<string, AbortController>>(new Map());
+
+  const [txVerifyByHash, setTxVerifyByHash] = useState<
+    Record<string, SolanaTxVerificationSummary>
+  >({});
+  const [txVerifyLoading, setTxVerifyLoading] = useState<Record<string, boolean>>({});
+  const [txVerifyErr, setTxVerifyErr] = useState<Record<string, string>>({});
+  const txVerifyAbortMapRef = useRef<Map<string, AbortController>>(new Map());
+
   useEffect(() => {
+    const tickMap = tickAbortMapRef.current;
+    const verifyMap = txVerifyAbortMapRef.current;
     return () => {
       unmaskAbortRef.current?.abort();
       execAbortRef.current?.abort();
+      tickMap.forEach((ctrl) => ctrl.abort());
+      tickMap.clear();
+      verifyMap.forEach((ctrl) => ctrl.abort());
+      verifyMap.clear();
     };
   }, []);
 
@@ -389,6 +430,143 @@ export function WalletAuditView({
       setTimeout(() => setCopiedAddr(false), 1500);
     } catch {
       // Ignore
+    }
+  }
+
+  async function handleCopyShareLink() {
+    try {
+      const origin =
+        typeof window !== "undefined"
+          ? window.location.origin
+          : "https://parallax.tatthang.io";
+      await navigator.clipboard.writeText(`${origin}/w/${audit.walletAddress}`);
+      setCopiedShare(true);
+      setTimeout(() => setCopiedShare(false), 1800);
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function handleTickReplay(r: TradeLatencyReplay) {
+    if (
+      demoMode ||
+      !isBase58String(r.txHash, 64, 96) ||
+      !isBase58String(r.poolAddress, 32, 44) ||
+      !isBase58String(r.tokenAddress, 32, 44) ||
+      r.walletPriceUsd === null ||
+      !Number.isFinite(r.walletPriceUsd) ||
+      r.walletPriceUsd <= 0
+    ) {
+      return;
+    }
+    const ms = Date.parse(r.timestamp);
+    if (!Number.isFinite(ms)) return;
+    const ts = Math.floor(ms / 1000);
+    const kind = r.kind.toLowerCase() === "sell" ? "sell" : "buy";
+
+    tickAbortMapRef.current.get(r.txHash)?.abort();
+    const controller = new AbortController();
+    tickAbortMapRef.current.set(r.txHash, controller);
+
+    setTickLoadingTx((prev) => ({ ...prev, [r.txHash]: true }));
+    setTickErrByTx((prev) => {
+      const next = { ...prev };
+      delete next[r.txHash];
+      return next;
+    });
+
+    try {
+      const params = new URLSearchParams({
+        wallet: audit.walletAddress,
+        pool: r.poolAddress,
+        token: r.tokenAddress,
+        txHash: r.txHash,
+        ts: String(ts),
+        kind,
+        walletPrice: String(r.walletPriceUsd),
+      });
+      const res = await fetch(`/api/tick-replay?${params.toString()}`, {
+        signal: controller.signal,
+      });
+      const json = (await res.json()) as {
+        replay?: TickReplayResult;
+        xray?: ApiXrayTrace;
+        error?: string;
+      };
+      if (controller.signal.aborted) return;
+      if (json.xray) {
+        onAppendXray?.(json.xray);
+      }
+      if (!res.ok || !json.replay) {
+        throw new Error(json.error || "Failed to load +2s/+5s/+10s tick tape.");
+      }
+      setTickByTx((prev) => ({ ...prev, [r.txHash]: json.replay! }));
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setTickByTx((prev) => {
+        const next = { ...prev };
+        delete next[r.txHash];
+        return next;
+      });
+      setTickErrByTx((prev) => ({
+        ...prev,
+        [r.txHash]:
+          err instanceof Error ? err.message : "Tick tape verification failed.",
+      }));
+    } finally {
+      if (!controller.signal.aborted) {
+        setTickLoadingTx((prev) => ({ ...prev, [r.txHash]: false }));
+      }
+    }
+  }
+
+  async function handleVerifyTx(txHash: string) {
+    if (!isBase58String(txHash, 64, 96)) return;
+    txVerifyAbortMapRef.current.get(txHash)?.abort();
+    const controller = new AbortController();
+    txVerifyAbortMapRef.current.set(txHash, controller);
+
+    setTxVerifyLoading((prev) => ({ ...prev, [txHash]: true }));
+    setTxVerifyErr((prev) => {
+      const next = { ...prev };
+      delete next[txHash];
+      return next;
+    });
+
+    try {
+      const res = await fetch(
+        `/api/tx-verify?tx=${encodeURIComponent(txHash)}&wallet=${encodeURIComponent(audit.walletAddress)}`,
+        { signal: controller.signal }
+      );
+      const json = (await res.json()) as {
+        verification?: SolanaTxVerificationSummary;
+        xray?: ApiXrayTrace;
+        error?: string;
+      };
+      if (controller.signal.aborted) return;
+      if (json.xray) {
+        onAppendXray?.(json.xray);
+      }
+      if (!res.ok || !json.verification) {
+        throw new Error(json.error || "Solana RPC verification failed.");
+      }
+      setTxVerifyByHash((prev) => ({ ...prev, [txHash]: json.verification! }));
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setTxVerifyByHash((prev) => {
+        const next = { ...prev };
+        delete next[txHash];
+        return next;
+      });
+      setTxVerifyErr((prev) => ({
+        ...prev,
+        [txHash]:
+          err instanceof Error ? err.message : "Failed to verify tx on Solana.",
+      }));
+    } finally {
+      if (!controller.signal.aborted) {
+        setTxVerifyLoading((prev) => ({ ...prev, [txHash]: false }));
+      }
     }
   }
 
@@ -597,6 +775,31 @@ export function WalletAuditView({
                   </button>
                 )
               ) : null}
+
+              <button
+                type="button"
+                onClick={() => void handleCopyShareLink()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/20 transition"
+              >
+                {copiedShare ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-300" />
+                ) : (
+                  <Share2 className="h-3.5 w-3.5" />
+                )}
+                {copiedShare ? "Copied /w link" : "Share Card"}
+              </button>
+
+              <a
+                href={`https://dial.to/?action=${encodeURIComponent(`solana-action:https://parallax.tatthang.io/api/actions/audit?wallet=${audit.walletAddress}`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Open as Solana Action / Blink on dial.to to stamp an SPL Memo verdict"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25 transition"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Blink
+                <ExternalLink className="h-3 w-3 opacity-80" />
+              </a>
 
               <button
                 type="button"
@@ -1818,7 +2021,8 @@ export function WalletAuditView({
                   <th className="py-3 px-3 text-right">
                     Est. Cost (${copySizeUsd.toLocaleString("en-US")})
                   </th>
-                  <th className="py-3 pl-3 pr-6 text-right">Candle Status</th>
+                  <th className="py-3 px-3 text-right">Candle Status</th>
+                  <th className="py-3 pl-2 pr-6 text-right">Verify</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
@@ -1829,123 +2033,312 @@ export function WalletAuditView({
                   const timeLabel = r.timestamp
                     ? r.timestamp.replace("T", " ").slice(0, 19)
                     : "N/A";
+                  const canTickReplay =
+                    !demoMode &&
+                    isBase58String(r.txHash, 64, 96) &&
+                    isBase58String(r.poolAddress, 32, 44) &&
+                    isBase58String(r.tokenAddress, 32, 44) &&
+                    r.walletPriceUsd !== null &&
+                    Number.isFinite(r.walletPriceUsd) &&
+                    r.walletPriceUsd > 0;
+                  const canVerifyRpc = isBase58String(r.txHash, 64, 96);
+                  const tickRes = tickByTx[r.txHash];
+                  const tickErr = tickErrByTx[r.txHash];
+                  const tickBusy = Boolean(tickLoadingTx[r.txHash]);
+                  const rpcVerify = txVerifyByHash[r.txHash];
+                  const rpcVerifyErr = txVerifyErr[r.txHash];
+                  const rpcVerifyBusy = Boolean(txVerifyLoading[r.txHash]);
+                  const hasDrawer = Boolean(
+                    tickRes || tickErr || rpcVerify || rpcVerifyErr
+                  );
                   return (
-                    <tr key={r.id} className="hover:bg-slate-50/80">
-                      <td className="py-3 pl-6 pr-3 font-mono text-slate-600">
-                        {txUrl ? (
-                          <a
-                            href={txUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="hover:text-[#4F5BFF] hover:underline"
+                    <Fragment key={r.id}>
+                      <tr className="hover:bg-slate-50/80">
+                        <td className="py-3 pl-6 pr-3 font-mono text-slate-600">
+                          {txUrl ? (
+                            <a
+                              href={txUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="hover:text-[#4F5BFF] hover:underline"
+                            >
+                              {timeLabel}
+                            </a>
+                          ) : (
+                            <span>{timeLabel}</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3">
+                          {BENCHMARK_MINTS.has(r.tokenAddress) ? (
+                            <span className="font-bold text-slate-700">
+                              {r.tokenSymbol}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onSelectToken(r.tokenAddress)}
+                              className="font-bold text-[#4F5BFF] hover:underline"
+                            >
+                              {r.tokenSymbol}
+                            </button>
+                          )}
+                        </td>
+                        <td className="py-3 px-3">
+                          <span
+                            className={`rounded-full px-2 py-0.5 font-bold uppercase ${
+                              r.kind === "buy"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-rose-50 text-rose-700"
+                            }`}
                           >
-                            {timeLabel}
-                          </a>
-                        ) : (
-                          <span>{timeLabel}</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3">
-                        {BENCHMARK_MINTS.has(r.tokenAddress) ? (
-                          <span className="font-bold text-slate-700">
-                            {r.tokenSymbol}
+                            {r.kind}
                           </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onSelectToken(r.tokenAddress)}
-                            className="font-bold text-[#4F5BFF] hover:underline"
-                          >
-                            {r.tokenSymbol}
-                          </button>
-                        )}
-                      </td>
-                      <td className="py-3 px-3">
-                        <span
-                          className={`rounded-full px-2 py-0.5 font-bold uppercase ${
-                            r.kind === "buy"
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-rose-50 text-rose-700"
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-slate-700">
+                          {r.poolDex}
+                        </td>
+                        <td className="py-3 px-3 text-right font-bold text-[#181C2E]">
+                          {formatCompactUsd(r.volumeUsd)}
+                        </td>
+                        <td className="py-3 px-3 text-right text-slate-600">
+                          {formatTokenPriceUsd(r.walletPriceUsd)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-bold text-[#181C2E]">
+                          {delayedPrice !== null
+                            ? formatTokenPriceUsd(delayedPrice)
+                            : "-"}
+                        </td>
+                        <td
+                          className={`py-3 px-3 text-right font-bold ${
+                            dragBps !== null ? "text-rose-600" : "text-slate-400"
                           }`}
                         >
-                          {r.kind}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 font-semibold text-slate-700">
-                        {r.poolDex}
-                      </td>
-                      <td className="py-3 px-3 text-right font-bold text-[#181C2E]">
-                        {formatCompactUsd(r.volumeUsd)}
-                      </td>
-                      <td className="py-3 px-3 text-right text-slate-600">
-                        {formatTokenPriceUsd(r.walletPriceUsd)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-bold text-[#181C2E]">
-                        {delayedPrice !== null
-                          ? formatTokenPriceUsd(delayedPrice)
-                          : "-"}
-                      </td>
-                      <td
-                        className={`py-3 px-3 text-right font-bold ${
-                          dragBps !== null ? "text-rose-600" : "text-slate-400"
-                        }`}
-                      >
-                        {dragBps !== null
-                          ? `-${(dragBps / 100).toFixed(2)}%`
-                          : "-"}
-                      </td>
-                      <td
-                        className={`py-3 px-3 text-right font-mono font-bold ${
-                          dragBps !== null ? "text-slate-800" : "text-slate-400"
-                        }`}
-                      >
-                        {formatDragDollarCost(copySizeUsd, dragBps)}
-                      </td>
-                      <td className="py-3 pl-3 pr-6 text-right">
-                        {(() => {
-                          const candleRes = r.candleResolutionBySec?.[selectedDelaySec];
-                          if (r.matchMode === "ohlcv_1m") {
-                            if (candleRes === "carry_forward") {
+                          {dragBps !== null
+                            ? `-${(dragBps / 100).toFixed(2)}%`
+                            : "-"}
+                        </td>
+                        <td
+                          className={`py-3 px-3 text-right font-mono font-bold ${
+                            dragBps !== null ? "text-slate-800" : "text-slate-400"
+                          }`}
+                        >
+                          {formatDragDollarCost(copySizeUsd, dragBps)}
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          {(() => {
+                            const candleRes = r.candleResolutionBySec?.[selectedDelaySec];
+                            if (r.matchMode === "ohlcv_1m") {
+                              if (candleRes === "carry_forward") {
+                                return (
+                                  <span
+                                    title="Used trade-minute candle close because +1m candle was absent"
+                                    className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-800"
+                                  >
+                                    1m Carry
+                                  </span>
+                                );
+                              }
+                              if (candleRes === "missing") {
+                                return (
+                                  <span
+                                    title={`Future candle for ${activePreset.label} was missing`}
+                                    className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600"
+                                  >
+                                    No {activePreset.label} candle
+                                  </span>
+                                );
+                              }
                               return (
-                                <span
-                                  title="Used trade-minute candle close because +1m candle was absent"
-                                  className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-800"
-                                >
-                                  1m Carry
+                                <span className="rounded-full bg-[#EEF0FF] px-2.5 py-0.5 text-[11px] font-bold text-[#4F5BFF]">
+                                  1m Exact
                                 </span>
                               );
                             }
-                            if (candleRes === "missing") {
+                            if (r.matchMode === "unmeasured") {
                               return (
-                                <span
-                                  title={`Future candle for ${activePreset.label} was missing`}
-                                  className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600"
-                                >
-                                  No {activePreset.label} candle
+                                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-500">
+                                  No 1m candle
                                 </span>
                               );
                             }
                             return (
-                              <span className="rounded-full bg-[#EEF0FF] px-2.5 py-0.5 text-[11px] font-bold text-[#4F5BFF]">
-                                1m Exact
+                              <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700">
+                                Unpriced
                               </span>
                             );
-                          }
-                          if (r.matchMode === "unmeasured") {
-                            return (
-                              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-500">
-                                No 1m candle
-                              </span>
-                            );
-                          }
-                          return (
-                            <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700">
-                              Unpriced
-                            </span>
-                          );
-                        })()}
-                      </td>
-                    </tr>
+                          })()}
+                        </td>
+                        <td className="py-3 pl-2 pr-6 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={!canTickReplay || tickBusy}
+                              title={
+                                demoMode
+                                  ? "Requires live COINGECKO_API_KEY"
+                                  : "Verify exact +2s / +5s / +10s tick fills via CoinGecko trades/range"
+                              }
+                              onClick={() => void handleTickReplay(r)}
+                              className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-[#4F5BFF] hover:border-[#4F5BFF] disabled:opacity-40 transition"
+                            >
+                              {tickBusy ? "..." : "+2/5/10s"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canVerifyRpc || rpcVerifyBusy}
+                              title="Verify on-chain slot, signer, fees & token deltas via Solana RPC"
+                              onClick={() => void handleVerifyTx(r.txHash)}
+                              className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-slate-700 hover:border-[#181C2E] disabled:opacity-40 transition"
+                            >
+                              {rpcVerifyBusy ? "..." : "RPC"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                      {hasDrawer ? (
+                        <tr className="bg-[#F8F9FE]">
+                          <td colSpan={11} className="px-6 py-3 space-y-2">
+                            {tickErr ? (
+                              <div className="text-[11px] font-semibold text-rose-600">
+                                Tick Tape Error: {tickErr}
+                              </div>
+                            ) : null}
+                            {tickRes ? (
+                              <div className="rounded-xl border border-indigo-200/80 bg-white px-3.5 py-2.5 space-y-1.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                  <span className="font-extrabold text-[#181C2E]">
+                                    Second-Level Pool Tape (+2s / +5s / +10s ·{" "}
+                                    {tickRes.poolTradesScanned} external swaps scanned)
+                                  </span>
+                                  {tickRes.swapBlockNumber ? (
+                                    <span className="font-mono text-slate-500">
+                                      Target Slot #{tickRes.swapBlockNumber.toLocaleString("en-US")}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                  {([2, 5, 10] as TickDelayHorizon[]).map((h) => {
+                                    const m = tickRes.horizons[h];
+                                    const refUrl = m.refTxHash
+                                      ? buildSolscanTxUrl(m.refTxHash)
+                                      : null;
+                                    return (
+                                      <div
+                                        key={h}
+                                        className="rounded-lg border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 text-[11px]"
+                                      >
+                                        <div className="flex items-center justify-between font-bold">
+                                          <span>+{h}s Delay</span>
+                                          <span
+                                            className={
+                                              m.dragBps === null
+                                                ? "text-slate-400"
+                                                : m.dragBps > 0
+                                                  ? "text-rose-600"
+                                                  : "text-emerald-700"
+                                            }
+                                          >
+                                            {m.dragBps !== null
+                                              ? `${m.dragBps > 0 ? "-" : "+"}${Math.abs(m.dragBps / 100).toFixed(2)}%`
+                                              : "No fill in +15s"}
+                                          </span>
+                                        </div>
+                                        <div className="mt-0.5 flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] text-slate-500">
+                                          <span>
+                                            {m.refPriceUsd !== null
+                                              ? `${formatTokenPriceUsd(m.refPriceUsd)} (${m.matchType === "same_side" ? "same-side" : "any-side"})`
+                                              : "Quiet window"}
+                                          </span>
+                                          <span>
+                                            {m.actualLagSec !== null ? `+${m.actualLagSec}s` : ""}
+                                            {m.slotGap !== null ? ` · +${m.slotGap} slots` : ""}
+                                          </span>
+                                        </div>
+                                        {refUrl ? (
+                                          <a
+                                            href={refUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="mt-0.5 inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-[#4F5BFF] hover:underline"
+                                          >
+                                            Ref tx {m.refTxHash?.slice(0, 6)}...
+                                            <ExternalLink className="h-2.5 w-2.5" />
+                                          </a>
+                                        ) : null}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            ) : null}
+
+                            {rpcVerifyErr ? (
+                              <div className="text-[11px] font-semibold text-rose-600">
+                                RPC Verification Error: {rpcVerifyErr}
+                              </div>
+                            ) : null}
+                            {rpcVerify ? (
+                              <div className="rounded-xl border border-emerald-200/80 bg-white px-3.5 py-2.5 space-y-1.5 text-[11px]">
+                                {rpcVerify.verified ? (
+                                  <>
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="inline-flex items-center gap-1 font-extrabold text-emerald-700">
+                                        <CheckCircle2 className="h-3.5 w-3.5" />
+                                        Verified on Solana Mainnet
+                                        {rpcVerify.slot !== null
+                                          ? ` · Slot #${rpcVerify.slot.toLocaleString("en-US")}`
+                                          : ""}
+                                      </span>
+                                      <span className="font-mono text-[10px] text-slate-500">
+                                        Role: {rpcVerify.walletRole ?? "observed"} · Fee{" "}
+                                        {formatLamportsSol(rpcVerify.feeLamports)} · Priority{" "}
+                                        {formatLamportsSol(rpcVerify.priorityFeeLamports)} · Jito{" "}
+                                        {formatLamportsSol(rpcVerify.jitoTipLamports)}
+                                      </span>
+                                    </div>
+                                    {rpcVerify.tokenChanges.length > 0 ||
+                                    rpcVerify.solDeltaLamports !== null ? (
+                                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                                        {rpcVerify.solDeltaLamports !== null ? (
+                                          <span className="rounded bg-slate-100 px-2 py-0.5 text-slate-700">
+                                            SOL Δ:{" "}
+                                            {rpcVerify.solDeltaLamports >= 0 ? "+" : ""}
+                                            {(rpcVerify.solDeltaLamports / 1_000_000_000).toFixed(5)} SOL
+                                          </span>
+                                        ) : null}
+                                        {rpcVerify.tokenChanges.slice(0, 4).map((tc, i) => (
+                                          <span
+                                            key={`${tc.owner}-${tc.mint}-${i}`}
+                                            className={`rounded px-2 py-0.5 ${
+                                              tc.deltaUi >= 0
+                                                ? "bg-emerald-50 text-emerald-800"
+                                                : "bg-rose-50 text-rose-800"
+                                            }`}
+                                          >
+                                            {tc.owner === audit.walletAddress
+                                              ? "Wallet"
+                                              : `${tc.owner.slice(0, 4)}...`}{" "}
+                                            {tc.deltaUi >= 0 ? "+" : ""}
+                                            {tc.deltaUi.toLocaleString("en-US", {
+                                              maximumFractionDigits: 4,
+                                            })}{" "}
+                                            ({tc.mint.slice(0, 4)}...{tc.mint.slice(-3)})
+                                          </span>
+                                        ))}
+                                      </div>
+                                    ) : null}
+                                  </>
+                                ) : (
+                                  <span className="font-semibold text-amber-700">
+                                    {rpcVerify.errorReason || "RPC verification unavailable"}
+                                  </span>
+                                )}
+                              </div>
+                            ) : null}
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
                   );
                 })}
               </tbody>

@@ -24,7 +24,7 @@ export function ApiXrayDrawer({ open, onClose, traces }: ApiXrayDrawerProps) {
             </span>
             <div>
               <h2 className="text-sm font-bold text-[#181C2E]">
-                CoinGecko &amp; Solana RPC Trace
+                CoinGecko, Jupiter &amp; Solana RPC Trace
               </h2>
               <p className="text-xs text-slate-500">
                 Every live endpoint powering the current screen
@@ -78,8 +78,10 @@ export function ApiXrayDrawer({ open, onClose, traces }: ApiXrayDrawerProps) {
                   </div>
                 </div>
                 <div className="rounded-xl bg-[#181C2E] px-3 py-2 font-mono text-[11px] text-slate-200 break-all">
-                  {trace.endpoint.startsWith("Solana RPC") ? "POST" : "GET"}{" "}
-                  {trace.endpoint}
+                  {trace.endpoint.startsWith("GET ") ||
+                  trace.endpoint.startsWith("POST ")
+                    ? trace.endpoint
+                    : `${trace.endpoint.startsWith("Solana RPC") ? "POST" : "GET"} ${trace.endpoint}`}
                 </div>
                 {trace.note ? (
                   <p className="text-xs text-amber-700">{trace.note}</p>

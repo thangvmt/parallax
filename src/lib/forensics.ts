@@ -1,6 +1,7 @@
 import type {
   MegafilterPoolItem,
   OhlcvCandleTuple,
+  PoolTradeItem,
   PoolTradesResponse,
   TokenInfoResponse,
   TokenOverviewResponse,
@@ -82,6 +83,7 @@ export interface TokenSafetySummary {
   poolAddress: string | null;
   poolName: string | null;
   dexId: string | null;
+  tokenDecimals?: number | null;
   tokenProgramStandard?: "spl-token" | "token-2022" | null;
   tokenExtensions?: Token2022ExtensionsSummary | null;
 }
@@ -4755,5 +4757,170 @@ export function rankComparedWallets(
     winnerAddress: top.walletAddress,
     winnerReason,
     entries,
+  };
+}
+
+export type TickDelayHorizon = 2 | 5 | 10;
+
+export interface TickDelayMatch {
+  delaySec: TickDelayHorizon;
+  matchType: "same_side" | "any_side" | "no_trade_in_window";
+  refPriceUsd: number | null;
+  dragBps: number | null;
+  refTxHash: string | null;
+  refTimestampSec: number | null;
+  actualLagSec: number | null;
+  slotGap: number | null;
+}
+
+export interface TickReplayResult {
+  txHash: string;
+  poolAddress: string;
+  swapTimestampSec: number;
+  swapBlockNumber: number | null;
+  kind: "buy" | "sell";
+  walletPriceUsd: number;
+  poolTradesScanned: number;
+  horizons: Record<TickDelayHorizon, TickDelayMatch>;
+}
+
+/**
+ * Computes on-demand second-level (+2s / +5s / +10s) tick tape copy fills from CoinGecko
+ * /pools/{pool}/trades/range, preferring same-side fills within [t+D, t+D+15s].
+ */
+export function computeTickDelayReplay(params: {
+  txHash: string;
+  swapTimestampSec: number;
+  kind: "buy" | "sell";
+  tokenAddress: string;
+  walletAddress: string;
+  walletPriceUsd: number;
+  poolTrades: PoolTradeItem[];
+  poolAddress?: string;
+}): TickReplayResult {
+  const walletLower = params.walletAddress.toLowerCase();
+  const targetMintLower = params.tokenAddress.toLowerCase();
+
+  let swapBlockNumber: number | null = null;
+  const parsedTrades: Array<{
+    txHash: string;
+    sec: number;
+    blockNumber: number | null;
+    kind: string;
+    priceUsd: number;
+  }> = [];
+
+  for (const item of params.poolTrades) {
+    const attrs = item?.attributes;
+    if (!attrs) continue;
+    const itemTx = typeof attrs.tx_hash === "string" ? attrs.tx_hash.trim() : "";
+    const bn =
+      typeof attrs.block_number === "number" && Number.isFinite(attrs.block_number)
+        ? attrs.block_number
+        : null;
+    if (itemTx && itemTx === params.txHash && bn !== null) {
+      swapBlockNumber = bn;
+    }
+
+    if (attrs.is_anomalous) continue;
+    if (itemTx && itemTx === params.txHash) continue;
+    const trader =
+      typeof attrs.tx_from_address === "string"
+        ? attrs.tx_from_address.trim().toLowerCase()
+        : "";
+    if (trader && trader === walletLower) continue;
+
+    const ms = Date.parse(attrs.block_timestamp);
+    if (!Number.isFinite(ms)) continue;
+    const sec = Math.floor(ms / 1000);
+
+    const fromAddr =
+      typeof attrs.from_token_address === "string"
+        ? attrs.from_token_address.trim().toLowerCase()
+        : "";
+    const toAddr =
+      typeof attrs.to_token_address === "string"
+        ? attrs.to_token_address.trim().toLowerCase()
+        : "";
+    let rawPriceStr: string | null | undefined = null;
+    if (toAddr === targetMintLower) {
+      rawPriceStr = attrs.price_to_in_usd;
+    } else if (fromAddr === targetMintLower) {
+      rawPriceStr = attrs.price_from_in_usd;
+    }
+    const priceUsd =
+      typeof rawPriceStr === "string" || typeof rawPriceStr === "number"
+        ? Number(rawPriceStr)
+        : NaN;
+    if (!Number.isFinite(priceUsd) || priceUsd <= 0) continue;
+
+    parsedTrades.push({
+      txHash: itemTx,
+      sec,
+      blockNumber: bn,
+      kind: typeof attrs.kind === "string" ? attrs.kind.toLowerCase() : "",
+      priceUsd,
+    });
+  }
+
+  parsedTrades.sort((a, b) => {
+    if (a.sec !== b.sec) return a.sec - b.sec;
+    return (a.blockNumber ?? 0) - (b.blockNumber ?? 0);
+  });
+
+  const horizons = {} as Record<TickDelayHorizon, TickDelayMatch>;
+  for (const D of [2, 5, 10] as const) {
+    const startSec = params.swapTimestampSec + D;
+    const endSec = startSec + 15;
+    const inWindow = parsedTrades.filter(
+      (t) => t.sec >= startSec && t.sec <= endSec
+    );
+    const sameSide = inWindow.find((t) => t.kind === params.kind);
+    const chosen = sameSide ?? inWindow[0] ?? null;
+
+    if (!chosen) {
+      horizons[D] = {
+        delaySec: D,
+        matchType: "no_trade_in_window",
+        refPriceUsd: null,
+        dragBps: null,
+        refTxHash: null,
+        refTimestampSec: null,
+        actualLagSec: null,
+        slotGap: null,
+      };
+      continue;
+    }
+
+    const rawDragBps =
+      params.kind === "buy"
+        ? ((chosen.priceUsd - params.walletPriceUsd) / params.walletPriceUsd) * 10_000
+        : ((params.walletPriceUsd - chosen.priceUsd) / params.walletPriceUsd) * 10_000;
+    const dragBps = Math.round(rawDragBps * 10) / 10;
+
+    horizons[D] = {
+      delaySec: D,
+      matchType: sameSide ? "same_side" : "any_side",
+      refPriceUsd: chosen.priceUsd,
+      dragBps,
+      refTxHash: chosen.txHash || null,
+      refTimestampSec: chosen.sec,
+      actualLagSec: Math.max(D, chosen.sec - params.swapTimestampSec),
+      slotGap:
+        swapBlockNumber !== null && chosen.blockNumber !== null
+          ? Math.max(0, chosen.blockNumber - swapBlockNumber)
+          : null,
+    };
+  }
+
+  return {
+    txHash: params.txHash,
+    poolAddress: params.poolAddress ?? "",
+    swapTimestampSec: params.swapTimestampSec,
+    swapBlockNumber,
+    kind: params.kind,
+    walletPriceUsd: params.walletPriceUsd,
+    poolTradesScanned: parsedTrades.length,
+    horizons,
   };
 }

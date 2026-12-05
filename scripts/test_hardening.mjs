@@ -52,6 +52,10 @@ const coingeckoHref = transpileToTemp("src/lib/coingecko.ts", "coingecko.mjs", [
   [/import\s+"server-only";/, ""],
 ]);
 const solanaHref = transpileToTemp("src/lib/solana.ts", "solana.mjs");
+const jupiterHref = transpileToTemp("src/lib/jupiter.ts", "jupiter.mjs", [
+  [/import\s+"server-only";/, ""],
+  [/from "\.\/solana";/, 'from "./solana.mjs";'],
+]);
 
 transpileToTemp("src/lib/forensics.ts", "forensics.mjs");
 const schemasHref = transpileToTemp("src/lib/schemas.ts", "schemas.mjs", [
@@ -66,6 +70,7 @@ const walletConnectHref = transpileToTemp(
 const rateLimit = await import(rateLimitHref);
 const coingecko = await import(coingeckoHref);
 const solana = await import(solanaHref);
+const jupiter = await import(jupiterHref);
 const schemas = await import(schemasHref);
 const walletConnect = await import(walletConnectHref);
 
@@ -1225,6 +1230,156 @@ test("inspectSolanaAccount parses Token-2022 extensions (verified_present, verif
       );
     const unreadable = await solana.inspectSolanaAccount(mint);
     assert.equal(unreadable.tokenExtensions?.status, "unknown");
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test("validateJupiterQuoteUrl & fetchJupiterRoundTripQuote compute exact BigInt round-trip cost and cache", async () => {
+  jupiter.resetJupiterQuoteCacheForTests();
+  assert.throws(() => jupiter.validateJupiterQuoteUrl("http://lite-api.jup.ag/swap/v1/quote"));
+  assert.throws(() => jupiter.validateJupiterQuoteUrl("https://evil.example.com/quote"));
+  assert.throws(() => jupiter.validateJupiterQuoteUrl("https://user@lite-api.jup.ag/swap/v1/quote"));
+  assert.equal(
+    jupiter.validateJupiterQuoteUrl("https://lite-api.jup.ag/swap/v1/quote/"),
+    "https://lite-api.jup.ag/swap/v1/quote"
+  );
+
+  const prevFetch = globalThis.fetch;
+  const nvdax = "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh";
+  const usdc = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  let calls = 0;
+
+  globalThis.fetch = async (url) => {
+    calls += 1;
+    const u = String(url);
+    if (u.includes(`inputMint=${usdc}`)) {
+      return new Response(
+        JSON.stringify({
+          inAmount: "1000000000",
+          outAmount: "750000000",
+          priceImpactPct: "0.0012",
+          contextSlot: 477600100,
+          routePlan: [{ swapInfo: { label: "Raydium CLMM" } }, { swapInfo: { label: "Orca" } }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        inAmount: "750000000",
+        outAmount: "994500000",
+        priceImpactPct: "0.0018",
+        contextSlot: 477600102,
+        routePlan: [{ swapInfo: { label: "Orca" } }],
+      }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
+  };
+
+  try {
+    const q = await jupiter.fetchJupiterRoundTripQuote({
+      mint: nvdax,
+      sizeUsd: 1000,
+      tokenDecimals: 8,
+    });
+    assert.equal(calls, 2);
+    assert.equal(q.roundTripReturnUsd, 994.5);
+    assert.equal(q.roundTripLossUsd, 5.5);
+    assert.equal(q.roundTripCostBps, 55);
+    assert.deepEqual(q.buyRouteLabels, ["Raydium CLMM", "Orca"]);
+    assert.deepEqual(q.sellRouteLabels, ["Orca"]);
+    assert.ok(q.effectiveBuyPriceUsd && Math.abs(q.effectiveBuyPriceUsd - 133.3333) < 0.01);
+
+    // Repeat identical quote serves from 15s cache
+    const q2 = await jupiter.fetchJupiterRoundTripQuote({
+      mint: nvdax,
+      sizeUsd: 1000,
+      tokenDecimals: 8,
+    });
+    assert.equal(calls, 2);
+    assert.equal(q2.roundTripCostBps, 55);
+  } finally {
+    jupiter.resetJupiterQuoteCacheForTests();
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test("parseSolanaTxVerification & buildUnsignedMemoTransaction verify token deltas and enforce ASCII/on-curve", async () => {
+  const wallet = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
+  const mint = "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx";
+  const jitoTip = "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5";
+  const sig = "5".repeat(88);
+
+  const verified = solana.parseSolanaTxVerification(sig, wallet, {
+    slot: 477_600_222,
+    blockTime: 1_796_255_500,
+    meta: {
+      err: null,
+      fee: 25_000,
+      preBalances: [2_000_000_000, 1_000_000],
+      postBalances: [1_998_975_000, 2_000_000],
+      preTokenBalances: [
+        { owner: wallet, mint, uiTokenAmount: { uiAmountString: "100.5" } },
+      ],
+      postTokenBalances: [
+        { owner: wallet, mint, uiTokenAmount: { uiAmountString: "350.75" } },
+      ],
+    },
+    transaction: {
+      message: {
+        accountKeys: [
+          { pubkey: wallet, signer: true },
+          { pubkey: jitoTip, signer: false },
+        ],
+        instructions: [],
+      },
+    },
+  });
+
+  assert.equal(verified.verified, true);
+  assert.equal(verified.slot, 477_600_222);
+  assert.equal(verified.walletRole, "fee_payer");
+  assert.equal(verified.jitoTipLamports, 1_000_000);
+  assert.equal(verified.solDeltaLamports, -1_025_000);
+  assert.equal(verified.tokenChanges.length, 1);
+  assert.equal(verified.tokenChanges[0].deltaUi, 250.25);
+
+  const [offCurvePda] = await PublicKey.findProgramAddress(
+    [Buffer.from("offcurve")],
+    new PublicKey("nftD3vbNkNqfj2Sd3HZwbpw4BxxKWr4AjGb9X38JeZk")
+  );
+  await assert.rejects(
+    () => solana.buildUnsignedMemoTransaction(offCurvePda.toBase58(), "PARALLAX|test"),
+    /on-curve/i
+  );
+  await assert.rejects(
+    () => solana.buildUnsignedMemoTransaction(wallet, "non-ascii-\u2603"),
+    /ASCII/i
+  );
+
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          value: {
+            blockhash: "11111111111111111111111111111111",
+            lastValidBlockHeight: 350_000_000,
+          },
+        },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
+  try {
+    const built = await solana.buildUnsignedMemoTransaction(
+      wallet,
+      "PARALLAX|v1|w=GZet|score=75/100"
+    );
+    assert.equal(built.blockhash, "11111111111111111111111111111111");
+    assert.ok(Buffer.from(built.transactionBase64, "base64").length > 80);
   } finally {
     globalThis.fetch = prevFetch;
   }

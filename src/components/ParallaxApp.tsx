@@ -58,6 +58,7 @@ interface ParallaxAppProps {
     { audit: WalletAuditResult; xray: ApiXrayTrace[] }
   >;
   initialCompareSnapshotAt?: string | null;
+  initialWalletOverride?: string;
 }
 
 type ActiveTab = "token" | "wallet" | "compare" | "watchlist" | "log";
@@ -68,6 +69,7 @@ export function ParallaxApp({
   initialTokenAudit,
   initialCompareSnapshots,
   initialCompareSnapshotAt,
+  initialWalletOverride,
 }: ParallaxAppProps) {
   const searchParams = useSearchParams();
 
@@ -76,7 +78,8 @@ export function ParallaxApp({
     () => parseCompareAddressesParam(initialCompareRaw),
     [initialCompareRaw]
   );
-  const initialWallet = searchParams.get("wallet")?.trim() || "";
+  const initialWallet =
+    initialWalletOverride?.trim() || searchParams.get("wallet")?.trim() || "";
   const initialToken = searchParams.get("token")?.trim() || "";
   const hasUrlTarget = Boolean(
     initialCompareAddrs.length > 0 || initialWallet || initialToken
@@ -217,6 +220,13 @@ export function ParallaxApp({
     (kind: "token" | "wallet" | "compare" | null, value?: string) => {
       if (typeof window === "undefined") return;
       const url = new URL(window.location.href);
+      if (url.pathname.startsWith("/w/")) {
+        if (kind === "wallet" && value) {
+          window.history.replaceState(null, "", `/w/${encodeURIComponent(value)}`);
+          return;
+        }
+        url.pathname = "/";
+      }
       url.searchParams.delete("token");
       url.searchParams.delete("wallet");
       url.searchParams.delete("compare");
@@ -1059,10 +1069,10 @@ export function ParallaxApp({
           <div className="relative mx-auto max-w-6xl px-4 sm:px-5 pt-5 pb-6 space-y-4">
             <div className="max-w-3xl">
               <h1 className="text-2xl sm:text-[34px] font-extrabold tracking-[-0.035em] leading-[1.12] text-white text-balance">
-                Test if a Solana wallet&apos;s PnL survives your copy delay.
+                Size the trade. Audit the wallet. Verify every fill on Solana.
               </h1>
               <p className="mt-2 text-xs sm:text-sm text-[#C7CEEC] max-w-2xl leading-relaxed">
-                Compare 2-3 wallets head-to-head, model +10s to +3m fill drag from CoinGecko 1m candles, and filter shared app relayers before copying.
+                Solana Pre-Trade &amp; Pre-Copy Risk Desk: compare 2-3 wallets head-to-head, verify +2s/+5s/+10s tick fills &amp; 1m pool flow, inspect Jupiter v1 executable quotes, and check 14 tokenized US xStocks.
               </p>
             </div>
 
@@ -1274,11 +1284,11 @@ export function ParallaxApp({
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-0.5 text-[11px] font-semibold text-[#C7CEEC]">
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                CoinGecko Onchain 1m OHLCV
+                CoinGecko 1m OHLCV &amp; Tick Tape
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="h-3.5 w-3.5 text-[#9AA3FF]" />
-                Solana RPC Execution, Mint &amp; SNS Checks
+                Jupiter v1 Quotes, Solana RPC &amp; Blinks
               </span>
               <span className="inline-flex items-center gap-1.5 text-emerald-300">
                 Read-Only · Zero Signing
@@ -1600,6 +1610,10 @@ export function ParallaxApp({
               demoWalletAddresses={demoWalletAddresses}
               onSelectToken={(mint) => void executeAudit("token", mint)}
               onSelectWallet={(addr) => void executeAudit("wallet", addr)}
+              onAppendXray={(trace) => {
+                tokenXrayRef.current = [trace, ...tokenXrayRef.current];
+                setXrayTraces((prev) => [trace, ...prev]);
+              }}
               compareQueue={compareQueue}
               onToggleCompare={toggleCompareWallet}
             />

@@ -61,7 +61,7 @@ function isValidSharedTokenPayload(value: unknown): value is CachedTokenPayload 
 }
 
 const tokenCache = new CoalescedCache<CachedTokenPayload>(150, {
-  sharedNamespace: "token:v4",
+  sharedNamespace: "token:v5",
   sharedTtlSec: 120,
   validateShared: isValidSharedTokenPayload,
 });
@@ -492,6 +492,14 @@ export async function GET(request: NextRequest) {
                 tokenExtensions: rpcRes.value.tokenExtensions ?? null,
               }
             : undefined;
+        const mintDecimals =
+          rpcRes.status === "fulfilled" &&
+          rpcRes.value.kind === "mint" &&
+          typeof rpcRes.value.decimals === "number"
+            ? rpcRes.value.decimals
+            : typeof tokenOverview?.data?.attributes?.decimals === "number"
+              ? tokenOverview.data.attributes.decimals
+              : null;
 
         const fetchedAt = new Date().toISOString();
         const audit = summarizeTokenAudit({
@@ -512,6 +520,7 @@ export async function GET(request: NextRequest) {
           poolTrades,
           searchPools,
         });
+        audit.safety.tokenDecimals = mintDecimals;
 
         // Do not CDN-cache unverified mint/freeze authority when RPC fallback errored
         if (

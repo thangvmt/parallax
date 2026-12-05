@@ -6,7 +6,7 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   {
-    files: ["src/app/opengraph-image.tsx"],
+    files: ["src/app/opengraph-image.tsx", "src/app/api/og/route.tsx"],
     rules: {
       "@next/next/no-img-element": "off",
     },

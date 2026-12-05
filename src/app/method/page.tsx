@@ -196,6 +196,15 @@ export default function MethodPage() {
               with <code className="font-mono">PublicKey.isOnCurve</code> and account-type
               checks, 100% read-only and zero signing calls.
             </li>
+            <li>
+              <strong>Executable Size Quotes, Second-Level Tick Verification, Per-Fill RPC Proof &amp; Solana Blinks:</strong>{" "}
+              <code className="font-mono">/api/quote</code> queries{" "}
+              <code className="font-mono">Jupiter Swap v1</code> on demand for two-way USDC round-trips (<code className="font-mono">$500/$1,000/$5,000</code>, excluding priority fees/Jito tips and Token-2022 transfer fees).{" "}
+              <code className="font-mono">/api/tick-replay</code> calls CoinGecko{" "}
+              <code className="font-mono">/pools/&#123;pool&#125;/trades/range</code> on demand to measure exact <code className="font-mono">+2s / +5s / +10s</code> tick fills and Solana slot gaps alongside 1m OHLCV simulation.{" "}
+              <code className="font-mono">/api/tx-verify</code> reads confirmed slot, fees, and <code className="font-mono">postTokenBalances - preTokenBalances</code> deltas per swap.{" "}
+              <code className="font-mono">/actions.json</code> &amp; <code className="font-mono">/api/actions/audit</code> expose a Solana Action/Blink (v2.4) preparing an optional unsigned SPL Memo verdict for external Blink wallets with 0 CoinGecko calls and 0 web-app transaction signing.
+            </li>
           </ul>
           <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-[#F2FCF6] p-3.5 text-xs text-emerald-900">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5" />
