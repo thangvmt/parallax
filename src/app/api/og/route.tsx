@@ -374,10 +374,10 @@ export function GET(request: NextRequest) {
               letterSpacing: "-0.03em",
             }}
           >
-            Should you copy this Solana wallet — at your size and delay?
+            Audit Solana Wallets Before You Copy
           </div>
           <div style={{ display: "flex", fontSize: "20px", color: "#C7CEEC" }}>
-            Compare 2–3 wallets across +10s to +3m delay curves, unmask relayers &amp; 1m pool capacity, verify tick fills, and estimate Jupiter v1 size quotes.
+            Copy-delay forensics, relayer unmasking, 1m pool flow guards, tick fills, and live Jupiter quotes across tokens and xStocks.
           </div>
         </div>
 

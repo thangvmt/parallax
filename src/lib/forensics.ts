@@ -2112,14 +2112,34 @@ export function finalizeTokenPreBuyChecks(params: {
 
   let verdict: TokenPreBuyChecks["verdict"];
   if (!hasFail && assetProfile.expectedManagedAuthority) {
-    verdict = {
-      tone: "neutral",
-      title: "Bridge / Issuer Asset · Arb-Dominated Pool",
-      summary:
-        traders.length === 0
-          ? `${assetProfile.issuerNote ?? "Verified managed mint"}. CoinGecko Top Traders is unavailable for this asset; verified canonical contract checked.`
-          : `${assetProfile.issuerNote ?? "Verified managed mint"}. Top-20 DEX PnL is dominated by cross-chain/CEX arbitrageurs (normal for this asset class, not a scam signal; do not copy-trade the leaderboard).`,
-    };
+    if (assetProfile.assetClass === "tokenized_equity") {
+      verdict = {
+        tone: "neutral",
+        title: "Tokenized US Equity · MM / Arb Pool",
+        summary:
+          traders.length === 0
+            ? `${assetProfile.issuerNote ?? "Verified Token-2022 equity wrapper"}. CoinGecko Top Traders is unavailable for this asset; canonical contract verified.`
+            : "Regulated Token-2022 stock wrapper with issuer controls. Top DEX wallets are market makers tracking equity prices, not retail copy targets.",
+      };
+    } else if (assetProfile.assetClass === "stablecoin") {
+      verdict = {
+        tone: "neutral",
+        title: "Regulated Stablecoin · MM / Arb Pool",
+        summary:
+          traders.length === 0
+            ? `${assetProfile.issuerNote ?? "Verified managed stablecoin"}. CoinGecko Top Traders is unavailable for this asset; canonical contract verified.`
+            : `${assetProfile.issuerNote ?? "Verified managed stablecoin"}. Top DEX wallets are liquidity routers and arbitrage desks, not retail copy targets.`,
+      };
+    } else {
+      verdict = {
+        tone: "neutral",
+        title: "Bridged Asset · MM / Arb Pool",
+        summary:
+          traders.length === 0
+            ? `${assetProfile.issuerNote ?? "Verified bridged mint"}. CoinGecko Top Traders is unavailable for this asset; canonical contract verified.`
+            : `${assetProfile.issuerNote ?? "Verified bridged mint"}. Top DEX wallets are cross-chain and CEX arbitrageurs, not retail copy targets.`,
+      };
+    }
   } else if (
     !hasFail &&
     assetProfile.assetClass === "protocol_alt" &&

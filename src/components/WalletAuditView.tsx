@@ -941,7 +941,7 @@ export function WalletAuditView({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
                   <UserSearch className="h-4 w-4" />
-                  Shared Relayer Detected — Inspect Co-Signers (Solana RPC)
+                  Shared Relayer Detected: Inspect Co-Signers (Solana RPC)
                 </span>
                 <button
                   type="button"
@@ -1058,7 +1058,7 @@ export function WalletAuditView({
                                   href={attUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  title="Known Jupiter signer observed on a Jupiter v6 transaction — not a copyable trader wallet"
+                                  title="Known Jupiter signer observed on a Jupiter v6 transaction (not a copyable trader wallet)"
                                   className="rounded bg-white/10 px-2 py-0.5 text-[10px] text-slate-300 hover:underline"
                                 >
                                   Known Jupiter Signer: {attAddr.slice(0, 4)}...
@@ -1239,7 +1239,7 @@ export function WalletAuditView({
                             href={attUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            title="Known Jupiter signer observed on a Jupiter v6 transaction — not a copyable trader wallet"
+                            title="Known Jupiter signer observed on a Jupiter v6 transaction (not a copyable trader wallet)"
                             className="rounded bg-white/10 px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:underline"
                           >
                             Known Jupiter Signer: {att.slice(0, 4)}...{att.slice(-4)}
@@ -2349,7 +2349,7 @@ export function WalletAuditView({
                                         </div>
                                         {rpcVerify.tokenBalanceMetadataIncomplete ? (
                                           <div className="text-[10px] font-semibold text-amber-800">
-                                            RPC omitted token balance metadata — token deltas unavailable.
+                                            RPC omitted token balance metadata. Token deltas unavailable.
                                           </div>
                                         ) : null}
                                         {rpcVerify.tokenChanges.length > 0 ||

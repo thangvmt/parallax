@@ -1218,7 +1218,7 @@ test("verified bridged/issuer mints ($HYPE, $cbBTC, $MET) avoid false red trap v
   assert.equal(hypeAudit.preBuyChecks.verdict.tone, "neutral");
   assert.equal(
     hypeAudit.preBuyChecks.verdict.title,
-    "Bridge / Issuer Asset · Arb-Dominated Pool"
+    "Bridged Asset · MM / Arb Pool"
   );
 
   // Security check: a fake spoofed $HYPE mint with active authorities MUST still fail RED!

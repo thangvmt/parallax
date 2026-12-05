@@ -12,7 +12,6 @@ import {
   Scale,
   Search,
   ShieldCheck,
-  Sparkles,
   Users,
   Wallet,
   X,
@@ -828,8 +827,8 @@ export function ParallaxApp({
           setSearchOpen(true);
           setSearchHint(
             items.length === 1
-              ? `1 unverified mint matched "${cleanQ}" — verify LP, 24h volume & contract address below before running audit.`
-              : `Multiple Solana mints matched "${cleanQ}" — select the canonical mint with real LP & 24h volume below.`
+              ? `1 unverified mint matched "${cleanQ}": verify LP, 24h volume & contract address below before running audit.`
+              : `Multiple Solana mints matched "${cleanQ}": select the canonical mint with real LP & 24h volume below.`
           );
           return;
         }
@@ -1066,13 +1065,13 @@ export function ParallaxApp({
             </svg>
           </div>
 
-          <div className="relative mx-auto max-w-6xl px-4 sm:px-5 pt-5 pb-6 space-y-4">
+          <div className="relative mx-auto max-w-6xl px-4 sm:px-5 pt-4 pb-4 space-y-3">
             <div className="max-w-3xl">
-              <h1 className="text-2xl sm:text-[34px] font-extrabold tracking-[-0.035em] leading-[1.12] text-white text-balance">
-                Should you copy this Solana wallet — at your size and delay?
+              <h1 className="text-2xl sm:text-[30px] font-extrabold tracking-[-0.03em] leading-[1.15] text-white">
+                Audit Solana Wallets Before You Copy
               </h1>
-              <p className="mt-2 text-xs sm:text-sm text-[#C7CEEC] max-w-2xl leading-relaxed">
-                Pre-Copy &amp; Pre-Trade Risk Desk: compare 2–3 wallets across +10s to +3m delay curves, unmask relayers &amp; 1m pool capacity, verify +2s/+5s/+10s tick fills on Solana RPC, and estimate Jupiter v1 size quotes across crypto &amp; 14 tokenized US xStocks.
+              <p className="mt-1.5 text-xs sm:text-[13px] text-[#C7CEEC] max-w-2xl leading-relaxed">
+                Copy-delay forensics, relayer unmasking, and live Jupiter quotes across Solana tokens and xStocks.
               </p>
             </div>
 
@@ -1280,37 +1279,170 @@ export function ParallaxApp({
               })()}
             </div>
 
-            {/* Data Provenance & Security Trust Strip */}
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-0.5 text-[11px] font-semibold text-[#C7CEEC]">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                CoinGecko 1m OHLCV &amp; Tick Tape
+            {/* Compact Preset Strip & Provenance */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
+              <span className="font-bold uppercase tracking-wider text-slate-400 mr-1">
+                Try:
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck className="h-3.5 w-3.5 text-[#9AA3FF]" />
-                Jupiter v1 Quotes, Solana RPC &amp; Blinks
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-emerald-300">
-                Read-Only · Zero Signing
-              </span>
+              {connectedAddress ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void executeAudit("wallet", connectedAddress)}
+                    className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 font-semibold text-emerald-200 hover:bg-emerald-500/25 transition"
+                  >
+                    Audit My Wallet
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openCompareWith(
+                        demoMode
+                          ? [connectedAddress, FEATURED_HUMAN_WALLET]
+                          : [
+                              connectedAddress,
+                              FEATURED_HUMAN_WALLET,
+                              FEATURED_RELAYER_WALLET,
+                            ]
+                      )
+                    }
+                    className="rounded-full border border-white/15 bg-white/8 px-2.5 py-1 font-semibold text-[#D6DDF7] hover:bg-white/15 hover:text-white transition"
+                  >
+                    Compare Me vs Whale
+                  </button>
+                </>
+              ) : null}
               <button
                 type="button"
-                onClick={() => switchTab("log")}
-                className="inline-flex items-center gap-1 text-white hover:text-[#9AA3FF] underline decoration-white/30 transition"
+                onClick={() =>
+                  openCompareWith(defaultShowdownAddrs, { preferSnapshot: true })
+                }
+                className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 font-semibold text-white hover:bg-white/20 transition"
               >
-                {initialIndex.meta.tokensAnalyzed} Solana Pools Audited &rarr;
+                {demoMode ? "3-Wallet Showdown (Demo)" : "3-Wallet Showdown"}
               </button>
+              <button
+                type="button"
+                onClick={() => void executeAudit("wallet", FEATURED_HUMAN_WALLET)}
+                className="rounded-full border border-white/15 bg-white/8 px-2.5 py-1 font-semibold text-[#D6DDF7] hover:bg-white/15 hover:text-white transition"
+              >
+                Top Whale ($STONK #6)
+              </button>
+              <button
+                type="button"
+                onClick={() => void executeAudit("wallet", FEATURED_RELAYER_WALLET)}
+                className="rounded-full border border-white/15 bg-white/8 px-2.5 py-1 font-semibold text-[#D6DDF7] hover:bg-white/15 hover:text-white transition"
+              >
+                FOMO Relayer
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void executeAudit(
+                    "token",
+                    demoMode
+                      ? FEATURED_DEMO_EQUITY_TOKEN
+                      : FEATURED_LIVE_EQUITY_TOKEN
+                  )
+                }
+                className="rounded-full border border-white/15 bg-white/8 px-2.5 py-1 font-semibold text-[#D6DDF7] hover:bg-white/15 hover:text-white transition"
+              >
+                {demoMode ? "$SPCXx (xStock)" : "$NVDAx (xStock)"}
+              </button>
+
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 sm:ml-auto font-semibold text-slate-300">
+                <span className="inline-flex items-center gap-1.5 text-emerald-300">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Read-Only · Zero Signing
+                </span>
+                <button
+                  type="button"
+                  onClick={() => switchTab("log")}
+                  className="text-white/90 hover:text-[#9AA3FF] underline decoration-white/30 transition"
+                >
+                  {initialIndex.meta.tokensAnalyzed} Pools Audited &rarr;
+                </button>
+              </div>
             </div>
           </div>
         </section>
 
         <main className="mx-auto max-w-6xl px-4 sm:px-5 py-5 space-y-5">
-          {/* Quick Try + Navigation Funnel */}
-          <section className="space-y-3.5">
+          {/* Single-Row Navigation Bar + Discovery Trending Strip */}
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex max-w-full items-center rounded-xl bg-white border border-slate-200 p-1 text-xs font-bold shadow-xs overflow-x-auto scrollbar-none">
+                <button
+                  type="button"
+                  onClick={() => switchTab("compare")}
+                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 whitespace-nowrap transition ${
+                    tab === "compare"
+                      ? "bg-[#181C2E] text-white"
+                      : "text-slate-600 hover:text-[#181C2E]"
+                  }`}
+                >
+                  <Scale className="h-3.5 w-3.5" />
+                  {compareQueue.length > 0
+                    ? `Compare (${compareQueue.length})`
+                    : "Compare"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchTab("wallet")}
+                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 whitespace-nowrap transition ${
+                    tab === "wallet"
+                      ? "bg-[#181C2E] text-white"
+                      : "text-slate-600 hover:text-[#181C2E]"
+                  }`}
+                >
+                  <Wallet className="h-3.5 w-3.5" />
+                  Wallet Audit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchTab("token")}
+                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 whitespace-nowrap transition ${
+                    tab === "token"
+                      ? "bg-[#181C2E] text-white"
+                      : "text-slate-600 hover:text-[#181C2E]"
+                  }`}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Token Top 20
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchTab("watchlist")}
+                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 whitespace-nowrap transition ${
+                    tab === "watchlist"
+                      ? "bg-[#181C2E] text-white"
+                      : "text-slate-600 hover:text-[#181C2E]"
+                  }`}
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  Watchlist ({initialIndex.cleanHumanWallets.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchTab("log")}
+                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 whitespace-nowrap transition ${
+                    tab === "log"
+                      ? "bg-[#181C2E] text-white"
+                      : "text-slate-600 hover:text-[#181C2E]"
+                  }`}
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  Scan Log (30)
+                </button>
+              </div>
 
-            {/* Live Trending Solana Strip (shown on Token Top 20 discovery funnel) */}
+              <span className="hidden lg:inline-flex items-center gap-2 text-[11px] font-semibold text-slate-400">
+                CoinGecko API · Solana RPC · Jupiter v1
+              </span>
+            </div>
+
             {tab === "token" && trending.length > 0 ? (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
                 <span className="inline-flex items-center gap-1 shrink-0 text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">
                   <Flame className="h-3.5 w-3.5 text-orange-500" /> Trending:
                 </span>
@@ -1338,148 +1470,6 @@ export function ParallaxApp({
                 })}
               </div>
             ) : null}
-
-            {/* Core Quick Try + Core-First Navigation Tabs */}
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">
-                  <Sparkles className="h-3.5 w-3.5 text-[#4F5BFF]" /> Quick test:
-                </span>
-                {connectedAddress ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void executeAudit("wallet", connectedAddress)}
-                      className="rounded-full border border-emerald-300 bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-900 hover:bg-emerald-600 hover:text-white transition"
-                    >
-                      Audit My Wallet
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openCompareWith(
-                          demoMode
-                            ? [connectedAddress, FEATURED_HUMAN_WALLET]
-                            : [
-                                connectedAddress,
-                                FEATURED_HUMAN_WALLET,
-                                FEATURED_RELAYER_WALLET,
-                              ]
-                        )
-                      }
-                      className="rounded-full border border-indigo-200 bg-[#EEF0FF] px-3 py-1 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
-                    >
-                      Compare Me vs Whale
-                    </button>
-                  </>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() =>
-                    openCompareWith(defaultShowdownAddrs, { preferSnapshot: true })
-                  }
-                  className="inline-flex items-center gap-1 rounded-full border border-[#4F5BFF] bg-[#4F5BFF] px-3 py-1 text-xs font-bold text-white shadow-xs hover:bg-[#3E4AE8] transition"
-                >
-                  <Scale className="h-3 w-3" />
-                  {demoMode
-                    ? "Compare 3 Wallets (Demo)"
-                    : "Compare 3 Wallets ($STONK Showdown)"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void executeAudit("wallet", FEATURED_HUMAN_WALLET)}
-                  className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-600 hover:text-white transition"
-                >
-                  Audit Whale ($STONK #6)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void executeAudit("wallet", FEATURED_RELAYER_WALLET)}
-                  className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-bold text-rose-800 hover:bg-rose-600 hover:text-white transition"
-                >
-                  Unmask FOMO Relayer
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void executeAudit(
-                      "token",
-                      demoMode
-                        ? FEATURED_DEMO_EQUITY_TOKEN
-                        : FEATURED_LIVE_EQUITY_TOKEN
-                    )
-                  }
-                  className="rounded-full border border-indigo-200 bg-[#EEF0FF] px-3 py-1 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
-                >
-                  {demoMode ? "Check $SPCXx (Stock)" : "Check $NVDAx (Stock)"}
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center rounded-xl bg-white border border-slate-200 p-1 text-xs font-bold shadow-xs self-start">
-                <button
-                  type="button"
-                  onClick={() => switchTab("compare")}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                    tab === "compare"
-                      ? "bg-[#181C2E] text-white"
-                      : "text-slate-600 hover:text-[#181C2E]"
-                  }`}
-                >
-                  <Scale className="h-3.5 w-3.5" />
-                  {compareQueue.length > 0
-                    ? `Compare (${compareQueue.length})`
-                    : "Compare"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchTab("wallet")}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                    tab === "wallet"
-                      ? "bg-[#181C2E] text-white"
-                      : "text-slate-600 hover:text-[#181C2E]"
-                  }`}
-                >
-                  <Wallet className="h-3.5 w-3.5" />
-                  Wallet Audit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchTab("token")}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                    tab === "token"
-                      ? "bg-[#181C2E] text-white"
-                      : "text-slate-600 hover:text-[#181C2E]"
-                  }`}
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  Token Top 20
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchTab("watchlist")}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                    tab === "watchlist"
-                      ? "bg-[#181C2E] text-white"
-                      : "text-slate-600 hover:text-[#181C2E]"
-                  }`}
-                >
-                  <Users className="h-3.5 w-3.5" />
-                  Watchlist ({initialIndex.cleanHumanWallets.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchTab("log")}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                    tab === "log"
-                      ? "bg-[#181C2E] text-white"
-                      : "text-slate-600 hover:text-[#181C2E]"
-                  }`}
-                >
-                  <Layers className="h-3.5 w-3.5" />
-                  Scan Log (30)
-                </button>
-              </div>
-            </div>
           </section>
 
           {/* Queued Compare Selection Strip */}

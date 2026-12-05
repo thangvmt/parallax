@@ -379,7 +379,7 @@ export function RealityIndexView({
               Pool Scan Breakdown ({filteredTokens.length} Pools)
             </h3>
             <p className="text-xs text-slate-500">
-              Measures Top-20 DEX leaderboard copyability (bots/arb vs human-paced buyers) — not a token scam score. Click any token to inspect.
+              Measures Top-20 DEX leaderboard copyability (bots/arb vs human-paced buyers), not a token scam score. Click any token to inspect.
             </p>
             <p className="mt-1 text-[11px] font-semibold text-[#4F5BFF] sm:hidden">
               Swipe horizontally to view Human / 20, Non-Human Top 20 &amp; Check &rarr;

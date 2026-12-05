@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ImageResponse } from "next/og";
 
-export const alt = "Parallax — Solana Copy-Trade Forensics";
+export const alt = "Parallax · Solana Copy-Trade Forensics";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 

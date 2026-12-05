@@ -133,7 +133,7 @@ export function GET(request: NextRequest) {
   }
 
   const descParts = [
-    `Wallet ${shortW} — ${meta.verdictLabel} (${meta.scoreText}, verified snapshot as of ${meta.snapshotLabel}).`,
+    `Wallet ${shortW}: ${meta.verdictLabel} (${meta.scoreText}, verified snapshot as of ${meta.snapshotLabel}).`,
   ];
   if (meta.dragText) {
     descParts.push(`Modeled copy drag: ${meta.dragText}.`);

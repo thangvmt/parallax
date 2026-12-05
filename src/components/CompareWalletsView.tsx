@@ -301,7 +301,7 @@ async function fetchWalletCompareSlots(
       } catch (err) {
         if (timedOut && !signal.aborted) {
           throw new Error(
-            "Request timed out after 25s — upstream may be busy, click Compare Wallets to retry."
+            "Request timed out after 25s. Upstream may be busy; click Compare Wallets to retry."
           );
         }
         throw err;
@@ -466,7 +466,7 @@ export function CompareWalletsView({
   const initialValidationMessage = demoDomainBlockedOnMount
     ? "Cannot resolve .sol domains in offline Demo Mode. Enter Base58 wallet addresses or enable live mode."
     : requestedAddresses.filter((a) => a.trim().length > 0).length === 1
-      ? "1 wallet prefilled below — add at least 1 more Solana wallet or click Load Showdown to compare."
+      ? "1 wallet prefilled below. Add at least 1 more Solana wallet or click Load Showdown to compare."
       : initialCheck.error;
 
   const [inputs, setInputs] = useState<[string, string, string]>(initialInputs);

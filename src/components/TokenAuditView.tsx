@@ -288,21 +288,21 @@ export function TokenAuditView({
         </div>
       ) : null}
 
-      {/* Top Identity + Verdict Card */}
-      <section className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
-        <div className="ceramic-card rounded-[22px] p-6 flex flex-col justify-between gap-4">
+      {/* Top Identity + Verdict + Live Size Quote */}
+      <section className="grid gap-4 lg:grid-cols-[1.15fr_1fr] items-start">
+        <div className="ceramic-card rounded-[22px] p-6 flex flex-col gap-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-center gap-3.5">
+            <div className="flex items-start gap-3.5">
               {safeImageUrl ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
                   src={safeImageUrl}
                   alt={audit.symbol}
                   referrerPolicy="no-referrer"
-                  className="h-12 w-12 rounded-2xl border border-slate-200 object-cover bg-slate-100"
+                  className="h-12 w-12 rounded-2xl border border-slate-200 object-cover bg-slate-100 shrink-0"
                 />
               ) : (
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EEF0FF] font-bold text-[#4F5BFF]">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EEF0FF] font-bold text-[#4F5BFF] shrink-0">
                   {audit.symbol.slice(0, 2)}
                 </div>
               )}
@@ -322,7 +322,7 @@ export function TokenAuditView({
                   {audit.safety.tokenProgramStandard === "token-2022" ? (
                     <span
                       title="Solana Token-2022 (Token Extensions) program"
-                      className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800"
+                      className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700"
                     >
                       Token-2022
                     </span>
@@ -331,82 +331,8 @@ export function TokenAuditView({
                       SPL Token
                     </span>
                   ) : null}
-                  {audit.safety.tokenExtensions?.status === "verified_present" ? (
-                    <>
-                      {audit.safety.tokenExtensions.transferFeeRatesDiffer &&
-                      audit.safety.tokenExtensions.olderTransferFeeBps != null &&
-                      audit.safety.tokenExtensions.newerTransferFeeBps != null ? (
-                        <span
-                          title="Token-2022 transferFeeConfig defines two differing configured fee rates; active fee depends on current cluster epoch"
-                          className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700"
-                        >
-                          Transfer Fee {(audit.safety.tokenExtensions.olderTransferFeeBps / 100).toFixed(2)}% / {(audit.safety.tokenExtensions.newerTransferFeeBps / 100).toFixed(2)}%
-                          {audit.safety.tokenExtensions.newerTransferFeeEpoch != null
-                            ? ` (ep. ${audit.safety.tokenExtensions.newerTransferFeeEpoch})`
-                            : ""}
-                        </span>
-                      ) : audit.safety.tokenExtensions.transferFeeRatesDiffer &&
-                        audit.safety.tokenExtensions.newerTransferFeeBps != null ? (
-                        <span
-                          title="Token-2022 transferFeeConfig schedules rate at activation epoch; active fee depends on current cluster epoch"
-                          className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700"
-                        >
-                          Transfer Fee {(audit.safety.tokenExtensions.newerTransferFeeBps / 100).toFixed(2)}%
-                          {audit.safety.tokenExtensions.newerTransferFeeEpoch != null
-                            ? ` (ep. ${audit.safety.tokenExtensions.newerTransferFeeEpoch})`
-                            : ""}
-                        </span>
-                      ) : audit.safety.tokenExtensions.transferFeeBps !== null ? (
-                        <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                          Transfer Fee {(audit.safety.tokenExtensions.transferFeeBps / 100).toFixed(2)}%
-                        </span>
-                      ) : null}
-                      {audit.safety.tokenExtensions.permanentDelegate ? (
-                        <span
-                          title="Issuer/delegate can transfer or burn tokens from holder accounts"
-                          className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800"
-                        >
-                          Permanent Delegate
-                        </span>
-                      ) : null}
-                      {audit.safety.tokenExtensions.pausable ? (
-                        <span
-                          title="Issuer can pause token transfers on-chain"
-                          className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800"
-                        >
-                          Pausable
-                        </span>
-                      ) : null}
-                      {audit.safety.tokenExtensions.transferHook ? (
-                        <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
-                          Transfer Hook
-                        </span>
-                      ) : null}
-                      {audit.safety.tokenExtensions.scaledUiAmount ? (
-                        <span
-                          title="UI balance scales dynamically (e.g. corporate splits/dividends)"
-                          className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700"
-                        >
-                          Scaled UI
-                        </span>
-                      ) : null}
-                    </>
-                  ) : audit.safety.tokenExtensions?.status === "verified_none" ? (
-                    <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                      0 Active Extensions
-                    </span>
-                  ) : null}
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-500">
-                    {fetchedLabel}
-                  </span>
-                  {audit.safety.gtVerified && audit.safety.gtScore !== null ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
-                      <ShieldCheck className="h-3 w-3" /> GT Verified (
-                      {audit.safety.gtScore})
-                    </span>
-                  ) : null}
                 </div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-xs text-slate-500">
+                <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-slate-500">
                   <span>
                     {audit.tokenAddress.slice(0, 6)}...
                     {audit.tokenAddress.slice(-6)}
@@ -438,6 +364,9 @@ export function TokenAuditView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[11px] font-medium text-slate-400">
+                {fetchedLabel}
+              </span>
               {isSnapshot && !demoMode && onRefreshLive ? (
                 <button
                   type="button"
@@ -463,6 +392,84 @@ export function TokenAuditView({
               </button>
             </div>
           </div>
+
+          {(audit.safety.tokenExtensions?.status === "verified_present" ||
+            audit.safety.tokenExtensions?.status === "verified_none" ||
+            (audit.safety.gtVerified && audit.safety.gtScore !== null)) ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {audit.safety.tokenExtensions?.status === "verified_present" ? (
+                <>
+                  {audit.safety.tokenExtensions.transferFeeRatesDiffer &&
+                  audit.safety.tokenExtensions.olderTransferFeeBps != null &&
+                  audit.safety.tokenExtensions.newerTransferFeeBps != null ? (
+                    <span
+                      title="Token-2022 transferFeeConfig defines two differing configured fee rates; active fee depends on current cluster epoch"
+                      className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700"
+                    >
+                      Transfer Fee {(audit.safety.tokenExtensions.olderTransferFeeBps / 100).toFixed(2)}% / {(audit.safety.tokenExtensions.newerTransferFeeBps / 100).toFixed(2)}%
+                      {audit.safety.tokenExtensions.newerTransferFeeEpoch != null
+                        ? ` (ep. ${audit.safety.tokenExtensions.newerTransferFeeEpoch})`
+                        : ""}
+                    </span>
+                  ) : audit.safety.tokenExtensions.transferFeeRatesDiffer &&
+                    audit.safety.tokenExtensions.newerTransferFeeBps != null ? (
+                    <span
+                      title="Token-2022 transferFeeConfig schedules rate at activation epoch; active fee depends on current cluster epoch"
+                      className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700"
+                    >
+                      Transfer Fee {(audit.safety.tokenExtensions.newerTransferFeeBps / 100).toFixed(2)}%
+                      {audit.safety.tokenExtensions.newerTransferFeeEpoch != null
+                        ? ` (ep. ${audit.safety.tokenExtensions.newerTransferFeeEpoch})`
+                        : ""}
+                    </span>
+                  ) : audit.safety.tokenExtensions.transferFeeBps !== null ? (
+                    <span className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                      Transfer Fee {(audit.safety.tokenExtensions.transferFeeBps / 100).toFixed(2)}%
+                    </span>
+                  ) : null}
+                  {audit.safety.tokenExtensions.permanentDelegate ? (
+                    <span
+                      title="Issuer/delegate can transfer or burn tokens from holder accounts"
+                      className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
+                    >
+                      Permanent Delegate
+                    </span>
+                  ) : null}
+                  {audit.safety.tokenExtensions.pausable ? (
+                    <span
+                      title="Issuer can pause token transfers on-chain"
+                      className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
+                    >
+                      Pausable
+                    </span>
+                  ) : null}
+                  {audit.safety.tokenExtensions.transferHook ? (
+                    <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                      Transfer Hook
+                    </span>
+                  ) : null}
+                  {audit.safety.tokenExtensions.scaledUiAmount ? (
+                    <span
+                      title="UI balance scales dynamically (e.g. corporate splits/dividends)"
+                      className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
+                    >
+                      Scaled UI
+                    </span>
+                  ) : null}
+                </>
+              ) : audit.safety.tokenExtensions?.status === "verified_none" ? (
+                <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                  0 Active Extensions
+                </span>
+              ) : null}
+              {audit.safety.gtVerified && audit.safety.gtScore !== null ? (
+                <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                  <ShieldCheck className="h-3 w-3 text-emerald-600" />
+                  GT Verified ({audit.safety.gtScore})
+                </span>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 pt-2 border-t border-slate-100 tabular-nums">
             <div>
@@ -541,7 +548,7 @@ export function TokenAuditView({
                 {formatTokenPriceUsd(audit.poolSpread.priciestPool.priceUsd)}
               </span>
               <div className="w-full text-[10px] text-slate-500">
-                Reference spot quotes across indexed pools only — excludes order size, fees, price impact, and simultaneous freshness.
+                Spot reference across indexed pools. Excludes order size, fees, and price impact.
               </div>
             </div>
           ) : null}
@@ -549,20 +556,75 @@ export function TokenAuditView({
           {audit.assetProfile?.assetClass === "tokenized_equity" &&
           audit.humanCount === 0 &&
           audit.totalTradersAnalyzed > 0 ? (
-            <div className="rounded-xl border border-indigo-200 bg-[#EEF0FF]/70 px-3.5 py-2 text-[11px] font-medium text-[#181C2E]">
-              <strong>On-Chain Equity Note:</strong> Regulated Token-2022 stock wrapper — issuer retains pause, freeze, and permanent-delegate controls, and UI balances can scale on splits/dividends. Top-20 pool volume is MM/arbitrage-dominated rather than copy-tradeable humans.
+            <div className="rounded-xl border border-indigo-200 bg-[#EEF0FF]/60 px-3.5 py-2 text-[11px] font-medium text-[#181C2E]">
+              <strong>Token-2022 Equity:</strong> UI balances can scale on corporate splits or dividends; issuer retains pause and delegate controls.
             </div>
           ) : null}
+        </div>
+
+        {/* Right Column: Compact Pre-Buy Verdict + Jupiter Quote Card */}
+        <div className="flex flex-col gap-4">
+          <div className="navy-card rounded-[22px] p-5 text-white flex flex-col gap-4 tabular-nums">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
+                PARALLAX PRE-BUY VERDICT
+              </span>
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${verdictBadge}`}
+              >
+                {checks.verdict.tone === "neutral" ? "INFO" : checks.verdict.tone}
+              </span>
+            </div>
+
+            <div>
+              <div className="flex items-center gap-2 text-lg sm:text-xl font-extrabold text-white">
+                <ShieldAlert className="h-5 w-5 shrink-0 text-[#818CF8]" />
+                <span>{checks.verdict.title}</span>
+              </div>
+              <p className="mt-1.5 text-xs text-slate-300 leading-relaxed">
+                {checks.verdict.summary}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 border-t border-white/10 pt-3 text-xs">
+              <div>
+                <span className="text-slate-400 block">Real Humans</span>
+                {audit.totalTradersAnalyzed === 0 ? (
+                  <span className="text-sm font-bold text-slate-300">N/A</span>
+                ) : (
+                  <span className="text-sm font-bold text-emerald-300">
+                    {audit.humanCount} / {audit.totalTradersAnalyzed}
+                  </span>
+                )}
+              </div>
+              <div>
+                <span className="text-slate-400 block">Still Holding</span>
+                <span className="text-sm font-bold text-white">
+                  {audit.totalTradersAnalyzed === 0
+                    ? "N/A"
+                    : `${checks.humanHolding.stillHoldingCount} human(s)`}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-400 block">Human Realized</span>
+                <span className="text-sm font-bold text-white">
+                  {audit.totalTradersAnalyzed === 0
+                    ? "N/A"
+                    : formatCompactUsd(audit.humanCopyablePnlUsd, true)}
+                </span>
+              </div>
+            </div>
+          </div>
 
           {audit.tokenAddress !== USDC_MINT ? (
-            <div className="rounded-2xl border border-slate-200/90 bg-slate-50/75 p-4 space-y-3">
+            <div className="ceramic-card rounded-[22px] p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#181C2E]">
                     <Zap className="h-3.5 w-3.5 text-[#4F5BFF]" />
                     Two-Quote Round-Trip Estimate (Jupiter v1)
                   </span>
-                  <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
+                  <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
                     {QUOTE_SIZES.map((sz) => (
                       <button
                         key={sz}
@@ -602,8 +664,8 @@ export function TokenAuditView({
 
               {quoteResult ? (
                 <div className="space-y-2.5 text-xs tabular-nums">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         Est. Round-Trip Cost (${quoteResult.sizeUsd.toLocaleString("en-US")})
                       </div>
@@ -620,9 +682,9 @@ export function TokenAuditView({
                         {quoteResult.roundTripLossUsd.toFixed(2)} est.)
                       </div>
                     </div>
-                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Implied Buy vs Sell Quote
+                        Implied Buy vs Sell
                       </div>
                       <div className="mt-0.5 font-mono text-xs font-bold text-[#181C2E]">
                         {quoteResult.effectiveBuyPriceUsd !== null &&
@@ -631,7 +693,7 @@ export function TokenAuditView({
                           : `Return $${quoteResult.roundTripReturnUsd.toFixed(2)} USDC`}
                       </div>
                     </div>
-                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         Jupiter Route Hops
                       </div>
@@ -641,9 +703,9 @@ export function TokenAuditView({
                       </div>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
                     <span>
-                      Estimate from two independent Jupiter Swap v1 quotes (sell leg uses expected buy output; non-atomic). Excludes priority fees, Jito tips, slippage tolerance, and Token-2022 transfer fees.
+                      Non-atomic estimate from 2 Jupiter v1 quotes. Excludes priority fees, Jito tips, slippage, and Token-2022 fees.
                     </span>
                     <span className="font-mono">
                       Jupiter-reported impact: Buy{" "}
@@ -668,64 +730,11 @@ export function TokenAuditView({
                 </div>
               ) : (
                 <p className="text-[11px] text-slate-500">
-                  On-demand round-trip estimate (<code className="font-mono">USDC -&gt; {formatTicker(audit.symbol)} -&gt; USDC</code>) from two independent Jupiter Swap v1 quotes with zero CoinGecko calls and zero transaction signing.
+                  Estimate two-way round-trip spread (<code className="font-mono">USDC -&gt; {formatTicker(audit.symbol)} -&gt; USDC</code>) via Jupiter v1. Zero CoinGecko calls, zero signing.
                 </p>
               )}
             </div>
           ) : null}
-        </div>
-
-        {/* High-Contrast Dark Navy Pre-Buy Verdict Card */}
-        <div className="navy-card rounded-[22px] p-6 text-white flex flex-col justify-between gap-4 tabular-nums">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
-              PARALLAX PRE-BUY VERDICT
-            </span>
-            <span
-              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${verdictBadge}`}
-            >
-              {checks.verdict.tone === "neutral" ? "INFO" : checks.verdict.tone}
-            </span>
-          </div>
-
-          <div>
-            <div className="flex items-center gap-2 text-xl font-extrabold text-white">
-              <ShieldAlert className="h-5 w-5 shrink-0 text-[#818CF8]" />
-              <span>{checks.verdict.title}</span>
-            </div>
-            <p className="mt-1.5 text-xs text-slate-300 leading-relaxed">
-              {checks.verdict.summary}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3 border-t border-white/10 pt-3 text-xs">
-            <div>
-              <span className="text-slate-400 block">Real Humans</span>
-              {audit.totalTradersAnalyzed === 0 ? (
-                <span className="text-sm font-bold text-slate-300">N/A</span>
-              ) : (
-                <span className="text-sm font-bold text-emerald-300">
-                  {audit.humanCount} / {audit.totalTradersAnalyzed}
-                </span>
-              )}
-            </div>
-            <div>
-              <span className="text-slate-400 block">Still Holding</span>
-              <span className="text-sm font-bold text-white">
-                {audit.totalTradersAnalyzed === 0
-                  ? "N/A"
-                  : `${checks.humanHolding.stillHoldingCount} human(s)`}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-400 block">Human Realized</span>
-              <span className="text-sm font-bold text-white">
-                {audit.totalTradersAnalyzed === 0
-                  ? "N/A"
-                  : formatCompactUsd(audit.humanCopyablePnlUsd, true)}
-              </span>
-            </div>
-          </div>
         </div>
       </section>
 
@@ -837,7 +846,7 @@ export function TokenAuditView({
               Top 20 Profitable Wallets on {ticker}
             </h3>
             <p className="text-xs text-slate-500">
-              Heuristic pace on this token — click Check Wallet to verify cross-token cadence &amp; burst activity · Live holdings verified via Solana RPC ATA balances.
+              Heuristic pace on this token. Click Check Wallet to verify cross-token cadence &amp; burst activity. Live holdings verified via Solana RPC ATA balances.
             </p>
             <p className="mt-1 text-[11px] font-semibold text-[#4F5BFF] sm:hidden">
               Swipe horizontally to view Holding, Classification &amp; Check Wallet &rarr;
