@@ -846,6 +846,31 @@ export function CompareWalletsView({
 
   function handleLoadPreset() {
     const presetInputs = toThreeInputs(showdownPreset);
+    if (
+      initialSnapshots &&
+      showdownPreset.every((addr) => Boolean(initialSnapshots[addr]))
+    ) {
+      abortRef.current?.abort();
+      setInputs(presetInputs);
+      setLoading(false);
+      setValidationError(null);
+      setIsShowingSnapshot(true);
+      setActiveAddresses(showdownPreset);
+      setSlotResults(
+        showdownPreset.map((addr, idx) => ({
+          address: addr,
+          slotIndex: idx,
+          status: "ok",
+          audit: initialSnapshots[addr].audit,
+        }))
+      );
+      callbacksRef.current.onUpdateXray(
+        showdownPreset.flatMap((addr) => initialSnapshots[addr]?.xray ?? [])
+      );
+      callbacksRef.current.onSyncCompareUrl(showdownPreset);
+      callbacksRef.current.onSyncQueue(showdownPreset);
+      return;
+    }
     void runCompare(presetInputs);
   }
 
@@ -884,7 +909,7 @@ export function CompareWalletsView({
               ) : null}
             </div>
             <h2 className="text-lg sm:text-xl font-extrabold text-[#181C2E]">
-              Compare 2–3 Solana wallets before picking who to copy
+              Compare 2 to 3 Solana wallets before picking who to copy
             </h2>
             <p className="text-xs text-slate-500">
               Overlays modeled +10s to +3m worst-case 1m-OHLCV fill drag curves and rejects shared relayers, bots &amp; unverified PnL.
@@ -910,9 +935,7 @@ export function CompareWalletsView({
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-600 hover:text-white disabled:opacity-50 transition"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              {demoMode
-                ? "Load Demo Showdown (3 Wallets)"
-                : "Load $STONK Showdown (#10 vs #6 vs Relayer)"}
+              {demoMode ? "Load Demo Example" : "Load 3-Wallet Example"}
             </button>
             {activeAddresses.length >= 2 ? (
               <button
