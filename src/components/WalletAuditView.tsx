@@ -150,7 +150,15 @@ interface SolanaTxVerificationSummary {
   priorityFeeLamports: number | null;
   jitoTipLamports: number;
   solDeltaLamports: number | null;
-  tokenChanges: Array<{ owner: string; mint: string; deltaUi: number }>;
+  tokenChanges: Array<{
+    owner: string;
+    mint: string;
+    decimals?: number;
+    deltaRaw?: string;
+    deltaUiString?: string;
+    deltaUi: number;
+  }>;
+  tokenBalanceMetadataIncomplete?: boolean;
   rpcErrored: boolean;
   errorReason: string | null;
 }
@@ -793,7 +801,7 @@ export function WalletAuditView({
                 href={`https://dial.to/?action=${encodeURIComponent(`solana-action:https://parallax.tatthang.io/api/actions/audit?wallet=${audit.walletAddress}`)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                title="Open as Solana Action / Blink on dial.to to stamp an SPL Memo verdict"
+                title="Open Solana Action / Blink on dial.to (stamps verified snapshot verdict via external wallet SPL Memo tx; network fee applies)"
                 className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25 transition"
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
@@ -2206,10 +2214,19 @@ export function WalletAuditView({
                             {tickRes ? (
                               <div className="rounded-xl border border-indigo-200/80 bg-white px-3.5 py-2.5 space-y-1.5">
                                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                                  <span className="font-extrabold text-[#181C2E]">
-                                    Second-Level Pool Tape (+2s / +5s / +10s ·{" "}
-                                    {tickRes.poolTradesScanned} external swaps scanned)
-                                  </span>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-extrabold text-[#181C2E]">
+                                      Second-Level Pool Tape (+2s / +5s / +10s ·{" "}
+                                      {tickRes.poolTradesScanned} external swaps scanned)
+                                    </span>
+                                    {tickRes.partial ? (
+                                      <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                        {tickRes.truncated
+                                          ? `Partial tape (${tickRes.pagesFetched}p truncated)`
+                                          : "Window still open (partial)"}
+                                      </span>
+                                    ) : null}
+                                  </div>
                                   {tickRes.swapBlockNumber ? (
                                     <span className="font-mono text-slate-500">
                                       Target Slot #{tickRes.swapBlockNumber.toLocaleString("en-US")}
@@ -2222,6 +2239,7 @@ export function WalletAuditView({
                                     const refUrl = m.refTxHash
                                       ? buildSolscanTxUrl(m.refTxHash)
                                       : null;
+                                    const isIncomplete = m.matchType === "incomplete_tape";
                                     return (
                                       <div
                                         key={h}
@@ -2232,7 +2250,9 @@ export function WalletAuditView({
                                           <span
                                             className={
                                               m.dragBps === null
-                                                ? "text-slate-400"
+                                                ? isIncomplete
+                                                  ? "text-amber-700"
+                                                  : "text-slate-400"
                                                 : m.dragBps > 0
                                                   ? "text-rose-600"
                                                   : "text-emerald-700"
@@ -2240,14 +2260,18 @@ export function WalletAuditView({
                                           >
                                             {m.dragBps !== null
                                               ? `${m.dragBps > 0 ? "-" : "+"}${Math.abs(m.dragBps / 100).toFixed(2)}%`
-                                              : "No fill in +15s"}
+                                              : isIncomplete
+                                                ? "Tape incomplete"
+                                                : "No fill in +15s"}
                                           </span>
                                         </div>
                                         <div className="mt-0.5 flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] text-slate-500">
                                           <span>
                                             {m.refPriceUsd !== null
                                               ? `${formatTokenPriceUsd(m.refPriceUsd)} (${m.matchType === "same_side" ? "same-side" : "any-side"})`
-                                              : "Quiet window"}
+                                              : isIncomplete
+                                                ? "Partial window/page"
+                                                : "Quiet window"}
                                           </span>
                                           <span>
                                             {m.actualLagSec !== null ? `+${m.actualLagSec}s` : ""}
@@ -2278,62 +2302,94 @@ export function WalletAuditView({
                               </div>
                             ) : null}
                             {rpcVerify ? (
-                              <div className="rounded-xl border border-emerald-200/80 bg-white px-3.5 py-2.5 space-y-1.5 text-[11px]">
-                                {rpcVerify.verified ? (
-                                  <>
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                      <span className="inline-flex items-center gap-1 font-extrabold text-emerald-700">
-                                        <CheckCircle2 className="h-3.5 w-3.5" />
-                                        Verified on Solana Mainnet
-                                        {rpcVerify.slot !== null
-                                          ? ` · Slot #${rpcVerify.slot.toLocaleString("en-US")}`
-                                          : ""}
-                                      </span>
-                                      <span className="font-mono text-[10px] text-slate-500">
-                                        Role: {rpcVerify.walletRole ?? "observed"} · Fee{" "}
-                                        {formatLamportsSol(rpcVerify.feeLamports)} · Priority{" "}
-                                        {formatLamportsSol(rpcVerify.priorityFeeLamports)} · Jito{" "}
-                                        {formatLamportsSol(rpcVerify.jitoTipLamports)}
-                                      </span>
-                                    </div>
-                                    {rpcVerify.tokenChanges.length > 0 ||
-                                    rpcVerify.solDeltaLamports !== null ? (
-                                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-                                        {rpcVerify.solDeltaLamports !== null ? (
-                                          <span className="rounded bg-slate-100 px-2 py-0.5 text-slate-700">
-                                            SOL Δ:{" "}
-                                            {rpcVerify.solDeltaLamports >= 0 ? "+" : ""}
-                                            {(rpcVerify.solDeltaLamports / 1_000_000_000).toFixed(5)} SOL
+                              (() => {
+                                const isAbsent =
+                                  rpcVerify.verified && rpcVerify.walletRole === "absent";
+                                return (
+                                  <div
+                                    className={`rounded-xl border px-3.5 py-2.5 space-y-1.5 text-[11px] ${
+                                      isAbsent
+                                        ? "border-amber-200 bg-amber-50/40"
+                                        : rpcVerify.verified
+                                          ? "border-emerald-200/80 bg-white"
+                                          : "border-amber-200/80 bg-white"
+                                    }`}
+                                  >
+                                    {rpcVerify.verified ? (
+                                      <>
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                          {isAbsent ? (
+                                            <span className="inline-flex items-center gap-1 font-extrabold text-amber-800">
+                                              <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                                              Tx confirmed, but this wallet is not in it (relayer / aggregator?)
+                                              {rpcVerify.slot !== null
+                                                ? ` · Slot #${rpcVerify.slot.toLocaleString("en-US")}`
+                                                : ""}
+                                            </span>
+                                          ) : (
+                                            <span className="inline-flex items-center gap-1 font-extrabold text-emerald-700">
+                                              <CheckCircle2 className="h-3.5 w-3.5" />
+                                              Verified on Solana Mainnet
+                                              {rpcVerify.slot !== null
+                                                ? ` · Slot #${rpcVerify.slot.toLocaleString("en-US")}`
+                                                : ""}
+                                            </span>
+                                          )}
+                                          <span className="font-mono text-[10px] text-slate-500">
+                                            Role: {rpcVerify.walletRole ?? "observed"} · Fee{" "}
+                                            {formatLamportsSol(rpcVerify.feeLamports)} · Priority{" "}
+                                            {formatLamportsSol(rpcVerify.priorityFeeLamports)} · Jito{" "}
+                                            {formatLamportsSol(rpcVerify.jitoTipLamports)}
                                           </span>
+                                        </div>
+                                        {rpcVerify.tokenBalanceMetadataIncomplete ? (
+                                          <div className="text-[10px] font-semibold text-amber-800">
+                                            RPC omitted pre/post token balance array — token deltas withheld.
+                                          </div>
                                         ) : null}
-                                        {rpcVerify.tokenChanges.slice(0, 4).map((tc, i) => (
-                                          <span
-                                            key={`${tc.owner}-${tc.mint}-${i}`}
-                                            className={`rounded px-2 py-0.5 ${
-                                              tc.deltaUi >= 0
-                                                ? "bg-emerald-50 text-emerald-800"
-                                                : "bg-rose-50 text-rose-800"
-                                            }`}
-                                          >
-                                            {tc.owner === audit.walletAddress
-                                              ? "Wallet"
-                                              : `${tc.owner.slice(0, 4)}...`}{" "}
-                                            {tc.deltaUi >= 0 ? "+" : ""}
-                                            {tc.deltaUi.toLocaleString("en-US", {
-                                              maximumFractionDigits: 4,
-                                            })}{" "}
-                                            ({tc.mint.slice(0, 4)}...{tc.mint.slice(-3)})
-                                          </span>
-                                        ))}
-                                      </div>
-                                    ) : null}
-                                  </>
-                                ) : (
-                                  <span className="font-semibold text-amber-700">
-                                    {rpcVerify.errorReason || "RPC verification unavailable"}
-                                  </span>
-                                )}
-                              </div>
+                                        {rpcVerify.tokenChanges.length > 0 ||
+                                        rpcVerify.solDeltaLamports !== null ? (
+                                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                                            {rpcVerify.solDeltaLamports !== null ? (
+                                              <span className="rounded bg-slate-100 px-2 py-0.5 text-slate-700">
+                                                SOL Δ:{" "}
+                                                {rpcVerify.solDeltaLamports >= 0 ? "+" : ""}
+                                                {(rpcVerify.solDeltaLamports / 1_000_000_000).toFixed(5)} SOL
+                                              </span>
+                                            ) : null}
+                                            {rpcVerify.tokenChanges.slice(0, 4).map((tc, i) => {
+                                              const rawUiStr = tc.deltaUiString ?? String(tc.deltaUi);
+                                              const signedDeltaStr = rawUiStr.startsWith("-")
+                                                ? rawUiStr
+                                                : `+${rawUiStr}`;
+                                              return (
+                                                <span
+                                                  key={`${tc.owner}-${tc.mint}-${i}`}
+                                                  className={`rounded px-2 py-0.5 ${
+                                                    !rawUiStr.startsWith("-")
+                                                      ? "bg-emerald-50 text-emerald-800"
+                                                      : "bg-rose-50 text-rose-800"
+                                                  }`}
+                                                >
+                                                  {tc.owner === audit.walletAddress
+                                                    ? "Wallet"
+                                                    : `${tc.owner.slice(0, 4)}...`}{" "}
+                                                  {signedDeltaStr} ({tc.mint.slice(0, 4)}...
+                                                  {tc.mint.slice(-3)})
+                                                </span>
+                                              );
+                                            })}
+                                          </div>
+                                        ) : null}
+                                      </>
+                                    ) : (
+                                      <span className="font-semibold text-amber-700">
+                                        {rpcVerify.errorReason || "RPC verification unavailable"}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()
                             ) : null}
                           </td>
                         </tr>

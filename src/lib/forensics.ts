@@ -60,7 +60,7 @@ export interface Token2022ExtensionsSummary {
   olderTransferFeeBps?: number | null;
   newerTransferFeeBps?: number | null;
   newerTransferFeeEpoch?: number | null;
-  transferFeePendingChange?: boolean;
+  transferFeeRatesDiffer?: boolean;
   permanentDelegate: boolean;
   transferHook: boolean;
   pausable: boolean;
@@ -4764,7 +4764,7 @@ export type TickDelayHorizon = 2 | 5 | 10;
 
 export interface TickDelayMatch {
   delaySec: TickDelayHorizon;
-  matchType: "same_side" | "any_side" | "no_trade_in_window";
+  matchType: "same_side" | "any_side" | "no_trade_in_window" | "incomplete_tape";
   refPriceUsd: number | null;
   dragBps: number | null;
   refTxHash: string | null;
@@ -4781,6 +4781,11 @@ export interface TickReplayResult {
   kind: "buy" | "sell";
   walletPriceUsd: number;
   poolTradesScanned: number;
+  truncated: boolean;
+  windowIncomplete: boolean;
+  partial: boolean;
+  pagesFetched: number;
+  targetTxFound: boolean;
   horizons: Record<TickDelayHorizon, TickDelayMatch>;
 }
 
@@ -4797,11 +4802,18 @@ export function computeTickDelayReplay(params: {
   walletPriceUsd: number;
   poolTrades: PoolTradeItem[];
   poolAddress?: string;
+  truncated?: boolean;
+  windowIncomplete?: boolean;
+  effectiveToSec?: number;
+  pagesFetched?: number;
 }): TickReplayResult {
-  const walletLower = params.walletAddress.toLowerCase();
-  const targetMintLower = params.tokenAddress.toLowerCase();
+  const walletTrimmed = params.walletAddress.trim();
+  const targetMintTrimmed = params.tokenAddress.trim();
+  const targetTxTrimmed = params.txHash.trim();
 
   let swapBlockNumber: number | null = null;
+  let targetTxFound = false;
+  let matchedSwapSec: number | null = null;
   const parsedTrades: Array<{
     txHash: string;
     sec: number;
@@ -4818,34 +4830,41 @@ export function computeTickDelayReplay(params: {
       typeof attrs.block_number === "number" && Number.isFinite(attrs.block_number)
         ? attrs.block_number
         : null;
-    if (itemTx && itemTx === params.txHash && bn !== null) {
-      swapBlockNumber = bn;
+    const ms = Date.parse(attrs.block_timestamp);
+    const validMs = Number.isFinite(ms);
+    const sec = validMs ? Math.floor(ms / 1000) : 0;
+
+    if (itemTx && itemTx === targetTxTrimmed) {
+      targetTxFound = true;
+      if (bn !== null) {
+        swapBlockNumber = bn;
+      }
+      if (validMs && matchedSwapSec === null) {
+        matchedSwapSec = sec;
+      }
     }
 
     if (attrs.is_anomalous) continue;
-    if (itemTx && itemTx === params.txHash) continue;
+    if (itemTx && itemTx === targetTxTrimmed) continue;
     const trader =
       typeof attrs.tx_from_address === "string"
-        ? attrs.tx_from_address.trim().toLowerCase()
+        ? attrs.tx_from_address.trim()
         : "";
-    if (trader && trader === walletLower) continue;
-
-    const ms = Date.parse(attrs.block_timestamp);
-    if (!Number.isFinite(ms)) continue;
-    const sec = Math.floor(ms / 1000);
+    if (trader && trader === walletTrimmed) continue;
+    if (!validMs) continue;
 
     const fromAddr =
       typeof attrs.from_token_address === "string"
-        ? attrs.from_token_address.trim().toLowerCase()
+        ? attrs.from_token_address.trim()
         : "";
     const toAddr =
       typeof attrs.to_token_address === "string"
-        ? attrs.to_token_address.trim().toLowerCase()
+        ? attrs.to_token_address.trim()
         : "";
     let rawPriceStr: string | null | undefined = null;
-    if (toAddr === targetMintLower) {
+    if (toAddr === targetMintTrimmed) {
       rawPriceStr = attrs.price_to_in_usd;
-    } else if (fromAddr === targetMintLower) {
+    } else if (fromAddr === targetMintTrimmed) {
       rawPriceStr = attrs.price_from_in_usd;
     }
     const priceUsd =
@@ -4868,9 +4887,23 @@ export function computeTickDelayReplay(params: {
     return (a.blockNumber ?? 0) - (b.blockNumber ?? 0);
   });
 
+  const effectiveSwapSec =
+    matchedSwapSec !== null &&
+    Math.abs(matchedSwapSec - params.swapTimestampSec) <= 120
+      ? matchedSwapSec
+      : params.swapTimestampSec;
+
+  const truncated = Boolean(params.truncated);
+  const windowIncomplete = Boolean(
+    params.windowIncomplete ||
+      (params.effectiveToSec !== undefined &&
+        params.effectiveToSec < effectiveSwapSec + 25)
+  );
+  const partial = truncated || windowIncomplete;
+
   const horizons = {} as Record<TickDelayHorizon, TickDelayMatch>;
   for (const D of [2, 5, 10] as const) {
-    const startSec = params.swapTimestampSec + D;
+    const startSec = effectiveSwapSec + D;
     const endSec = startSec + 15;
     const inWindow = parsedTrades.filter(
       (t) => t.sec >= startSec && t.sec <= endSec
@@ -4879,9 +4912,12 @@ export function computeTickDelayReplay(params: {
     const chosen = sameSide ?? inWindow[0] ?? null;
 
     if (!chosen) {
+      const horizonPartial =
+        truncated ||
+        (params.effectiveToSec !== undefined && params.effectiveToSec < endSec);
       horizons[D] = {
         delaySec: D,
-        matchType: "no_trade_in_window",
+        matchType: horizonPartial ? "incomplete_tape" : "no_trade_in_window",
         refPriceUsd: null,
         dragBps: null,
         refTxHash: null,
@@ -4905,7 +4941,7 @@ export function computeTickDelayReplay(params: {
       dragBps,
       refTxHash: chosen.txHash || null,
       refTimestampSec: chosen.sec,
-      actualLagSec: Math.max(D, chosen.sec - params.swapTimestampSec),
+      actualLagSec: Math.max(D, chosen.sec - effectiveSwapSec),
       slotGap:
         swapBlockNumber !== null && chosen.blockNumber !== null
           ? Math.max(0, chosen.blockNumber - swapBlockNumber)
@@ -4916,11 +4952,16 @@ export function computeTickDelayReplay(params: {
   return {
     txHash: params.txHash,
     poolAddress: params.poolAddress ?? "",
-    swapTimestampSec: params.swapTimestampSec,
+    swapTimestampSec: effectiveSwapSec,
     swapBlockNumber,
     kind: params.kind,
     walletPriceUsd: params.walletPriceUsd,
     poolTradesScanned: parsedTrades.length,
+    truncated,
+    windowIncomplete,
+    partial,
+    pagesFetched: params.pagesFetched ?? 1,
+    targetTxFound,
     horizons,
   };
 }

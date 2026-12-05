@@ -83,11 +83,11 @@ export async function GET(request: NextRequest) {
       {
         quote,
         xray: {
-          label: `Jupiter Swap v1 Round-Trip Quote ($${sizeUsd.toLocaleString("en-US")})`,
-          endpoint: "GET https://lite-api.jup.ag/swap/v1/quote (Buy + Sell)",
+          label: `Jupiter Swap v1 Two-Quote Round-Trip Estimate ($${sizeUsd.toLocaleString("en-US")})`,
+          endpoint: "GET https://api.jup.ag/swap/v1/quote (2 independent Buy + Sell quotes)",
           latencyMs: quote.latencyMs,
           fetchedAt: quote.fetchedAt,
-          docsUrl: "https://station.jup.ag/docs/apis/swap-api",
+          docsUrl: "https://developers.jup.ag/docs/api-reference/swap/v1/quote",
           ok: true,
           note: `${quote.roundTripCostBps} bps ($${quote.roundTripLossUsd.toFixed(2)}) · ${routeSummary}`,
         },

@@ -3,8 +3,8 @@ import { CoalescedCache } from "./rate-limit";
 import { isValidSolanaAddress } from "./solana";
 
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
-export const DEFAULT_JUPITER_QUOTE_URL = "https://lite-api.jup.ag/swap/v1/quote";
-const ALLOWED_JUPITER_HOSTS = new Set(["lite-api.jup.ag", "api.jup.ag"]);
+export const DEFAULT_JUPITER_QUOTE_URL = "https://api.jup.ag/swap/v1/quote";
+const ALLOWED_JUPITER_HOSTS = new Set(["api.jup.ag", "lite-api.jup.ag"]);
 
 export interface JupiterRoundTripQuoteResult {
   mint: string;
@@ -22,6 +22,8 @@ export interface JupiterRoundTripQuoteResult {
   sellPriceImpactPct: number | null;
   buyRouteLabels: string[];
   sellRouteLabels: string[];
+  buyContextSlot: number | null;
+  sellContextSlot: number | null;
   contextSlot: number | null;
   fetchedAt: string;
   latencyMs: number;
@@ -56,8 +58,11 @@ export function validateJupiterQuoteUrl(rawUrl: string): string {
   }
   if (!ALLOWED_JUPITER_HOSTS.has(parsed.hostname.toLowerCase())) {
     throw new Error(
-      "JUPITER_QUOTE_URL must target lite-api.jup.ag or api.jup.ag."
+      "JUPITER_QUOTE_URL must target api.jup.ag or lite-api.jup.ag."
     );
+  }
+  if (parsed.port !== "") {
+    throw new Error("JUPITER_QUOTE_URL must use default HTTPS port.");
   }
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     throw new Error(
@@ -66,6 +71,9 @@ export function validateJupiterQuoteUrl(rawUrl: string): string {
   }
 
   const cleanPath = parsed.pathname.replace(/\/+$/, "");
+  if (cleanPath !== "/swap/v1/quote") {
+    throw new Error("JUPITER_QUOTE_URL path must be /swap/v1/quote.");
+  }
   return `${parsed.origin}${cleanPath}`;
 }
 
@@ -220,6 +228,11 @@ export async function fetchJupiterRoundTripQuote(params: {
       }
     }
 
+    const buyContextSlot =
+      typeof buyLeg.contextSlot === "number" ? buyLeg.contextSlot : null;
+    const sellContextSlot =
+      typeof sellLeg.contextSlot === "number" ? sellLeg.contextSlot : null;
+
     return {
       cacheable: true,
       ttlMs: 15_000,
@@ -239,12 +252,9 @@ export async function fetchJupiterRoundTripQuote(params: {
         sellPriceImpactPct: parsePriceImpactPct(sellLeg.priceImpactPct),
         buyRouteLabels: extractRouteLabels(buyLeg),
         sellRouteLabels: extractRouteLabels(sellLeg),
-        contextSlot:
-          typeof sellLeg.contextSlot === "number"
-            ? sellLeg.contextSlot
-            : typeof buyLeg.contextSlot === "number"
-              ? buyLeg.contextSlot
-              : null,
+        buyContextSlot,
+        sellContextSlot,
+        contextSlot: sellContextSlot ?? buyContextSlot,
         fetchedAt: new Date().toISOString(),
         latencyMs: Date.now() - startedAt,
       },

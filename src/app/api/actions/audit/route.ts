@@ -4,7 +4,10 @@ import {
   checkRateLimit,
   getClientIp,
 } from "@/lib/rate-limit";
-import { getDemoWalletAudit } from "@/lib/reality-index";
+import {
+  getDemoWalletAudit,
+  getDemoWalletsSnapshotAt,
+} from "@/lib/reality-index";
 import {
   buildUnsignedMemoTransaction,
   isValidSolanaAddress,
@@ -12,6 +15,8 @@ import {
 } from "@/lib/solana";
 
 export const maxDuration = 15;
+
+const FIXED_PUBLIC_ORIGIN = "https://parallax.tatthang.io";
 
 const BLINK_CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -28,45 +33,52 @@ function blinkJson(body: unknown, status = 200): NextResponse {
   return NextResponse.json(body, { status, headers: BLINK_CORS_HEADERS });
 }
 
-function getSafeOrigin(request: NextRequest): string {
-  const fwdHost = request.headers.get("x-forwarded-host")?.trim();
-  const host = (fwdHost || request.headers.get("host") || "").trim();
-  if (
-    host === "parallax.tatthang.io" ||
-    host.endsWith(".vercel.app") ||
-    host.startsWith("localhost:") ||
-    host === "localhost"
-  ) {
-    const proto = host.startsWith("localhost") ? "http" : "https";
-    return `${proto}://${host}`;
+function getConfiguredOrigin(): string {
+  const envOrigin = process.env.PARALLAX_PUBLIC_ORIGIN?.trim();
+  if (envOrigin) {
+    try {
+      const parsed = new URL(envOrigin);
+      if (parsed.origin === FIXED_PUBLIC_ORIGIN) {
+        return parsed.origin;
+      }
+    } catch {
+      // Fallback to fixed canonical origin
+    }
   }
-  return "https://parallax.tatthang.io";
+  return FIXED_PUBLIC_ORIGIN;
 }
 
 function getBlinkWalletVerdictMeta(wallet: string): {
+  hasComputedVerdict: boolean;
   scoreText: string;
   verdictLabel: string;
   dragText: string | null;
+  snapshotDate: string | null;
+  snapshotLabel: string | null;
 } {
   const snap = getDemoWalletAudit(wallet);
-  if (snap?.audit) {
+  if (snap?.audit && typeof snap.audit.copyabilityScore === "number") {
     const p30 = snap.audit.latencyPresets?.find((p) => p.delaySec === 30) ?? null;
     const dragPct = p30?.medianDragPct ?? p30?.dragPct ?? null;
-    const score =
-      snap.audit.copyabilityScore !== null
-        ? `${snap.audit.copyabilityScore}/100`
-        : "UNSCORED";
+    const score = `${snap.audit.copyabilityScore}/100`;
+    const snapIso = snap.audit.fetchedAt || getDemoWalletsSnapshotAt();
     return {
+      hasComputedVerdict: true,
       scoreText: score,
       verdictLabel: snap.audit.verdictLabel,
       dragText:
         dragPct !== null ? `-${dragPct.toFixed(2)}% at +30s` : null,
+      snapshotDate: snapIso.slice(0, 10),
+      snapshotLabel: `${snapIso.slice(0, 10)} ${snapIso.slice(11, 16)} UTC`,
     };
   }
   return {
-    scoreText: "LIVE",
-    verdictLabel: "Pre-Copy Risk Check",
+    hasComputedVerdict: false,
+    scoreText: "UNSCORED",
+    verdictLabel: "Not in Verified Snapshot",
     dragText: null,
+    snapshotDate: null,
+    snapshotLabel: null,
   };
 }
 
@@ -75,30 +87,24 @@ export function OPTIONS() {
 }
 
 export function GET(request: NextRequest) {
-  const origin = getSafeOrigin(request);
+  const origin = getConfiguredOrigin();
   const rawWallet = request.nextUrl.searchParams.get("wallet")?.trim() ?? "";
 
   if (!rawWallet || !isValidSolanaAddress(rawWallet)) {
     return blinkJson({
       type: "action",
+      disabled: true,
       icon: `${origin}/api/og`,
       title: "Parallax · Solana Pre-Copy Risk Desk",
       description:
-        "Verify whether a Solana wallet's PnL survives real copy delay, relayer masking, and 1m pool flow before you copy. Data by CoinGecko API.",
-      label: "Stamp Parallax Check",
+        "Inspect a verified wallet snapshot verdict on Parallax before stamping an SPL Memo receipt on Solana. Data by CoinGecko API.",
+      label: "Open Parallax Desk",
       links: {
         actions: [
           {
-            type: "transaction",
-            label: "Stamp Parallax Check",
-            href: `${origin}/api/actions/audit?wallet={wallet}`,
-            parameters: [
-              {
-                name: "wallet",
-                label: "Solana wallet address (Base58)",
-                required: true,
-              },
-            ],
+            type: "external-link",
+            label: "Open Parallax Risk Desk",
+            href: `${origin}/`,
           },
         ],
       },
@@ -107,14 +113,35 @@ export function GET(request: NextRequest) {
 
   const meta = getBlinkWalletVerdictMeta(rawWallet);
   const shortW = shortenAddress(rawWallet, 5, 4);
+
+  if (!meta.hasComputedVerdict) {
+    return blinkJson({
+      type: "action",
+      disabled: true,
+      icon: `${origin}/api/og?wallet=${encodeURIComponent(rawWallet)}`,
+      title: `Parallax: ${shortW} · Unscored (Live Audit Required)`,
+      description: `No verified snapshot verdict is stored for ${shortW}. Parallax does not stamp uncomputed verdicts on-chain. Open ${origin}/w/${rawWallet} to run a live read-only audit first.`,
+      label: "Run Live Audit on Parallax",
+      links: {
+        actions: [
+          {
+            type: "external-link",
+            label: "Run Live Audit on Parallax",
+            href: `${origin}/w/${rawWallet}`,
+          },
+        ],
+      },
+    });
+  }
+
   const descParts = [
-    `Wallet ${shortW} — ${meta.verdictLabel} (${meta.scoreText}).`,
+    `Wallet ${shortW} — ${meta.verdictLabel} (${meta.scoreText}, verified snapshot as of ${meta.snapshotLabel}).`,
   ];
   if (meta.dragText) {
     descParts.push(`Modeled copy drag: ${meta.dragText}.`);
   }
   descParts.push(
-    `Full interactive audit: ${origin}/w/${rawWallet}. Stamps an unsigned SPL Memo receipt on Solana.`
+    `Full interactive audit: ${origin}/w/${rawWallet}. Signing stamps a public SPL Memo receipt on Solana (standard network fee paid by signer).`
   );
 
   return blinkJson({
@@ -122,13 +149,18 @@ export function GET(request: NextRequest) {
     icon: `${origin}/api/og?wallet=${encodeURIComponent(rawWallet)}`,
     title: `Parallax: ${shortW} · ${meta.scoreText} ${meta.verdictLabel}`,
     description: descParts.join(" "),
-    label: "Stamp Verdict on Solana",
+    label: "Stamp Snapshot Verdict (Memo)",
     links: {
       actions: [
         {
           type: "transaction",
-          label: "Stamp Verdict on Solana",
+          label: "Stamp Snapshot Verdict (Memo)",
           href: `${origin}/api/actions/audit?wallet=${encodeURIComponent(rawWallet)}`,
+        },
+        {
+          type: "external-link",
+          label: "Open Full Audit",
+          href: `${origin}/w/${rawWallet}`,
         },
       ],
     },
@@ -151,6 +183,16 @@ export async function POST(request: NextRequest) {
     return blinkJson({ message: "Invalid target Solana wallet address." }, 400);
   }
 
+  const meta = getBlinkWalletVerdictMeta(wallet);
+  if (!meta.hasComputedVerdict || !meta.snapshotDate) {
+    return blinkJson(
+      {
+        message: `No verified Parallax snapshot verdict exists for ${shortenAddress(wallet, 5, 4)}. Run a live audit at ${getConfiguredOrigin()}/w/${wallet} first.`,
+      },
+      422
+    );
+  }
+
   let body: { account?: unknown } | null = null;
   try {
     body = (await request.json()) as { account?: unknown };
@@ -168,12 +210,11 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const meta = getBlinkWalletVerdictMeta(wallet);
     const shortVerdict = meta.verdictLabel
       .replace(/[^A-Za-z0-9 _.-]/g, "")
       .trim()
       .slice(0, 32);
-    const memoText = `PARALLAX|v1|w=${wallet}|score=${meta.scoreText}|v=${shortVerdict}|ref=parallax.tatthang.io/w/${shortenAddress(wallet, 4, 4)}`;
+    const memoText = `PARALLAX|v1|src=snapshot|asof=${meta.snapshotDate}|w=${wallet}|score=${meta.scoreText}|v=${shortVerdict}`;
 
     const built = await buildUnsignedMemoTransaction(
       account,
@@ -184,7 +225,7 @@ export async function POST(request: NextRequest) {
     return blinkJson({
       type: "transaction",
       transaction: built.transactionBase64,
-      message: `Parallax verdict memo prepared for ${shortenAddress(wallet, 5, 4)} (${meta.scoreText} ${meta.verdictLabel}).`,
+      message: `Unsigned SPL Memo prepared (network fee paid by signer): ${shortenAddress(wallet, 5, 4)} · ${meta.scoreText} ${meta.verdictLabel} [snapshot as of ${meta.snapshotLabel}].`,
     });
   } catch (err) {
     const msg =

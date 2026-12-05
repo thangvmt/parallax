@@ -436,17 +436,26 @@ export async function getSolanaPoolTradesRange(
   poolAddress: string,
   fromSec: number,
   toSec: number,
-  fetchOpts?: ForwardedFetchOptions
+  fetchOpts?: ForwardedFetchOptions & {
+    perPage?: number;
+    cursor?: string | null;
+  }
 ) {
   const safeTo = Math.min(Math.floor(toSec), Math.floor(Date.now() / 1000) - 5);
   const safeFrom = Math.min(Math.floor(fromSec), safeTo - 1);
+  const perPage = Math.min(300, Math.max(1, Math.floor(fetchOpts?.perPage ?? 300)));
   return cgFetch<PoolTradesResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/pools/${encodeURIComponent(poolAddress)}/trades/range`,
     {
       from: safeFrom,
       to: safeTo,
+      per_page: perPage,
+      ...(fetchOpts?.cursor ? { cursor: fetchOpts.cursor } : {}),
     },
-    { ...fetchOpts }
+    {
+      deadlineMs: fetchOpts?.deadlineMs,
+      allowRetry: fetchOpts?.allowRetry,
+    }
   );
 }
 

@@ -44,9 +44,12 @@ export async function generateMetadata({
       snap.audit.copyabilityScore !== null
         ? `${snap.audit.copyabilityScore}/100`
         : "Unscored";
+    const snapIso = snap.audit.fetchedAt || getDemoWalletsSnapshotAt();
+    const snapLabel = `${snapIso.slice(0, 10)} ${snapIso.slice(11, 16)} UTC`;
     const shortW = `${target.slice(0, 5)}...${target.slice(-4)}`;
     title = `Parallax: ${shortW} · ${score} ${snap.audit.verdictLabel}`;
-    description = snap.audit.flags?.[0] ?? description;
+    const baseDesc = snap.audit.flags?.[0] ?? description;
+    description = `${baseDesc} (Snapshot as of ${snapLabel})`;
   } else if (validAddr || validDomain) {
     const shortW = validAddr
       ? `${target.slice(0, 5)}...${target.slice(-4)}`

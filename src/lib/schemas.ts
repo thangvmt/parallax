@@ -340,7 +340,13 @@ export function validatePoolTradesPayload(
   if (raw.data.length > 0 && validItems.length === 0) {
     return null;
   }
+  const rawMeta = isPlainObject(raw.meta) ? raw.meta : null;
+  const nextCursor =
+    rawMeta && typeof rawMeta.next_cursor === "string" && rawMeta.next_cursor.trim().length > 0
+      ? rawMeta.next_cursor.trim()
+      : null;
   return {
     data: validItems as unknown as PoolTradesResponse["data"],
+    meta: { next_cursor: nextCursor },
   };
 }

@@ -47,6 +47,8 @@ interface LiveJupiterQuote {
   sellPriceImpactPct: number | null;
   buyRouteLabels: string[];
   sellRouteLabels: string[];
+  buyContextSlot?: number | null;
+  sellContextSlot?: number | null;
   contextSlot: number | null;
   fetchedAt: string;
 }
@@ -331,14 +333,25 @@ export function TokenAuditView({
                   ) : null}
                   {audit.safety.tokenExtensions?.status === "verified_present" ? (
                     <>
-                      {audit.safety.tokenExtensions.transferFeePendingChange &&
+                      {audit.safety.tokenExtensions.transferFeeRatesDiffer &&
                       audit.safety.tokenExtensions.olderTransferFeeBps != null &&
                       audit.safety.tokenExtensions.newerTransferFeeBps != null ? (
                         <span
-                          title="Token-2022 transferFeeConfig defines both older and newer fee rates; active fee depends on current cluster epoch"
+                          title="Token-2022 transferFeeConfig defines two differing configured fee rates; active fee depends on current cluster epoch"
                           className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700"
                         >
-                          Transfer Fee {(audit.safety.tokenExtensions.olderTransferFeeBps / 100).toFixed(2)}%{" -> "}{(audit.safety.tokenExtensions.newerTransferFeeBps / 100).toFixed(2)}%
+                          Transfer Fee {(audit.safety.tokenExtensions.olderTransferFeeBps / 100).toFixed(2)}% / {(audit.safety.tokenExtensions.newerTransferFeeBps / 100).toFixed(2)}%
+                          {audit.safety.tokenExtensions.newerTransferFeeEpoch != null
+                            ? ` (ep. ${audit.safety.tokenExtensions.newerTransferFeeEpoch})`
+                            : ""}
+                        </span>
+                      ) : audit.safety.tokenExtensions.transferFeeRatesDiffer &&
+                        audit.safety.tokenExtensions.newerTransferFeeBps != null ? (
+                        <span
+                          title="Token-2022 transferFeeConfig schedules rate at activation epoch; active fee depends on current cluster epoch"
+                          className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700"
+                        >
+                          Transfer Fee {(audit.safety.tokenExtensions.newerTransferFeeBps / 100).toFixed(2)}%
                           {audit.safety.tokenExtensions.newerTransferFeeEpoch != null
                             ? ` (ep. ${audit.safety.tokenExtensions.newerTransferFeeEpoch})`
                             : ""}
@@ -346,11 +359,6 @@ export function TokenAuditView({
                       ) : audit.safety.tokenExtensions.transferFeeBps !== null ? (
                         <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
                           Transfer Fee {(audit.safety.tokenExtensions.transferFeeBps / 100).toFixed(2)}%
-                          {audit.safety.tokenExtensions.olderTransferFeeBps == null &&
-                          audit.safety.tokenExtensions.newerTransferFeeEpoch != null &&
-                          audit.safety.tokenExtensions.newerTransferFeeEpoch > 0
-                            ? ` (ep. ${audit.safety.tokenExtensions.newerTransferFeeEpoch})`
-                            : ""}
                         </span>
                       ) : null}
                       {audit.safety.tokenExtensions.permanentDelegate ? (
@@ -552,7 +560,7 @@ export function TokenAuditView({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#181C2E]">
                     <Zap className="h-3.5 w-3.5 text-[#4F5BFF]" />
-                    Executable Size Quote (Jupiter v1)
+                    Two-Quote Round-Trip Estimate (Jupiter v1)
                   </span>
                   <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
                     {QUOTE_SIZES.map((sz) => (
@@ -597,7 +605,7 @@ export function TokenAuditView({
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Round-Trip Execution Cost (${quoteResult.sizeUsd.toLocaleString("en-US")})
+                        Est. Round-Trip Cost (${quoteResult.sizeUsd.toLocaleString("en-US")})
                       </div>
                       <div
                         className={`mt-0.5 text-sm font-extrabold ${
@@ -609,12 +617,12 @@ export function TokenAuditView({
                         }`}
                       >
                         {quoteResult.roundTripCostBps} bps ($
-                        {quoteResult.roundTripLossUsd.toFixed(2)} loss)
+                        {quoteResult.roundTripLossUsd.toFixed(2)} est.)
                       </div>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Effective Buy vs Sell Price
+                        Implied Buy vs Sell Quote
                       </div>
                       <div className="mt-0.5 font-mono text-xs font-bold text-[#181C2E]">
                         {quoteResult.effectiveBuyPriceUsd !== null &&
@@ -635,18 +643,32 @@ export function TokenAuditView({
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
                     <span>
-                      Live Jupiter Swap v1 executable quote (read-only) — excludes priority fees, Jito tips, and Token-2022 transfer fees if any.
+                      Estimate from two independent Jupiter Swap v1 quotes (sell leg uses expected buy output; non-atomic). Excludes priority fees, Jito tips, slippage tolerance, and Token-2022 transfer fees.
                     </span>
                     <span className="font-mono">
-                      Impact: Buy {quoteResult.buyPriceImpactPct ?? 0}% · Sell{" "}
-                      {quoteResult.sellPriceImpactPct ?? 0}%
-                      {quoteResult.contextSlot ? ` · Slot ${quoteResult.contextSlot}` : ""}
+                      Jupiter-reported impact: Buy{" "}
+                      {quoteResult.buyPriceImpactPct !== null
+                        ? `${quoteResult.buyPriceImpactPct}%`
+                        : "Unknown"}{" "}
+                      · Sell{" "}
+                      {quoteResult.sellPriceImpactPct !== null
+                        ? `${quoteResult.sellPriceImpactPct}%`
+                        : "Unknown"}
+                      {(() => {
+                        const bSlot = quoteResult.buyContextSlot ?? null;
+                        const sSlot = quoteResult.sellContextSlot ?? null;
+                        if (bSlot !== null && sSlot !== null && bSlot !== sSlot) {
+                          return ` · Slots ${bSlot} / ${sSlot}`;
+                        }
+                        const slot = sSlot ?? bSlot ?? quoteResult.contextSlot;
+                        return slot ? ` · Slot ${slot}` : "";
+                      })()}
                     </span>
                   </div>
                 </div>
               ) : (
                 <p className="text-[11px] text-slate-500">
-                  On-demand executable round-trip quote (<code className="font-mono">USDC -&gt; {formatTicker(audit.symbol)} -&gt; USDC</code>) via Jupiter Swap v1 with zero CoinGecko calls and zero transaction signing.
+                  On-demand round-trip estimate (<code className="font-mono">USDC -&gt; {formatTicker(audit.symbol)} -&gt; USDC</code>) from two independent Jupiter Swap v1 quotes with zero CoinGecko calls and zero transaction signing.
                 </p>
               )}
             </div>

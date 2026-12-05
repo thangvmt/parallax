@@ -8,7 +8,11 @@ import {
   formatTicker,
   formatTokenPriceUsd,
 } from "@/lib/forensics";
-import { getDemoTokenAudit, getDemoWalletAudit } from "@/lib/reality-index";
+import {
+  getDemoTokenAudit,
+  getDemoWalletAudit,
+  getDemoWalletsSnapshotAt,
+} from "@/lib/reality-index";
 import { isValidSolanaAddress, shortenAddress } from "@/lib/solana";
 
 let cachedLogoDataUri: string | null = null;
@@ -43,10 +47,14 @@ export function GET(request: NextRequest) {
     const p30 = audit?.latencyPresets?.find((p) => p.delaySec === 30) ?? null;
     const dragPct = p30?.medianDragPct ?? p30?.dragPct ?? null;
     const flow = audit ? derivePoolFlowSummary(audit) : null;
+    const snapIso = audit ? audit.fetchedAt || getDemoWalletsSnapshotAt() : null;
+    const snapLabel = snapIso
+      ? `${snapIso.slice(0, 10)} ${snapIso.slice(11, 16)} UTC`
+      : null;
     const scoreText =
       audit?.copyabilityScore !== null && audit?.copyabilityScore !== undefined
         ? `${audit.copyabilityScore}/100`
-        : "LIVE";
+        : "UNSCORED";
     const toneColor =
       audit?.verdictTone === "green"
         ? "#6EE7B7"
@@ -119,7 +127,7 @@ export function GET(request: NextRequest) {
                 color: toneColor,
               }}
             >
-              {audit ? `${scoreText} · ${audit.verdictLabel}` : "Read-Only Forensic Audit"}
+              {audit ? `${scoreText} · ${audit.verdictLabel}` : "Unscored · Run Live Audit"}
             </div>
           </div>
 
@@ -216,9 +224,12 @@ export function GET(request: NextRequest) {
               }}
             >
               <span style={{ fontSize: "14px", color: "#9BA5CC" }}>
-                VERIFIED ON PARALLAX
+                {snapLabel ? "VERIFIED SNAPSHOT" : "LIVE RISK DESK"}
               </span>
-              <span style={{ fontSize: "24px", fontWeight: 700, color: "#9BA5CC" }}>
+              <span style={{ fontSize: "20px", fontWeight: 700, color: "#E2E8F0" }}>
+                {snapLabel ? `as of ${snapLabel}` : "Run live audit on open"}
+              </span>
+              <span style={{ fontSize: "13px", color: "#9BA5CC" }}>
                 Data by CoinGecko API
               </span>
             </div>
@@ -291,7 +302,9 @@ export function GET(request: NextRequest) {
             }}
           >
             <span>Pool LP {formatCompactUsd(tAudit.safety.poolReserveUsd)}</span>
-            <span>parallax.tatthang.io · Data by CoinGecko API</span>
+            <span>
+              Snapshot {tAudit.fetchedAt ? tAudit.fetchedAt.slice(0, 10) : "2026-12-03"} UTC · Data by CoinGecko API
+            </span>
           </div>
         </div>
       ),
@@ -361,10 +374,10 @@ export function GET(request: NextRequest) {
               letterSpacing: "-0.03em",
             }}
           >
-            Size the trade. Check the wallet. Verify every fill on Solana.
+            Should you copy this Solana wallet — at your size and delay?
           </div>
           <div style={{ display: "flex", fontSize: "20px", color: "#C7CEEC" }}>
-            Live Jupiter v1 round-trip quotes, +2s/+5s/+10s tick replay, 1m pool flow guards, Jito MEV checks &amp; 14 tokenized US xStocks.
+            Compare 2–3 wallets across +10s to +3m delay curves, unmask relayers &amp; 1m pool capacity, verify tick fills, and estimate Jupiter v1 size quotes.
           </div>
         </div>
 

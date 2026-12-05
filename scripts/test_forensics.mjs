@@ -3198,6 +3198,9 @@ test("computeTickDelayReplay handles same-side matches, any-side fallback, quiet
   });
 
   assert.equal(replay.swapBlockNumber, 400_000_000);
+  assert.equal(replay.targetTxFound, true);
+  assert.equal(replay.partial, false);
+  assert.equal(replay.truncated, false);
   assert.equal(replay.horizons[2].matchType, "same_side");
   assert.equal(replay.horizons[2].refPriceUsd, 0.11);
   assert.equal(replay.horizons[2].dragBps, 1000);
@@ -3208,4 +3211,57 @@ test("computeTickDelayReplay handles same-side matches, any-side fallback, quiet
   assert.equal(replay.horizons[5].slotGap, 19);
   assert.equal(replay.horizons[10].matchType, "no_trade_in_window");
   assert.equal(replay.horizons[10].refPriceUsd, null);
+
+  // Case-sensitive Base58 matching & incomplete/truncated tape honesty
+  const caseAndPartialReplay = computeTickDelayReplay({
+    txHash: "txTarget1111111111111111111111111111111111111111111111111111111111",
+    swapTimestampSec: t0,
+    kind: "buy",
+    tokenAddress: token,
+    walletAddress: wallet,
+    walletPriceUsd: 0.10,
+    truncated: true,
+    effectiveToSec: t0 + 18,
+    pagesFetched: 5,
+    poolTrades: [
+      {
+        id: "wrong-case-token",
+        type: "trade",
+        attributes: {
+          block_number: 400_000_008,
+          block_timestamp: new Date((t0 + 4) * 1000).toISOString(),
+          tx_hash: "txCaseTok111111111111111111111111111111111111111111111111111111111",
+          tx_from_address: otherA,
+          kind: "buy",
+          from_token_address: sol,
+          to_token_address: token.toLowerCase(),
+          price_to_in_usd: "0.99",
+          volume_in_usd: "100",
+          is_anomalous: false,
+        },
+      },
+      {
+        id: "wrong-case-wallet",
+        type: "trade",
+        attributes: {
+          block_number: 400_000_009,
+          block_timestamp: new Date((t0 + 6) * 1000).toISOString(),
+          tx_hash: "txCaseWal111111111111111111111111111111111111111111111111111111111",
+          tx_from_address: wallet.toLowerCase(),
+          kind: "buy",
+          from_token_address: sol,
+          to_token_address: token,
+          price_to_in_usd: "0.105",
+          volume_in_usd: "150",
+          is_anomalous: false,
+        },
+      },
+    ],
+  });
+  assert.equal(caseAndPartialReplay.truncated, true);
+  assert.equal(caseAndPartialReplay.windowIncomplete, true);
+  assert.equal(caseAndPartialReplay.partial, true);
+  assert.equal(caseAndPartialReplay.pagesFetched, 5);
+  assert.equal(caseAndPartialReplay.horizons[2].refPriceUsd, 0.105);
+  assert.equal(caseAndPartialReplay.horizons[10].matchType, "incomplete_tape");
 });

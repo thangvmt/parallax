@@ -355,6 +355,9 @@ export interface PoolTradeItem {
 
 export interface PoolTradesResponse {
   data: PoolTradeItem[];
+  meta?: {
+    next_cursor?: string | null;
+  };
 }
 
 export interface ApiXrayTrace {

@@ -359,6 +359,12 @@ export default function MethodPage() {
               <code className="font-mono">scaledUiAmountConfig</code> extensions.
             </li>
             <li>
+              • <strong>Jupiter Two-Quote Round-Trip Estimates:</strong> Combines two independent Swap v1 quotes (<code className="font-mono">USDC -&gt; token</code> and <code className="font-mono">token -&gt; USDC</code>, feeding expected buy output into the sell quote). The estimate is non-atomic and excludes priority fees, Jito tips, slippage tolerance, and Token-2022 transfer fees.
+            </li>
+            <li>
+              • <strong>Solana Action / Blink Memo Receipts:</strong> Web wallet connect remains 100% read-only; the optional <code className="font-mono">/api/actions/audit</code> Blink builds an unsigned SPL Memo receipt solely for verified snapshot verdicts (with snapshot date embedded), signed only if an external Blink wallet submits and pays the standard Solana network fee.
+            </li>
+            <li>
               • Parallax heuristics filter observable onchain trap patterns and
               cannot guarantee profitability or predict future price action.
             </li>

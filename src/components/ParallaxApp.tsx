@@ -1069,10 +1069,10 @@ export function ParallaxApp({
           <div className="relative mx-auto max-w-6xl px-4 sm:px-5 pt-5 pb-6 space-y-4">
             <div className="max-w-3xl">
               <h1 className="text-2xl sm:text-[34px] font-extrabold tracking-[-0.035em] leading-[1.12] text-white text-balance">
-                Size the trade. Audit the wallet. Verify every fill on Solana.
+                Should you copy this Solana wallet — at your size and delay?
               </h1>
               <p className="mt-2 text-xs sm:text-sm text-[#C7CEEC] max-w-2xl leading-relaxed">
-                Solana Pre-Trade &amp; Pre-Copy Risk Desk: compare 2-3 wallets head-to-head, verify +2s/+5s/+10s tick fills &amp; 1m pool flow, inspect Jupiter v1 executable quotes, and check 14 tokenized US xStocks.
+                Pre-Copy &amp; Pre-Trade Risk Desk: compare 2–3 wallets across +10s to +3m delay curves, unmask relayers &amp; 1m pool capacity, verify +2s/+5s/+10s tick fills on Solana RPC, and estimate Jupiter v1 size quotes across crypto &amp; 14 tokenized US xStocks.
               </p>
             </div>
 

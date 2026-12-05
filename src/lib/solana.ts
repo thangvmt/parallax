@@ -65,7 +65,7 @@ export interface Token2022ExtensionsSummary {
   olderTransferFeeBps?: number | null;
   newerTransferFeeBps?: number | null;
   newerTransferFeeEpoch?: number | null;
-  transferFeePendingChange?: boolean;
+  transferFeeRatesDiffer?: boolean;
   permanentDelegate: boolean;
   transferHook: boolean;
   pausable: boolean;
@@ -223,7 +223,7 @@ function parseToken2022Extensions(
   let olderTransferFeeBps: number | null = null;
   let newerTransferFeeBps: number | null = null;
   let newerTransferFeeEpoch: number | null = null;
-  let transferFeePendingChange = false;
+  let transferFeeRatesDiffer = false;
   let permanentDelegate = false;
   let transferHook = false;
   let pausable = false;
@@ -261,18 +261,23 @@ function parseToken2022Extensions(
       newerTransferFeeEpoch = newer.epoch;
       if (older.bps !== null && newer.bps !== null) {
         if (older.bps !== newer.bps) {
-          transferFeePendingChange = true;
-          transferFeeBps = older.bps;
+          transferFeeRatesDiffer = true;
+          transferFeeBps = null;
         } else {
-          transferFeePendingChange = false;
+          transferFeeRatesDiffer = false;
           transferFeeBps = newer.bps;
         }
       } else if (older.bps !== null) {
-        transferFeePendingChange = false;
+        transferFeeRatesDiffer = false;
         transferFeeBps = older.bps;
       } else if (newer.bps !== null) {
-        transferFeePendingChange = Boolean(newer.epoch !== null && newer.epoch > 0);
-        transferFeeBps = newer.bps;
+        if (newer.epoch !== null && newer.epoch > 0) {
+          transferFeeRatesDiffer = true;
+          transferFeeBps = null;
+        } else {
+          transferFeeRatesDiffer = false;
+          transferFeeBps = newer.bps;
+        }
       }
     } else if (extName === "permanentDelegate") {
       if (typeof st.delegate === "string" && st.delegate.trim().length > 0) {
@@ -315,7 +320,11 @@ function parseToken2022Extensions(
     ...(olderTransferFeeBps !== null ? { olderTransferFeeBps } : {}),
     ...(newerTransferFeeBps !== null ? { newerTransferFeeBps } : {}),
     ...(newerTransferFeeEpoch !== null ? { newerTransferFeeEpoch } : {}),
-    ...(transferFeeBps !== null ? { transferFeePendingChange } : {}),
+    ...(transferFeeRatesDiffer
+      ? { transferFeeRatesDiffer: true }
+      : olderTransferFeeBps !== null || newerTransferFeeBps !== null
+        ? { transferFeeRatesDiffer: false }
+        : {}),
     permanentDelegate,
     transferHook,
     pausable,
@@ -1372,6 +1381,8 @@ interface RawTokenBalanceEntry {
   owner?: string;
   mint?: string;
   uiTokenAmount?: {
+    amount?: string | null;
+    decimals?: number | null;
     uiAmountString?: string | null;
     uiAmount?: number | null;
   };
@@ -1861,6 +1872,9 @@ function dexSeenHelper(set: Set<string>, value: string): boolean {
 export interface SolanaTxTokenDelta {
   owner: string;
   mint: string;
+  decimals: number;
+  deltaRaw: string;
+  deltaUiString: string;
   deltaUi: number;
 }
 
@@ -1877,23 +1891,77 @@ export interface SolanaTxVerificationResult {
   jitoTipLamports: number;
   solDeltaLamports: number | null;
   tokenChanges: SolanaTxTokenDelta[];
+  tokenBalanceMetadataIncomplete: boolean;
   rpcErrored: boolean;
   errorReason: string | null;
 }
 
-function parseUiTokenAmount(entry: RawTokenBalanceEntry): number {
-  const s = entry.uiTokenAmount?.uiAmountString;
-  if (typeof s === "string" && s.trim().length > 0) {
-    const n = Number(s);
-    if (Number.isFinite(n)) return n;
+function pow10BigInt(exp: number): bigint {
+  let out = BigInt(1);
+  for (let i = 0; i < exp; i++) {
+    out *= BigInt(10);
   }
-  const u = entry.uiTokenAmount?.uiAmount;
-  return typeof u === "number" && Number.isFinite(u) ? u : 0;
+  return out;
+}
+
+function parseRawTokenAmount(
+  entry: RawTokenBalanceEntry
+): { raw: bigint; decimals: number } | null {
+  const ta = entry.uiTokenAmount;
+  if (!ta) return null;
+
+  const rawAmtStr = typeof ta.amount === "string" ? ta.amount.trim() : "";
+  const dec = ta.decimals;
+  if (
+    /^\d+$/.test(rawAmtStr) &&
+    typeof dec === "number" &&
+    Number.isInteger(dec) &&
+    dec >= 0 &&
+    dec <= 18
+  ) {
+    return { raw: BigInt(rawAmtStr), decimals: dec };
+  }
+
+  let uiStr = typeof ta.uiAmountString === "string" ? ta.uiAmountString.trim() : "";
+  if (!uiStr && typeof ta.uiAmount === "number" && Number.isFinite(ta.uiAmount) && ta.uiAmount >= 0) {
+    uiStr = ta.uiAmount.toString();
+  }
+  if (!/^\d+(?:\.\d+)?$/.test(uiStr)) {
+    return null;
+  }
+
+  const [intPart, fracPart = ""] = uiStr.split(".");
+  if (fracPart.length > 18) {
+    const trimmedFrac = fracPart.slice(0, 18);
+    return {
+      raw: BigInt(`${intPart}${trimmedFrac}`),
+      decimals: 18,
+    };
+  }
+  return {
+    raw: BigInt(`${intPart}${fracPart}`),
+    decimals: fracPart.length,
+  };
+}
+
+function formatSignedBigIntDecimal(raw: bigint, decimals: number): string {
+  const neg = raw < BigInt(0);
+  const absStr = (neg ? -raw : raw).toString();
+  if (decimals <= 0) {
+    return `${neg ? "-" : ""}${absStr}`;
+  }
+  const padded = absStr.padStart(decimals + 1, "0");
+  const intPart = padded.slice(0, padded.length - decimals);
+  const fracPart = padded.slice(padded.length - decimals).replace(/0+$/, "");
+  if (!fracPart) {
+    return `${neg ? "-" : ""}${intPart}`;
+  }
+  return `${neg ? "-" : ""}${intPart}.${fracPart}`;
 }
 
 /**
  * Parses a confirmed Solana RPC getTransaction payload into verifiable on-chain proof
- * (slot, signers, fees/Jito tips, and net post-pre token balance deltas per owner+mint).
+ * (slot, signers, fees/Jito tips, and exact BigInt net post-pre token balance deltas).
  */
 export function parseSolanaTxVerification(
   txHash: string,
@@ -1917,6 +1985,7 @@ export function parseSolanaTxVerification(
       jitoTipLamports: 0,
       solDeltaLamports: null,
       tokenChanges: [],
+      tokenBalanceMetadataIncomplete: false,
       rpcErrored: false,
       errorReason: "Transaction not found on RPC",
     };
@@ -1942,6 +2011,7 @@ export function parseSolanaTxVerification(
       jitoTipLamports: 0,
       solDeltaLamports: null,
       tokenChanges: [],
+      tokenBalanceMetadataIncomplete: false,
       rpcErrored: false,
       errorReason: "Incomplete Solana transaction payload",
     };
@@ -1965,6 +2035,7 @@ export function parseSolanaTxVerification(
       jitoTipLamports: 0,
       solDeltaLamports: null,
       tokenChanges: [],
+      tokenBalanceMetadataIncomplete: false,
       rpcErrored: false,
       errorReason: "Missing Solana transaction outcome (meta.err)",
     };
@@ -1983,6 +2054,7 @@ export function parseSolanaTxVerification(
       jitoTipLamports: 0,
       solDeltaLamports: null,
       tokenChanges: [],
+      tokenBalanceMetadataIncomplete: false,
       rpcErrored: false,
       errorReason: "Transaction failed on-chain",
     };
@@ -2080,35 +2152,64 @@ export function parseSolanaTxVerification(
   }
   const jitoTipLamports = parsedTip > 0 ? parsedTip : balanceDeltaTip;
 
-  const deltaMap = new Map<string, SolanaTxTokenDelta>();
-  const addBalanceEntries = (entries: RawTokenBalanceEntry[], sign: 1 | -1) => {
-    for (const entry of entries) {
-      const owner = typeof entry?.owner === "string" ? entry.owner : "";
-      const mint = typeof entry?.mint === "string" ? entry.mint : "";
-      if (!owner || !mint) continue;
-      const key = `${owner}:${mint}`;
-      const existing = deltaMap.get(key);
-      const amt = sign * parseUiTokenAmount(entry);
-      if (existing) {
-        existing.deltaUi += amt;
-      } else {
-        deltaMap.set(key, { owner, mint, deltaUi: amt });
+  const hasPreTokens = Array.isArray(tx.meta.preTokenBalances);
+  const hasPostTokens = Array.isArray(tx.meta.postTokenBalances);
+  const tokenBalanceMetadataIncomplete = hasPreTokens !== hasPostTokens;
+
+  const deltaMap = new Map<
+    string,
+    { owner: string; mint: string; decimals: number; raw: bigint }
+  >();
+  if (hasPreTokens && hasPostTokens) {
+    const addBalanceEntries = (entries: RawTokenBalanceEntry[], sign: 1 | -1) => {
+      for (const entry of entries) {
+        const owner = typeof entry?.owner === "string" ? entry.owner : "";
+        const mint = typeof entry?.mint === "string" ? entry.mint : "";
+        if (!owner || !mint) continue;
+        const parsedAmt = parseRawTokenAmount(entry);
+        if (!parsedAmt) continue;
+
+        const key = `${owner}:${mint}`;
+        const existing = deltaMap.get(key);
+        const signedRaw =
+          sign === 1 ? parsedAmt.raw : -parsedAmt.raw;
+        if (!existing) {
+          deltaMap.set(key, {
+            owner,
+            mint,
+            decimals: parsedAmt.decimals,
+            raw: signedRaw,
+          });
+        } else if (existing.decimals === parsedAmt.decimals) {
+          existing.raw += signedRaw;
+        } else if (parsedAmt.decimals > existing.decimals) {
+          const factor = pow10BigInt(parsedAmt.decimals - existing.decimals);
+          existing.raw = existing.raw * factor + signedRaw;
+          existing.decimals = parsedAmt.decimals;
+        } else {
+          const factor = pow10BigInt(existing.decimals - parsedAmt.decimals);
+          existing.raw += signedRaw * factor;
+        }
       }
-    }
-  };
-  if (Array.isArray(tx.meta.postTokenBalances)) {
-    addBalanceEntries(tx.meta.postTokenBalances, 1);
-  }
-  if (Array.isArray(tx.meta.preTokenBalances)) {
-    addBalanceEntries(tx.meta.preTokenBalances, -1);
+    };
+    addBalanceEntries(tx.meta.postTokenBalances!, 1);
+    addBalanceEntries(tx.meta.preTokenBalances!, -1);
   }
 
-  const tokenChanges = Array.from(deltaMap.values())
-    .filter((d) => Math.abs(d.deltaUi) > 1e-9)
-    .map((d) => ({
-      ...d,
-      deltaUi: Math.round(d.deltaUi * 1_000_000) / 1_000_000,
-    }))
+  const tokenChanges: SolanaTxTokenDelta[] = Array.from(deltaMap.values())
+    .filter((d) => d.raw !== BigInt(0))
+    .map((d) => {
+      const deltaUiString = formatSignedBigIntDecimal(d.raw, d.decimals);
+      const parsedNum = Number(deltaUiString);
+      return {
+        owner: d.owner,
+        mint: d.mint,
+        decimals: d.decimals,
+        deltaRaw: d.raw.toString(),
+        deltaUiString,
+        deltaUi: Number.isFinite(parsedNum) ? parsedNum : 0,
+      };
+    })
     .sort((a, b) => {
       if (targetWallet) {
         const aTarget = a.owner === targetWallet ? 0 : 1;
@@ -2132,6 +2233,7 @@ export function parseSolanaTxVerification(
     jitoTipLamports,
     solDeltaLamports,
     tokenChanges,
+    tokenBalanceMetadataIncomplete,
     rpcErrored: false,
     errorReason: null,
   };
@@ -2156,6 +2258,7 @@ export async function verifySolanaTransaction(
       jitoTipLamports: 0,
       solDeltaLamports: null,
       tokenChanges: [],
+      tokenBalanceMetadataIncomplete: false,
       rpcErrored: false,
       errorReason: "Invalid transaction signature",
     };
@@ -2177,6 +2280,7 @@ export async function verifySolanaTransaction(
       jitoTipLamports: 0,
       solDeltaLamports: null,
       tokenChanges: [],
+      tokenBalanceMetadataIncomplete: false,
       rpcErrored: fetched.rpcErrored,
       errorReason: fetched.errorReason ?? "Transaction not found on RPC",
     };

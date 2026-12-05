@@ -2088,7 +2088,7 @@ test("/api/quote returns Jupiter v1 round-trip cost with 0 CoinGecko calls and e
         routePlan: [{ swapInfo: { label: "Raydium" } }],
       });
     }
-    if (u.includes("lite-api.jup.ag")) {
+    if (u.includes("api.jup.ag") || u.includes("lite-api.jup.ag")) {
       return jsonRes({
         inAmount: "700000000",
         outAmount: "995000000",
@@ -2137,6 +2137,8 @@ test("/api/quote returns Jupiter v1 round-trip cost with 0 CoinGecko calls and e
     assert.equal(cgCalls, 0);
     assert.equal(json.quote.roundTripCostBps, 50);
     assert.equal(json.quote.roundTripLossUsd, 5);
+    assert.equal(json.quote.buyContextSlot, 477601000);
+    assert.equal(json.quote.sellContextSlot, 477601001);
     assert.equal(json.xray.ok, true);
   } finally {
     jupiterLib.resetJupiterQuoteCacheForTests();
@@ -2144,17 +2146,68 @@ test("/api/quote returns Jupiter v1 round-trip cost with 0 CoinGecko calls and e
   }
 });
 
-test("/api/tick-replay enforces demo 503 zero-fetch, 403 same-origin, and caches trades/range fills", async () => {
+test("/api/tick-replay enforces demo 503, 403 same-origin, cursor pagination, truncated non-caching, and wallet-isolated tape cache", async () => {
   const prevKey = process.env.COINGECKO_API_KEY;
   const prevFetch = globalThis.fetch;
+  tickReplayRoute.resetTickTapeCacheForTests();
   delete process.env.COINGECKO_API_KEY;
   let fetchCalls = 0;
 
   const swapTs = Math.floor(Date.now() / 1000) - 3600;
   const targetTx = "4".repeat(88);
+  const seenUrls = [];
+  let simulateTruncated = false;
 
-  globalThis.fetch = async () => {
+  globalThis.fetch = async (url) => {
     fetchCalls += 1;
+    const u = String(url);
+    seenUrls.push(u);
+    if (simulateTruncated) {
+      const pageNum = u.includes("cursor=c") ? Number(u.match(/cursor=c(\d+)/)?.[1] ?? 1) : 1;
+      return jsonRes({
+        data: [],
+        meta: { next_cursor: `c${pageNum + 1}` },
+      });
+    }
+    if (!u.includes("cursor=page2cursor")) {
+      return jsonRes({
+        data: [
+          {
+            id: "self-swap",
+            type: "trade",
+            attributes: {
+              block_number: 477_600_005,
+              block_timestamp: new Date(swapTs * 1000).toISOString(),
+              tx_hash: targetTx,
+              tx_from_address: VALID_WALLET_1,
+              kind: "buy",
+              from_token_address: SOL_MINT,
+              to_token_address: TOKEN_MINT,
+              price_to_in_usd: "1.00",
+              volume_in_usd: "300",
+              is_anomalous: false,
+            },
+          },
+          {
+            id: "wallet2-only-buy",
+            type: "trade",
+            attributes: {
+              block_number: 477_600_009,
+              block_timestamp: new Date((swapTs + 2) * 1000).toISOString(),
+              tx_hash: "8".repeat(88),
+              tx_from_address: VALID_WALLET_2,
+              kind: "buy",
+              from_token_address: SOL_MINT,
+              to_token_address: TOKEN_MINT,
+              price_to_in_usd: "1.03",
+              volume_in_usd: "250",
+              is_anomalous: false,
+            },
+          },
+        ],
+        meta: { next_cursor: "page2cursor" },
+      });
+    }
     return jsonRes({
       data: [
         {
@@ -2164,9 +2217,9 @@ test("/api/tick-replay enforces demo 503 zero-fetch, 403 same-origin, and caches
             block_number: 477_600_010,
             block_timestamp: new Date((swapTs + 3) * 1000).toISOString(),
             tx_hash: "5".repeat(88),
-            tx_from_address: VALID_WALLET_2,
+            tx_from_address: VALID_WALLET_3,
             kind: "buy",
-            from_token_address: "So11111111111111111111111111111111111111112",
+            from_token_address: SOL_MINT,
             to_token_address: TOKEN_MINT,
             price_to_in_usd: "1.05",
             volume_in_usd: "400",
@@ -2174,6 +2227,7 @@ test("/api/tick-replay enforces demo 503 zero-fetch, 403 same-origin, and caches
           },
         },
       ],
+      meta: { next_cursor: null },
     });
   };
 
@@ -2204,25 +2258,52 @@ test("/api/tick-replay enforces demo 503 zero-fetch, 403 same-origin, and caches
       makeMockRequest(`http://localhost/api/tick-replay?${qs}`, "203.0.113.137")
     );
     assert.equal(ok1.status, 200);
-    assert.equal(fetchCalls, 1);
+    assert.equal(fetchCalls, 2);
+    assert.match(seenUrls[0], /per_page=300/);
+    assert.match(seenUrls[1], /cursor=page2cursor/);
     const j1 = await ok1.json();
-    assert.equal(j1.replay.horizons[2].refPriceUsd, 1.05);
-    assert.equal(j1.replay.horizons[2].dragBps, 500);
+    assert.equal(j1.replay.pagesFetched, 2);
+    assert.equal(j1.replay.partial, false);
+    assert.equal(j1.replay.horizons[2].refPriceUsd, 1.03);
+    assert.equal(j1.replay.horizons[2].dragBps, 300);
 
-    // Cached immutable window -> 0 additional CG calls
+    // Same window + DIFFERENT wallet reuses raw tape (0 extra CG calls) without cross-polluting self-trade exclusion!
+    const qsWallet2 = `wallet=${VALID_WALLET_2}&pool=${POOL_ADDR}&token=${TOKEN_MINT}&txHash=${targetTx}&ts=${swapTs}&kind=buy&walletPrice=1.0`;
     const ok2 = await tickReplayRoute.GET(
-      makeMockRequest(`http://localhost/api/tick-replay?${qs}`, "203.0.113.138")
+      makeMockRequest(`http://localhost/api/tick-replay?${qsWallet2}`, "203.0.113.138")
     );
     assert.equal(ok2.status, 200);
-    assert.equal(fetchCalls, 1);
+    assert.equal(fetchCalls, 2);
+    const j2 = await ok2.json();
+    assert.equal(j2.replay.horizons[2].refPriceUsd, 1.05);
+    assert.equal(j2.replay.horizons[2].dragBps, 500);
+
+    // Truncated tape (>5 pages) marks partial=true, incomplete_tape, and is NEVER cached
+    tickReplayRoute.resetTickTapeCacheForTests();
+    simulateTruncated = true;
+    const partialRes = await tickReplayRoute.GET(
+      makeMockRequest(`http://localhost/api/tick-replay?${qs}`, "203.0.113.139")
+    );
+    assert.equal(partialRes.status, 200);
+    assert.equal(fetchCalls, 7);
+    const jPart = await partialRes.json();
+    assert.equal(jPart.replay.truncated, true);
+    assert.equal(jPart.replay.partial, true);
+    assert.equal(jPart.replay.horizons[2].matchType, "incomplete_tape");
+
+    await tickReplayRoute.GET(
+      makeMockRequest(`http://localhost/api/tick-replay?${qs}`, "203.0.113.149")
+    );
+    assert.equal(fetchCalls, 12);
   } finally {
+    tickReplayRoute.resetTickTapeCacheForTests();
     globalThis.fetch = prevFetch;
     if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
     else process.env.COINGECKO_API_KEY = prevKey;
   }
 });
 
-test("/api/tx-verify verifies confirmed slot and net token deltas with 0 CoinGecko calls and enforces 403/400", async () => {
+test("/api/tx-verify verifies confirmed slot, BigInt token deltas, and absent wallet role with 0 CoinGecko calls", async () => {
   const prevFetch = globalThis.fetch;
   solanaLib.resetSolanaTxCacheForTests();
   const txSig = "6".repeat(88);
@@ -2245,10 +2326,10 @@ test("/api/tx-verify verifies confirmed slot and net token deltas with 0 CoinGec
           preBalances: [1_000_000_000],
           postBalances: [999_985_000],
           preTokenBalances: [
-            { owner: VALID_WALLET_1, mint: TOKEN_MINT, uiTokenAmount: { uiAmountString: "10" } },
+            { owner: VALID_WALLET_1, mint: TOKEN_MINT, uiTokenAmount: { amount: "10000000", decimals: 6, uiAmountString: "10" } },
           ],
           postTokenBalances: [
-            { owner: VALID_WALLET_1, mint: TOKEN_MINT, uiTokenAmount: { uiAmountString: "55.5" } },
+            { owner: VALID_WALLET_1, mint: TOKEN_MINT, uiTokenAmount: { amount: "55500000", decimals: 6, uiAmountString: "55.5" } },
           ],
         },
         transaction: {
@@ -2290,16 +2371,27 @@ test("/api/tx-verify verifies confirmed slot and net token deltas with 0 CoinGec
     assert.equal(cgCalls, 0);
     assert.equal(json.verification.verified, true);
     assert.equal(json.verification.slot, 477_600_999);
-    assert.equal(json.verification.tokenChanges[0].deltaUi, 45.5);
+    assert.equal(json.verification.walletRole, "fee_payer");
+    assert.equal(json.verification.tokenChanges[0].deltaRaw, "45500000");
+    assert.equal(json.verification.tokenChanges[0].deltaUiString, "45.5");
+
+    const absentRes = await txVerifyRoute.GET(
+      makeMockRequest(`http://localhost/api/tx-verify?tx=${txSig}&wallet=${VALID_WALLET_2}`, "203.0.113.152")
+    );
+    assert.equal(absentRes.status, 200);
+    const absentJson = await absentRes.json();
+    assert.equal(absentJson.verification.verified, true);
+    assert.equal(absentJson.verification.walletRole, "absent");
   } finally {
     solanaLib.resetSolanaTxCacheForTests();
     globalThis.fetch = prevFetch;
   }
 });
 
-test("/actions.json & /api/actions/audit expose Action v2.4 Blink with 0 CoinGecko calls and build unsigned Memo tx", async () => {
+test("/actions.json & /api/actions/audit restrict Blink Memo tx strictly to verified snapshot verdicts with fixed origin", async () => {
   const prevFetch = globalThis.fetch;
   let cgCalls = 0;
+  const SNAPSHOT_WALLET = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
 
   globalThis.fetch = async (url) => {
     if (String(url).includes("coingecko.com")) {
@@ -2325,37 +2417,69 @@ test("/actions.json & /api/actions/audit expose Action v2.4 Blink with 0 CoinGec
     const rulesJson = await rulesRes.json();
     assert.equal(rulesJson.rules[0].pathPattern, "/w/**");
 
-    const getRes = await actionsAuditRoute.GET(
-      makeMockRequest(`https://parallax.tatthang.io/api/actions/audit?wallet=${VALID_WALLET_1}`, "203.0.113.145", {
+    // Spoofed x-forwarded-host must NEVER alter Blink links; only verified snapshot wallets offer transaction action
+    const getSnapRes = await actionsAuditRoute.GET(
+      makeMockRequest(`https://parallax.tatthang.io/api/actions/audit?wallet=${SNAPSHOT_WALLET}`, "203.0.113.145", {
+        host: "parallax.tatthang.io",
+        "x-forwarded-host": "evil.vercel.app",
+      })
+    );
+    assert.equal(getSnapRes.status, 200);
+    assert.equal(getSnapRes.headers.get("x-action-version"), "2.4");
+    assert.equal(cgCalls, 0);
+    const getSnapJson = await getSnapRes.json();
+    assert.equal(getSnapJson.type, "action");
+    assert.equal(getSnapJson.disabled, undefined);
+    assert.match(getSnapJson.description, /2026-12-04/);
+    assert.equal(getSnapJson.links.actions[0].type, "transaction");
+    assert.ok(getSnapJson.links.actions[0].href.startsWith("https://parallax.tatthang.io/"));
+    assert.doesNotMatch(getSnapJson.icon, /evil\.vercel\.app/);
+
+    // Non-snapshot address (even wSOL mint) must NOT expose a transaction action or claim score=LIVE
+    const getUnscoredRes = await actionsAuditRoute.GET(
+      makeMockRequest(`https://parallax.tatthang.io/api/actions/audit?wallet=${SOL_MINT}`, "203.0.113.148", {
         host: "parallax.tatthang.io",
       })
     );
-    assert.equal(getRes.status, 200);
-    assert.equal(getRes.headers.get("x-action-version"), "2.4");
-    assert.equal(cgCalls, 0);
-    const getJson = await getRes.json();
-    assert.equal(getJson.type, "action");
-    assert.match(getJson.icon, /\/api\/og\?wallet=/);
+    assert.equal(getUnscoredRes.status, 200);
+    const getUnscoredJson = await getUnscoredRes.json();
+    assert.equal(getUnscoredJson.disabled, true);
+    assert.equal(
+      getUnscoredJson.links.actions.some((a) => a.type === "transaction"),
+      false
+    );
+    assert.doesNotMatch(JSON.stringify(getUnscoredJson), /score=LIVE|LIVE Pre-Copy/i);
 
     const postBad = await actionsAuditRoute.POST(
-      makeMockRequest(`https://parallax.tatthang.io/api/actions/audit?wallet=${VALID_WALLET_1}`, "203.0.113.146", {
+      makeMockRequest(`https://parallax.tatthang.io/api/actions/audit?wallet=${SNAPSHOT_WALLET}`, "203.0.113.146", {
         host: "parallax.tatthang.io",
       })
     );
     assert.equal(postBad.status, 400);
 
-    const postReq = {
-      ...makeMockRequest(`https://parallax.tatthang.io/api/actions/audit?wallet=${VALID_WALLET_1}`, "203.0.113.147", {
+    const postUnscored = await actionsAuditRoute.POST({
+      ...makeMockRequest(`https://parallax.tatthang.io/api/actions/audit?wallet=${SOL_MINT}`, "203.0.113.149", {
         host: "parallax.tatthang.io",
       }),
       json: async () => ({ account: VALID_WALLET_2 }),
-    };
-    const postOk = await actionsAuditRoute.POST(postReq);
+    });
+    assert.equal(postUnscored.status, 422);
+
+    const postOk = await actionsAuditRoute.POST({
+      ...makeMockRequest(`https://parallax.tatthang.io/api/actions/audit?wallet=${SNAPSHOT_WALLET}`, "203.0.113.147", {
+        host: "parallax.tatthang.io",
+      }),
+      json: async () => ({ account: VALID_WALLET_2 }),
+    });
     assert.equal(postOk.status, 200);
     assert.equal(cgCalls, 0);
     const postJson = await postOk.json();
     assert.equal(postJson.type, "transaction");
-    assert.ok(Buffer.from(postJson.transaction, "base64").length > 80);
+    const rawTxBuf = Buffer.from(postJson.transaction, "base64");
+    assert.ok(rawTxBuf.length > 80);
+    const memoStr = rawTxBuf.toString("latin1");
+    assert.match(memoStr, /PARALLAX\|v1\|src=snapshot\|asof=2026-12-04\|w=GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq/);
+    assert.doesNotMatch(memoStr, /ref=/);
   } finally {
     globalThis.fetch = prevFetch;
   }

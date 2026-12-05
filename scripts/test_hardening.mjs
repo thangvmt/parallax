@@ -1149,13 +1149,51 @@ test("inspectSolanaAccount parses Token-2022 extensions (verified_present, verif
       );
     const present = await solana.inspectSolanaAccount(mint);
     assert.equal(present.tokenExtensions?.status, "verified_present");
-    assert.equal(present.tokenExtensions?.transferFeeBps, 100);
+    assert.equal(present.tokenExtensions?.transferFeeBps, null);
     assert.equal(present.tokenExtensions?.olderTransferFeeBps, 100);
     assert.equal(present.tokenExtensions?.newerTransferFeeBps, 250);
     assert.equal(present.tokenExtensions?.newerTransferFeeEpoch, 900);
-    assert.equal(present.tokenExtensions?.transferFeePendingChange, true);
+    assert.equal(present.tokenExtensions?.transferFeeRatesDiffer, true);
     assert.equal(present.tokenExtensions?.permanentDelegate, true);
     assert.equal(present.tokenExtensions?.pausable, true);
+
+    // Equal older & newer rates yield active transferFeeBps and transferFeeRatesDiffer: false
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            value: {
+              owner: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+              executable: false,
+              data: {
+                parsed: {
+                  type: "mint",
+                  info: {
+                    mintAuthority: null,
+                    freezeAuthority: null,
+                    extensions: [
+                      {
+                        extension: "transferFeeConfig",
+                        state: {
+                          olderTransferFee: { transferFeeBasisPoints: 100, epoch: 0 },
+                          newerTransferFee: { transferFeeBasisPoints: 100, epoch: 900 },
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    const equalRates = await solana.inspectSolanaAccount(mint);
+    assert.equal(equalRates.tokenExtensions?.status, "verified_present");
+    assert.equal(equalRates.tokenExtensions?.transferFeeBps, 100);
+    assert.equal(equalRates.tokenExtensions?.transferFeeRatesDiffer, false);
 
     globalThis.fetch = async () =>
       new Response(
@@ -1237,12 +1275,14 @@ test("inspectSolanaAccount parses Token-2022 extensions (verified_present, verif
 
 test("validateJupiterQuoteUrl & fetchJupiterRoundTripQuote compute exact BigInt round-trip cost and cache", async () => {
   jupiter.resetJupiterQuoteCacheForTests();
-  assert.throws(() => jupiter.validateJupiterQuoteUrl("http://lite-api.jup.ag/swap/v1/quote"));
-  assert.throws(() => jupiter.validateJupiterQuoteUrl("https://evil.example.com/quote"));
-  assert.throws(() => jupiter.validateJupiterQuoteUrl("https://user@lite-api.jup.ag/swap/v1/quote"));
+  assert.throws(() => jupiter.validateJupiterQuoteUrl("http://api.jup.ag/swap/v1/quote"));
+  assert.throws(() => jupiter.validateJupiterQuoteUrl("https://evil.example.com/swap/v1/quote"));
+  assert.throws(() => jupiter.validateJupiterQuoteUrl("https://user@api.jup.ag/swap/v1/quote"));
+  assert.throws(() => jupiter.validateJupiterQuoteUrl("https://api.jup.ag:8443/swap/v1/quote"));
+  assert.throws(() => jupiter.validateJupiterQuoteUrl("https://api.jup.ag/swap/v2/quote"));
   assert.equal(
-    jupiter.validateJupiterQuoteUrl("https://lite-api.jup.ag/swap/v1/quote/"),
-    "https://lite-api.jup.ag/swap/v1/quote"
+    jupiter.validateJupiterQuoteUrl("https://api.jup.ag/swap/v1/quote/"),
+    "https://api.jup.ag/swap/v1/quote"
   );
 
   const prevFetch = globalThis.fetch;
@@ -1258,7 +1298,7 @@ test("validateJupiterQuoteUrl & fetchJupiterRoundTripQuote compute exact BigInt 
         JSON.stringify({
           inAmount: "1000000000",
           outAmount: "750000000",
-          priceImpactPct: "0.0012",
+          priceImpactPct: null,
           contextSlot: 477600100,
           routePlan: [{ swapInfo: { label: "Raydium CLMM" } }, { swapInfo: { label: "Orca" } }],
         }),
@@ -1287,6 +1327,10 @@ test("validateJupiterQuoteUrl & fetchJupiterRoundTripQuote compute exact BigInt 
     assert.equal(q.roundTripReturnUsd, 994.5);
     assert.equal(q.roundTripLossUsd, 5.5);
     assert.equal(q.roundTripCostBps, 55);
+    assert.equal(q.buyPriceImpactPct, null);
+    assert.equal(q.sellPriceImpactPct, 0.18);
+    assert.equal(q.buyContextSlot, 477600100);
+    assert.equal(q.sellContextSlot, 477600102);
     assert.deepEqual(q.buyRouteLabels, ["Raydium CLMM", "Orca"]);
     assert.deepEqual(q.sellRouteLabels, ["Orca"]);
     assert.ok(q.effectiveBuyPriceUsd && Math.abs(q.effectiveBuyPriceUsd - 133.3333) < 0.01);
@@ -1305,9 +1349,11 @@ test("validateJupiterQuoteUrl & fetchJupiterRoundTripQuote compute exact BigInt 
   }
 });
 
-test("parseSolanaTxVerification & buildUnsignedMemoTransaction verify token deltas and enforce ASCII/on-curve", async () => {
+test("parseSolanaTxVerification & buildUnsignedMemoTransaction verify BigInt token deltas and enforce ASCII/on-curve", async () => {
   const wallet = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
+  const absentWallet = "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk";
   const mint = "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx";
+  const tinyMint = "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh";
   const jitoTip = "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5";
   const sig = "5".repeat(88);
 
@@ -1320,10 +1366,12 @@ test("parseSolanaTxVerification & buildUnsignedMemoTransaction verify token delt
       preBalances: [2_000_000_000, 1_000_000],
       postBalances: [1_998_975_000, 2_000_000],
       preTokenBalances: [
-        { owner: wallet, mint, uiTokenAmount: { uiAmountString: "100.5" } },
+        { owner: wallet, mint, uiTokenAmount: { amount: "100500000", decimals: 6, uiAmountString: "100.5" } },
+        { owner: wallet, mint: tinyMint, uiTokenAmount: { amount: "1000000000", decimals: 9, uiAmountString: "1.0" } },
       ],
       postTokenBalances: [
-        { owner: wallet, mint, uiTokenAmount: { uiAmountString: "350.75" } },
+        { owner: wallet, mint, uiTokenAmount: { amount: "350750000", decimals: 6, uiAmountString: "350.75" } },
+        { owner: wallet, mint: tinyMint, uiTokenAmount: { amount: "1000000001", decimals: 9, uiAmountString: "1.000000001" } },
       ],
     },
     transaction: {
@@ -1342,8 +1390,36 @@ test("parseSolanaTxVerification & buildUnsignedMemoTransaction verify token delt
   assert.equal(verified.walletRole, "fee_payer");
   assert.equal(verified.jitoTipLamports, 1_000_000);
   assert.equal(verified.solDeltaLamports, -1_025_000);
-  assert.equal(verified.tokenChanges.length, 1);
-  assert.equal(verified.tokenChanges[0].deltaUi, 250.25);
+  assert.equal(verified.tokenBalanceMetadataIncomplete, false);
+  assert.equal(verified.tokenChanges.length, 2);
+  assert.equal(verified.tokenChanges[0].deltaUiString, "250.25");
+  assert.equal(verified.tokenChanges[0].deltaRaw, "250250000");
+  assert.equal(verified.tokenChanges[1].deltaRaw, "1");
+  assert.equal(verified.tokenChanges[1].deltaUiString, "0.000000001");
+
+  const absentRes = solana.parseSolanaTxVerification(sig, absentWallet, {
+    slot: 477_600_223,
+    blockTime: 1_796_255_505,
+    meta: {
+      err: null,
+      fee: 5_000,
+      preBalances: [1_000_000],
+      postBalances: [995_000],
+      postTokenBalances: [
+        { owner: wallet, mint, uiTokenAmount: { amount: "5000000", decimals: 6 } },
+      ],
+    },
+    transaction: {
+      message: {
+        accountKeys: [{ pubkey: wallet, signer: true }],
+        instructions: [],
+      },
+    },
+  });
+  assert.equal(absentRes.verified, true);
+  assert.equal(absentRes.walletRole, "absent");
+  assert.equal(absentRes.tokenBalanceMetadataIncomplete, true);
+  assert.equal(absentRes.tokenChanges.length, 0);
 
   const [offCurvePda] = await PublicKey.findProgramAddress(
     [Buffer.from("offcurve")],
