@@ -33,6 +33,7 @@ import {
   getClientIp,
   noStoreJson,
   rateLimitResponse,
+  recordUsageMetric,
 } from "@/lib/rate-limit";
 import { getDemoWalletAudit, lookupKnownOperator } from "@/lib/reality-index";
 import {
@@ -105,11 +106,13 @@ function classifyRejection(reason: unknown): {
 export async function GET(request: NextRequest) {
   const originCheck = checkSameOriginRequest(request);
   if (!originCheck.allowed) {
+    await recordUsageMetric(request, { route: "audit_wallet", outcome: "blocked_403" });
     return forbiddenOriginResponse();
   }
 
   const rl = checkRateLimit("audit-wallet", getClientIp(request), 15);
   if (!rl.allowed) {
+    await recordUsageMetric(request, { route: "audit_wallet", outcome: "rate_limited" });
     return rateLimitResponse(rl.resetSec);
   }
 
@@ -142,6 +145,12 @@ export async function GET(request: NextRequest) {
       400
     );
   }
+
+  const usageMetric = recordUsageMetric(request, {
+    route: "audit_wallet",
+    outcome: "ok",
+    target: address,
+  });
 
   try {
     const result = await walletCache.getOrRun(address, async () => {
@@ -548,5 +557,7 @@ export async function GET(request: NextRequest) {
       { error: "Unexpected error while auditing Solana wallet." },
       500
     );
+  } finally {
+    await usageMetric;
   }
 }

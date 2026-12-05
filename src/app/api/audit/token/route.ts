@@ -25,6 +25,7 @@ import {
   getClientIp,
   noStoreJson,
   rateLimitResponse,
+  recordUsageMetric,
 } from "@/lib/rate-limit";
 import { getDemoTokenAudit } from "@/lib/reality-index";
 import {
@@ -76,11 +77,13 @@ function isNotFoundLikeError(reason: unknown): boolean {
 export async function GET(request: NextRequest) {
   const originCheck = checkSameOriginRequest(request);
   if (!originCheck.allowed) {
+    await recordUsageMetric(request, { route: "audit_token", outcome: "blocked_403" });
     return forbiddenOriginResponse();
   }
 
   const rl = checkRateLimit("audit-token", getClientIp(request), 20);
   if (!rl.allowed) {
+    await recordUsageMetric(request, { route: "audit_token", outcome: "rate_limited" });
     return rateLimitResponse(rl.resetSec);
   }
 
@@ -103,6 +106,12 @@ export async function GET(request: NextRequest) {
       503
     );
   }
+
+  const usageMetric = recordUsageMetric(request, {
+    route: "audit_token",
+    outcome: "ok",
+    target: address,
+  });
 
   try {
     const result = await tokenCache.getOrRun(address, async () => {
@@ -570,5 +579,7 @@ export async function GET(request: NextRequest) {
       { error: "Unexpected error while auditing Solana token." },
       500
     );
+  } finally {
+    await usageMetric;
   }
 }

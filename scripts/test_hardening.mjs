@@ -1502,3 +1502,119 @@ test("parseSolanaTxVerification & buildUnsignedMemoTransaction verify BigInt tok
     globalThis.fetch = prevFetch;
   }
 });
+
+test("recordUsageMetric skips when unconfigured, hashes IPs, strips control chars, and never throws", async () => {
+  const savedEnv = {
+    UPSTASH_REDIS_REST_URL: process.env.UPSTASH_REDIS_REST_URL,
+    UPSTASH_REDIS_REST_TOKEN: process.env.UPSTASH_REDIS_REST_TOKEN,
+    KV_REST_API_URL: process.env.KV_REST_API_URL,
+    KV_REST_API_TOKEN: process.env.KV_REST_API_TOKEN,
+  };
+  const prevFetch = globalThis.fetch;
+
+  try {
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    delete process.env.KV_REST_API_URL;
+    delete process.env.KV_REST_API_TOKEN;
+
+    let fetchCount = 0;
+    const calls = [];
+    globalThis.fetch = async (url, init) => {
+      fetchCount += 1;
+      calls.push({ url: String(url), body: String(init?.body ?? "") });
+      return new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    const fakeReq = {
+      headers: new Headers({
+        "x-vercel-forwarded-for": "203.0.113.42",
+        "x-vercel-ip-country": "us",
+      }),
+    };
+
+    await rateLimit.recordUsageMetric(fakeReq, {
+      route: "audit_wallet",
+      outcome: "ok",
+      target: "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
+    });
+    assert.equal(fetchCount, 0);
+
+    process.env.UPSTASH_REDIS_REST_URL = "https://example-redis.upstash.io";
+    process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";
+
+    await rateLimit.recordUsageMetric(fakeReq, {
+      route: "audit_wallet",
+      outcome: "ok",
+      target: "GZetT3iR\nmhuzu\t1234",
+    });
+    assert.equal(fetchCount, 1);
+    assert.equal(calls[0].url, "https://example-redis.upstash.io/pipeline");
+    assert.equal(calls[0].body.includes("203.0.113.42"), false);
+
+    const parsedOk = JSON.parse(calls[0].body);
+    assert.ok(parsedOk.some((c) => c[0] === "HINCRBY" && c[2] === "total"));
+    assert.ok(
+      parsedOk.some((c) => c[0] === "HINCRBY" && c[2] === "route:audit_wallet")
+    );
+    assert.ok(parsedOk.some((c) => c[0] === "HINCRBY" && c[2] === "outcome:ok"));
+    assert.ok(parsedOk.some((c) => c[0] === "HINCRBY" && c[2] === "country:US"));
+    assert.ok(parsedOk.some((c) => c[0] === "PFADD"));
+    assert.ok(
+      parsedOk.some(
+        (c) =>
+          c[0] === "ZINCRBY" && c[3] === "audit_wallet:GZetT3iR mhuzu 1234"
+      )
+    );
+    assert.ok(
+      parsedOk.some(
+        (c) => c[0] === "LPUSH" && c[1] === "parallax:stats:recent"
+      )
+    );
+    assert.ok(
+      parsedOk.some(
+        (c) =>
+          c[0] === "LTRIM" &&
+          c[1] === "parallax:stats:recent" &&
+          c[2] === 0 &&
+          c[3] === 99
+      )
+    );
+
+    await rateLimit.recordUsageMetric(fakeReq, {
+      route: "audit_wallet",
+      outcome: "blocked_403",
+      target: "should_not_appear",
+    });
+    assert.equal(fetchCount, 2);
+    const parsedBlocked = JSON.parse(calls[1].body);
+    assert.equal(
+      parsedBlocked.some((c) => c[0] === "ZINCRBY"),
+      false
+    );
+    assert.equal(calls[1].body.includes("should_not_appear"), false);
+
+    globalThis.fetch = async () => new Response("error", { status: 500 });
+    await rateLimit.recordUsageMetric(fakeReq, {
+      route: "trending",
+      outcome: "ok",
+    });
+
+    globalThis.fetch = async () => {
+      throw new Error("network down");
+    };
+    await rateLimit.recordUsageMetric(fakeReq, {
+      route: "trending",
+      outcome: "ok",
+    });
+  } finally {
+    globalThis.fetch = prevFetch;
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});

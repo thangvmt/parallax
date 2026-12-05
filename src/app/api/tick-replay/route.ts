@@ -19,6 +19,7 @@ import {
   getClientIp,
   noStoreJson,
   rateLimitResponse,
+  recordUsageMetric,
 } from "@/lib/rate-limit";
 import { validatePoolTradesPayload } from "@/lib/schemas";
 import { isValidSolanaAddress, isValidSolanaSignature } from "@/lib/solana";
@@ -37,11 +38,13 @@ function createTradeDedupeKey(item: PoolTradeItem, fallbackIdx: number): string 
 export async function GET(request: NextRequest) {
   const originCheck = checkSameOriginRequest(request);
   if (!originCheck.allowed) {
+    await recordUsageMetric(request, { route: "tick_replay", outcome: "blocked_403" });
     return forbiddenOriginResponse();
   }
 
   const rl = checkRateLimit("tick-replay", getClientIp(request), 10);
   if (!rl.allowed) {
+    await recordUsageMetric(request, { route: "tick_replay", outcome: "rate_limited" });
     return rateLimitResponse(rl.resetSec);
   }
 
@@ -105,6 +108,12 @@ export async function GET(request: NextRequest) {
     resp.headers.set("Retry-After", "3");
     return resp;
   }
+
+  const usageMetric = recordUsageMetric(request, {
+    route: "tick_replay",
+    outcome: "ok",
+    target: wallet,
+  });
 
   try {
     const effectiveToSec = Math.min(ts + 45, nowSec - 5);
@@ -255,5 +264,6 @@ export async function GET(request: NextRequest) {
     );
   } finally {
     releaseSlot();
+    await usageMetric;
   }
 }

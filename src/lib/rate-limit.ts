@@ -672,3 +672,109 @@ export class CoalescedCache<T> {
     return runPromise;
   }
 }
+
+export type UsageMetricRoute =
+  | "audit_wallet"
+  | "audit_token"
+  | "quote"
+  | "resolve"
+  | "search"
+  | "solana_execution"
+  | "tick_replay"
+  | "trending"
+  | "tx_verify"
+  | "unmask";
+
+export type UsageMetricOutcome = "ok" | "blocked_403" | "rate_limited";
+
+export interface UsageMetricEvent {
+  route: UsageMetricRoute;
+  outcome: UsageMetricOutcome;
+  target?: string;
+}
+
+const STATS_TTL_SEC = 2_592_000;
+const COUNTRY_CODE_RE = /^[A-Z]{2}$/;
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]+/g;
+
+export async function recordUsageMetric(
+  request: NextRequest,
+  event: UsageMetricEvent
+): Promise<void> {
+  const creds = getUpstashCredentials();
+  if (!creds) {
+    return;
+  }
+
+  try {
+    const cleanUrl = validateUpstashRestUrl(creds.url);
+    const nowIso = new Date().toISOString();
+    const day = nowIso.slice(0, 10);
+    const visitorHash = createHash("sha256")
+      .update(`${day}:${getClientIp(request)}`)
+      .digest("hex")
+      .slice(0, 12);
+    const rawCountry =
+      request.headers.get("x-vercel-ip-country")?.trim().toUpperCase() ?? "";
+    const country = COUNTRY_CODE_RE.test(rawCountry) ? rawCountry : "XX";
+
+    const rawTarget =
+      event.outcome === "ok" && typeof event.target === "string"
+        ? event.target.replace(CONTROL_CHARS_RE, " ").trim().slice(0, 64)
+        : "";
+    const safeTarget = rawTarget.length > 0 ? rawTarget : undefined;
+
+    const dailyKey = `parallax:stats:daily:${day}`;
+    const visitorsKey = `parallax:stats:visitors:${day}`;
+    const recentKey = "parallax:stats:recent";
+
+    const commands: Array<Array<string | number>> = [
+      ["HINCRBY", dailyKey, "total", 1],
+      ["HINCRBY", dailyKey, `route:${event.route}`, 1],
+      ["HINCRBY", dailyKey, `outcome:${event.outcome}`, 1],
+      ["HINCRBY", dailyKey, `country:${country}`, 1],
+      ["EXPIRE", dailyKey, STATS_TTL_SEC],
+      ["PFADD", visitorsKey, visitorHash],
+      ["EXPIRE", visitorsKey, STATS_TTL_SEC],
+    ];
+
+    if (safeTarget) {
+      const targetsKey = `parallax:stats:targets:${day}`;
+      commands.push(
+        ["ZINCRBY", targetsKey, 1, `${event.route}:${safeTarget}`],
+        ["EXPIRE", targetsKey, STATS_TTL_SEC]
+      );
+    }
+
+    commands.push(
+      [
+        "LPUSH",
+        recentKey,
+        JSON.stringify({
+          ts: nowIso,
+          route: event.route,
+          outcome: event.outcome,
+          country,
+          visitor: visitorHash.slice(0, 8),
+          ...(safeTarget ? { target: safeTarget } : {}),
+        }),
+      ],
+      ["LTRIM", recentKey, 0, 99],
+      ["EXPIRE", recentKey, STATS_TTL_SEC]
+    );
+
+    await fetch(`${cleanUrl}/pipeline`, {
+      method: "POST",
+      redirect: "error",
+      cache: "no-store",
+      headers: {
+        authorization: `Bearer ${creds.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(commands),
+      signal: AbortSignal.timeout(600),
+    });
+  } catch {
+    // Telemetry must never break live routes
+  }
+}

@@ -8,6 +8,7 @@ import {
   getClientIp,
   noStoreJson,
   rateLimitResponse,
+  recordUsageMetric,
 } from "@/lib/rate-limit";
 import {
   inspectSolanaExecutionTransaction,
@@ -21,11 +22,13 @@ export const maxDuration = 15;
 export async function GET(request: NextRequest) {
   const originCheck = checkSameOriginRequest(request);
   if (!originCheck.allowed) {
+    await recordUsageMetric(request, { route: "solana_execution", outcome: "blocked_403" });
     return forbiddenOriginResponse();
   }
 
   const rl = checkRateLimit("solana-execution", getClientIp(request), 10);
   if (!rl.allowed) {
+    await recordUsageMetric(request, { route: "solana_execution", outcome: "rate_limited" });
     return rateLimitResponse(rl.resetSec);
   }
 
@@ -62,6 +65,12 @@ export async function GET(request: NextRequest) {
     return resp;
   }
 
+  const usageMetric = recordUsageMetric(request, {
+    route: "solana_execution",
+    outcome: "ok",
+    target: wallet,
+  });
+
   try {
     const startedAt = Date.now();
     const deadlineMs = startedAt + 9_000;
@@ -96,5 +105,6 @@ export async function GET(request: NextRequest) {
     );
   } finally {
     releaseSlot();
+    await usageMetric;
   }
 }

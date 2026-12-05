@@ -9,6 +9,7 @@ import {
   getClientIp,
   noStoreJson,
   rateLimitResponse,
+  recordUsageMetric,
 } from "@/lib/rate-limit";
 import { getSolanaMintDecimals, isValidSolanaAddress } from "@/lib/solana";
 
@@ -19,11 +20,13 @@ const ALLOWED_SIZES = new Set([500, 1000, 5000]);
 export async function GET(request: NextRequest) {
   const originCheck = checkSameOriginRequest(request);
   if (!originCheck.allowed) {
+    await recordUsageMetric(request, { route: "quote", outcome: "blocked_403" });
     return forbiddenOriginResponse();
   }
 
   const rl = checkRateLimit("quote", getClientIp(request), 20);
   if (!rl.allowed) {
+    await recordUsageMetric(request, { route: "quote", outcome: "rate_limited" });
     return rateLimitResponse(rl.resetSec);
   }
 
@@ -53,6 +56,12 @@ export async function GET(request: NextRequest) {
     resp.headers.set("Retry-After", "3");
     return resp;
   }
+
+  const usageMetric = recordUsageMetric(request, {
+    route: "quote",
+    outcome: "ok",
+    target: `${mint}:${sizeUsd}`,
+  });
 
   try {
     const deadlineMs = Date.now() + 9_000;
@@ -112,5 +121,6 @@ export async function GET(request: NextRequest) {
     );
   } finally {
     releaseSlot();
+    await usageMetric;
   }
 }

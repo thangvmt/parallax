@@ -27,6 +27,7 @@ import {
   getClientIp,
   noStoreJson,
   rateLimitResponse,
+  recordUsageMetric,
 } from "@/lib/rate-limit";
 import {
   classifyTokenCohort,
@@ -95,11 +96,13 @@ function poolRankScore(item: SearchTokenItem): number {
 export async function GET(request: NextRequest) {
   const originCheck = checkSameOriginRequest(request);
   if (!originCheck.allowed) {
+    await recordUsageMetric(request, { route: "search", outcome: "blocked_403" });
     return forbiddenOriginResponse();
   }
 
   const rl = checkRateLimit("search", getClientIp(request), 45);
   if (!rl.allowed) {
+    await recordUsageMetric(request, { route: "search", outcome: "rate_limited" });
     return rateLimitResponse(rl.resetSec);
   }
 
@@ -147,6 +150,11 @@ export async function GET(request: NextRequest) {
   }
 
   const cacheKey = cleanQ.toLowerCase();
+  const usageMetric = recordUsageMetric(request, {
+    route: "search",
+    outcome: "ok",
+    target: cleanQ,
+  });
 
   try {
     const result = await searchCache.getOrRun(cacheKey, async () => {
@@ -451,5 +459,7 @@ export async function GET(request: NextRequest) {
       { error: "Failed to search Solana tokens." },
       500
     );
+  } finally {
+    await usageMetric;
   }
 }

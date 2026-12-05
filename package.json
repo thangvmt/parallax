@@ -12,10 +12,12 @@
     "lint": "eslint",
     "test": "node --test scripts/test_forensics.mjs scripts/test_hardening.mjs scripts/test_routes.mjs",
     "probe": "node scripts/probe_coingecko.mjs",
-    "index:build": "node scripts/build_reality_index.mjs"
+    "index:build": "node scripts/build_reality_index.mjs",
+    "usage": "node scripts/check_usage.mjs"
   },
   "dependencies": {
     "@solana/web3.js": "^3.2.1",
+    "@vercel/analytics": "^2.0.1",
     "lucide-react": "^1.86.0",
     "next": "16.5.0",
     "react": "19.3.1",

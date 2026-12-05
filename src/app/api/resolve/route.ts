@@ -13,6 +13,7 @@ import {
   getClientIp,
   noStoreJson,
   rateLimitResponse,
+  recordUsageMetric,
 } from "@/lib/rate-limit";
 import {
   getDemoTokenAudit,
@@ -68,11 +69,13 @@ const resolveCache = new CoalescedCache<ResolveResult>(500, {
 export async function GET(request: NextRequest) {
   const originCheck = checkSameOriginRequest(request);
   if (!originCheck.allowed) {
+    await recordUsageMetric(request, { route: "resolve", outcome: "blocked_403" });
     return forbiddenOriginResponse();
   }
 
   const rl = checkRateLimit("resolve", getClientIp(request), 30);
   if (!rl.allowed) {
+    await recordUsageMetric(request, { route: "resolve", outcome: "rate_limited" });
     return rateLimitResponse(rl.resetSec);
   }
 
@@ -92,7 +95,14 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const snsResult = await resolveCache.getOrRun(`sns:${solDomain}`, async () => {
+    const usageMetric = recordUsageMetric(request, {
+      route: "resolve",
+      outcome: "ok",
+      target: solDomain,
+    });
+
+    try {
+      const snsResult = await resolveCache.getOrRun(`sns:${solDomain}`, async () => {
       const deadlineMs = Date.now() + 7_000;
       const resolved = await resolveSolDomainToAddress(solDomain, deadlineMs);
       if (resolved.rpcErrored) {
@@ -244,20 +254,23 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    return applyCacheHeaders(
-      NextResponse.json({
-        address: snsResult.resolvedAddress,
-        resolvedFromDomain: solDomain,
-        resolvedAt: snsResult.resolvedAt ?? new Date().toISOString(),
-        resolutionScope: "classic_registry_owner",
-        ownerVerified: Boolean(snsResult.ownerVerified),
-        kind: "wallet",
-        mode: "live",
-        demoMode: false,
-      }),
-      60,
-      120
-    );
+      return applyCacheHeaders(
+        NextResponse.json({
+          address: snsResult.resolvedAddress,
+          resolvedFromDomain: solDomain,
+          resolvedAt: snsResult.resolvedAt ?? new Date().toISOString(),
+          resolutionScope: "classic_registry_owner",
+          ownerVerified: Boolean(snsResult.ownerVerified),
+          kind: "wallet",
+          mode: "live",
+          demoMode: false,
+        }),
+        60,
+        120
+      );
+    } finally {
+      await usageMetric;
+    }
   }
 
   const address = rawAddress;
@@ -289,7 +302,14 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const result = await resolveCache.getOrRun(address, async () => {
+  const usageMetric = recordUsageMetric(request, {
+    route: "resolve",
+    outcome: "ok",
+    target: address,
+  });
+
+  try {
+    const result = await resolveCache.getOrRun(address, async () => {
     const deadlineMs = Date.now() + 10_000;
     const inspection = await inspectSolanaAccount(
       address,
@@ -413,4 +433,7 @@ export async function GET(request: NextRequest) {
     300,
     600
   );
+  } finally {
+    await usageMetric;
+  }
 }
