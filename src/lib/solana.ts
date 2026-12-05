@@ -58,6 +58,10 @@ const SOLANA_DEX_PROGRAMS: Record<string, string> = {
 export interface Token2022ExtensionsSummary {
   status: "verified_present" | "verified_none" | "unknown";
   transferFeeBps: number | null;
+  olderTransferFeeBps?: number | null;
+  newerTransferFeeBps?: number | null;
+  newerTransferFeeEpoch?: number | null;
+  transferFeePendingChange?: boolean;
   permanentDelegate: boolean;
   transferHook: boolean;
   pausable: boolean;
@@ -82,7 +86,9 @@ export interface RelayerUnmaskResult {
   coSigners: string[];
   attestationSigners?: string[];
   relayerInTx: boolean;
+  relayerRole: "fee_payer" | "signer" | "account_only" | "absent";
   feePayer: string | null;
+  feePayerSponsor: string | null;
   blockTime: number | null;
   rpcErrored: boolean;
   errorReason: string | null;
@@ -166,6 +172,32 @@ export function shortenAddress(address: string, head = 4, tail = 4): string {
   return `${address.slice(0, head)}...${address.slice(-tail)}`;
 }
 
+function parseTransferFeeEntry(
+  rawEntry: unknown
+): { bps: number | null; epoch: number | null } {
+  if (!rawEntry || typeof rawEntry !== "object") {
+    return { bps: null, epoch: null };
+  }
+  const entry = rawEntry as {
+    transferFeeBasisPoints?: unknown;
+    epoch?: unknown;
+  };
+  const rawBps = entry.transferFeeBasisPoints;
+  const bps =
+    typeof rawBps === "number" &&
+    Number.isFinite(rawBps) &&
+    rawBps >= 0 &&
+    rawBps <= 10_000
+      ? Math.round(rawBps)
+      : null;
+  const rawEpoch = entry.epoch;
+  const epoch =
+    typeof rawEpoch === "number" && Number.isFinite(rawEpoch) && rawEpoch >= 0
+      ? Math.round(rawEpoch)
+      : null;
+  return { bps, epoch };
+}
+
 function parseToken2022Extensions(
   rawExtensions: unknown
 ): Token2022ExtensionsSummary {
@@ -183,22 +215,33 @@ function parseToken2022Extensions(
   }
 
   let transferFeeBps: number | null = null;
+  let olderTransferFeeBps: number | null = null;
+  let newerTransferFeeBps: number | null = null;
+  let newerTransferFeeEpoch: number | null = null;
+  let transferFeePendingChange = false;
   let permanentDelegate = false;
   let transferHook = false;
   let pausable = false;
   let defaultAccountStateFrozen = false;
   let scaledUiAmount = false;
+  let unreadableCount = 0;
   const names: string[] = [];
 
   for (const item of rawExtensions) {
-    if (!item || typeof item !== "object") continue;
+    if (!item || typeof item !== "object") {
+      unreadableCount += 1;
+      continue;
+    }
     const extObj = item as {
       extension?: unknown;
       state?: Record<string, unknown>;
     };
     const extName =
       typeof extObj.extension === "string" ? extObj.extension.trim() : "";
-    if (!extName) continue;
+    if (!extName) {
+      unreadableCount += 1;
+      continue;
+    }
     if (names.length < 8 && !names.includes(extName)) {
       names.push(extName);
     }
@@ -206,25 +249,25 @@ function parseToken2022Extensions(
       extObj.state && typeof extObj.state === "object" ? extObj.state : {};
 
     if (extName === "transferFeeConfig") {
-      const newer = st.newerTransferFee as
-        | { transferFeeBasisPoints?: unknown }
-        | undefined;
-      const older = st.olderTransferFee as
-        | { transferFeeBasisPoints?: unknown }
-        | undefined;
-      const rawBps =
-        typeof newer?.transferFeeBasisPoints === "number"
-          ? newer.transferFeeBasisPoints
-          : typeof older?.transferFeeBasisPoints === "number"
-            ? older.transferFeeBasisPoints
-            : null;
-      if (
-        rawBps !== null &&
-        Number.isFinite(rawBps) &&
-        rawBps >= 0 &&
-        rawBps <= 10_000
-      ) {
-        transferFeeBps = Math.round(rawBps);
+      const newer = parseTransferFeeEntry(st.newerTransferFee);
+      const older = parseTransferFeeEntry(st.olderTransferFee);
+      olderTransferFeeBps = older.bps;
+      newerTransferFeeBps = newer.bps;
+      newerTransferFeeEpoch = newer.epoch;
+      if (older.bps !== null && newer.bps !== null) {
+        if (older.bps !== newer.bps) {
+          transferFeePendingChange = true;
+          transferFeeBps = older.bps;
+        } else {
+          transferFeePendingChange = false;
+          transferFeeBps = newer.bps;
+        }
+      } else if (older.bps !== null) {
+        transferFeePendingChange = false;
+        transferFeeBps = older.bps;
+      } else if (newer.bps !== null) {
+        transferFeePendingChange = Boolean(newer.epoch !== null && newer.epoch > 0);
+        transferFeeBps = newer.bps;
       }
     } else if (extName === "permanentDelegate") {
       if (typeof st.delegate === "string" && st.delegate.trim().length > 0) {
@@ -248,9 +291,26 @@ function parseToken2022Extensions(
     }
   }
 
+  if (names.length === 0) {
+    return {
+      status: unreadableCount > 0 ? "unknown" : "verified_none",
+      transferFeeBps: null,
+      permanentDelegate: false,
+      transferHook: false,
+      pausable: false,
+      defaultAccountStateFrozen: false,
+      scaledUiAmount: false,
+      names: [],
+    };
+  }
+
   return {
-    status: names.length > 0 ? "verified_present" : "verified_none",
+    status: "verified_present",
     transferFeeBps,
+    ...(olderTransferFeeBps !== null ? { olderTransferFeeBps } : {}),
+    ...(newerTransferFeeBps !== null ? { newerTransferFeeBps } : {}),
+    ...(newerTransferFeeEpoch !== null ? { newerTransferFeeEpoch } : {}),
+    ...(transferFeeBps !== null ? { transferFeePendingChange } : {}),
     permanentDelegate,
     transferHook,
     pausable,
@@ -702,9 +762,33 @@ async function fetchConfirmedTransactionRaw(
         };
       }
 
+      if (!tx.meta || !("err" in tx.meta) || tx.meta.err === undefined) {
+        return {
+          cacheable: false,
+          ttlMs: 0,
+          value: {
+            tx: null,
+            rpcErrored: false,
+            errorReason: "Missing Solana transaction outcome (meta.err)",
+          },
+        };
+      }
+
+      if (tx.meta.err !== null) {
+        return {
+          cacheable: false,
+          ttlMs: 0,
+          value: {
+            tx: null,
+            rpcErrored: false,
+            errorReason: "Transaction failed on-chain",
+          },
+        };
+      }
+
       return {
         cacheable: true,
-        ttlMs: 600_000,
+        ttlMs: 120_000,
         value: {
           tx,
           rpcErrored: false,
@@ -728,6 +812,26 @@ async function fetchConfirmedTransactionRaw(
   });
 }
 
+function isKnownJupiterAttesterInTx(
+  allIxs: RawParsedInstruction[],
+  addr: string
+): boolean {
+  if (addr !== JUPITER_ATTESTATION_SIGNER) {
+    return false;
+  }
+  const jupIxs = allIxs.filter((ix) => ix?.programId === JUPITER_V6_PROGRAM_ID);
+  if (jupIxs.length === 0) {
+    return false;
+  }
+  const hasExplicitAccounts = jupIxs.some((ix) => Array.isArray(ix.accounts));
+  if (hasExplicitAccounts) {
+    return jupIxs.some(
+      (ix) => Array.isArray(ix.accounts) && ix.accounts.includes(addr)
+    );
+  }
+  return true;
+}
+
 export async function unmaskRelayerTransaction(
   txHash: string,
   relayerAddress: string,
@@ -740,7 +844,9 @@ export async function unmaskRelayerTransaction(
       coSigners: [],
       attestationSigners: [],
       relayerInTx: false,
+      relayerRole: "absent",
       feePayer: null,
+      feePayerSponsor: null,
       blockTime: null,
       rpcErrored: false,
       errorReason: "Invalid transaction signature or relayer address",
@@ -755,7 +861,9 @@ export async function unmaskRelayerTransaction(
       coSigners: [],
       attestationSigners: [],
       relayerInTx: false,
+      relayerRole: "absent",
       feePayer: null,
+      feePayerSponsor: null,
       blockTime: null,
       rpcErrored: fetched.rpcErrored,
       errorReason: fetched.errorReason ?? "Transaction not found on RPC",
@@ -763,14 +871,31 @@ export async function unmaskRelayerTransaction(
   }
 
   const tx = fetched.tx;
-  if (tx.meta?.err !== null && tx.meta?.err !== undefined) {
+  if (!tx.meta || !("err" in tx.meta) || tx.meta.err === undefined) {
     return {
       txHash,
       realSigner: null,
       coSigners: [],
       attestationSigners: [],
       relayerInTx: false,
+      relayerRole: "absent",
       feePayer: null,
+      feePayerSponsor: null,
+      blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
+      rpcErrored: false,
+      errorReason: "Missing Solana transaction outcome (meta.err)",
+    };
+  }
+  if (tx.meta.err !== null) {
+    return {
+      txHash,
+      realSigner: null,
+      coSigners: [],
+      attestationSigners: [],
+      relayerInTx: false,
+      relayerRole: "absent",
+      feePayer: null,
+      feePayerSponsor: null,
       blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
       rpcErrored: false,
       errorReason: "Transaction failed on-chain",
@@ -788,12 +913,40 @@ export async function unmaskRelayerTransaction(
       coSigners: [],
       attestationSigners: [],
       relayerInTx: false,
+      relayerRole: "absent",
       feePayer,
+      feePayerSponsor: null,
       blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
       rpcErrored: false,
       errorReason: "Relayer address did not participate in this transaction",
     };
   }
+
+  const signerAddresses = accountKeys
+    .filter((k) => Boolean(k?.signer) && typeof k?.pubkey === "string")
+    .map((k) => k.pubkey as string)
+    .filter((addr, idx, arr) => arr.indexOf(addr) === idx);
+  const relayerIsSigner = signerAddresses.includes(relayerAddress);
+  if (!relayerIsSigner) {
+    return {
+      txHash,
+      realSigner: null,
+      coSigners: [],
+      attestationSigners: [],
+      relayerInTx: true,
+      relayerRole: "account_only",
+      feePayer,
+      feePayerSponsor: null,
+      blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
+      rpcErrored: false,
+      errorReason: "Relayer appeared in accounts only (did not sign this tx)",
+    };
+  }
+
+  const relayerRole: RelayerUnmaskResult["relayerRole"] =
+    feePayer === relayerAddress ? "fee_payer" : "signer";
+  const feePayerSponsor =
+    feePayer && feePayer !== relayerAddress ? feePayer : null;
 
   const outerIxs = Array.isArray(tx.transaction?.message?.instructions)
     ? tx.transaction.message.instructions
@@ -804,23 +957,13 @@ export async function unmaskRelayerTransaction(
       )
     : [];
   const allIxs = [...outerIxs, ...innerIxs];
-  const jupiterInvoked = allIxs.some(
-    (ix) => ix?.programId === JUPITER_V6_PROGRAM_ID
+
+  const allOtherSigners = signerAddresses.filter(
+    (addr) => addr !== relayerAddress && isValidSolanaAddress(addr)
   );
 
-  const allOtherSigners = accountKeys
-    .filter(
-      (k) =>
-        Boolean(k?.signer) &&
-        typeof k?.pubkey === "string" &&
-        k.pubkey !== relayerAddress &&
-        isValidSolanaAddress(k.pubkey)
-    )
-    .map((k) => k.pubkey as string)
-    .filter((addr, idx, arr) => arr.indexOf(addr) === idx);
-
-  const attestationSigners = allOtherSigners.filter(
-    (addr) => jupiterInvoked && addr === JUPITER_ATTESTATION_SIGNER
+  const attestationSigners = allOtherSigners.filter((addr) =>
+    isKnownJupiterAttesterInTx(allIxs, addr)
   );
   const coSigners = allOtherSigners.filter(
     (addr) => !attestationSigners.includes(addr)
@@ -828,11 +971,13 @@ export async function unmaskRelayerTransaction(
 
   return {
     txHash,
-    realSigner: coSigners[0] ?? null,
+    realSigner: null,
     coSigners,
     attestationSigners,
     relayerInTx: true,
+    relayerRole,
     feePayer,
+    feePayerSponsor,
     blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
     rpcErrored: false,
     errorReason: null,
@@ -1169,6 +1314,7 @@ export async function resolveSolDomainToAddress(
 interface RawParsedInstruction {
   programId?: string;
   program?: string;
+  accounts?: string[];
   parsed?: {
     type?: string;
     info?: {
@@ -1259,7 +1405,15 @@ export function parseSolanaExecutionFromTx(
   }
 
   const blockTime = typeof tx.blockTime === "number" ? tx.blockTime : null;
-  if (tx.meta.err !== null && tx.meta.err !== undefined) {
+  if (!("err" in tx.meta) || tx.meta.err === undefined) {
+    return emptyExecutionRow(
+      txHash,
+      false,
+      "Missing Solana transaction outcome (meta.err)",
+      blockTime
+    );
+  }
+  if (tx.meta.err !== null) {
     return emptyExecutionRow(
       txHash,
       false,
@@ -1310,17 +1464,14 @@ export function parseSolanaExecutionFromTx(
       )
     : [];
   const allIxs = [...outerIxs, ...innerIxs];
-  const jupiterInvoked = allIxs.some(
-    (ix) => ix?.programId === JUPITER_V6_PROGRAM_ID
-  );
 
   const otherSigners = walletIsSigner
     ? signerAddresses.filter(
         (addr) => addr !== targetWallet && isValidSolanaAddress(addr)
       )
     : [];
-  const routerAttestationSigners = otherSigners.filter(
-    (addr) => jupiterInvoked && addr === JUPITER_ATTESTATION_SIGNER
+  const routerAttestationSigners = otherSigners.filter((addr) =>
+    isKnownJupiterAttesterInTx(allIxs, addr)
   );
   const coSigners = otherSigners.filter(
     (addr) => !routerAttestationSigners.includes(addr)

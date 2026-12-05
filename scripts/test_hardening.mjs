@@ -351,6 +351,8 @@ test("schema validators check nested base_token.data.id and Solana RPC unmask ex
   const prevFetch = globalThis.fetch;
   const relayer = "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51";
   const realUser = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
+  const nonSignerSig = "4eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d4444444444444444444444444444444444";
+  const missingErrSig = "2eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d4444444444444444444444444444444444";
   let requestedTxVersion = null;
   globalThis.fetch = async (_url, init) => {
     const parsed = init?.body ? JSON.parse(String(init.body)) : {};
@@ -371,6 +373,45 @@ test("schema validators check nested base_token.data.id and Solana RPC unmask ex
                     { pubkey: realUser, signer: true },
                     { pubkey: "11111111111111111111111111111111", signer: false },
                   ],
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (parsed.params?.[0] === nonSignerSig) {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              blockTime: 1796255402,
+              meta: { err: null },
+              transaction: {
+                message: {
+                  accountKeys: [
+                    { pubkey: realUser, signer: true },
+                    { pubkey: relayer, signer: false },
+                  ],
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (parsed.params?.[0] === missingErrSig) {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              blockTime: 1796255403,
+              meta: { fee: 5000 },
+              transaction: {
+                message: {
+                  accountKeys: [{ pubkey: relayer, signer: true }],
                 },
               },
             },
@@ -411,12 +452,24 @@ test("schema validators check nested base_token.data.id and Solana RPC unmask ex
     assert.equal(requestedTxVersion, 1);
     assert.equal(res.rpcErrored, false);
     assert.equal(res.relayerInTx, true);
+    assert.equal(res.relayerRole, "fee_payer");
     assert.equal(res.feePayer, relayer);
-    assert.equal(res.realSigner, realUser);
+    assert.equal(res.realSigner, null);
+    assert.deepEqual(res.coSigners, [realUser]);
+
+    const nonSignerRes = await solana.unmaskRelayerTransaction(nonSignerSig, relayer);
+    assert.equal(nonSignerRes.relayerRole, "account_only");
+    assert.deepEqual(nonSignerRes.coSigners, []);
+    assert.match(nonSignerRes.errorReason ?? "", /did not sign/i);
+
+    const missingErrUnmask = await solana.unmaskRelayerTransaction(missingErrSig, relayer);
+    assert.equal(missingErrUnmask.realSigner, null);
+    assert.match(missingErrUnmask.errorReason ?? "", /outcome/i);
 
     const unrelatedSig = "3eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d4444444444444444444444444444444444";
     const unrelatedRes = await solana.unmaskRelayerTransaction(unrelatedSig, relayer);
     assert.equal(unrelatedRes.relayerInTx, false);
+    assert.equal(unrelatedRes.relayerRole, "absent");
     assert.equal(unrelatedRes.realSigner, null);
     assert.equal(unrelatedRes.rpcErrored, false);
 
@@ -1019,6 +1072,33 @@ test("Solana execution fingerprint parser enforces participation, meta.err, CPI-
   assert.equal(unknownSummary.signerTxCount, 0);
   assert.equal(unknownSummary.accountOnlyCount, 1);
   assert.equal(unknownSummary.copyCompetitionTier, "unknown");
+
+  // Strict meta.err === null guard: missing err rejected
+  const missingOutcome = solana.parseSolanaExecutionFromTx(sig, wallet, {
+    meta: { fee: 50_000 },
+    transaction: {
+      message: { accountKeys: [{ pubkey: wallet, signer: true }], instructions: [] },
+    },
+  });
+  assert.match(missingOutcome.errorReason ?? "", /outcome/i);
+
+  // Jupiter v6 instruction with explicit accounts list excludes jupAttest when jupAttest is NOT in accounts
+  const attestExcluded = solana.parseSolanaExecutionFromTx(sig, wallet, {
+    meta: { err: null, fee: 15_000 },
+    transaction: {
+      message: {
+        accountKeys: [
+          { pubkey: wallet, signer: true },
+          { pubkey: jupAttest, signer: true },
+        ],
+        instructions: [
+          { programId: "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4", accounts: [wallet] },
+        ],
+      },
+    },
+  });
+  assert.deepEqual(attestExcluded.routerAttestationSigners, []);
+  assert.deepEqual(attestExcluded.coSigners, [jupAttest]);
 });
 
 test("inspectSolanaAccount parses Token-2022 extensions (verified_present, verified_none, unknown)", async () => {
@@ -1043,7 +1123,10 @@ test("inspectSolanaAccount parses Token-2022 extensions (verified_present, verif
                     extensions: [
                       {
                         extension: "transferFeeConfig",
-                        state: { newerTransferFee: { transferFeeBasisPoints: 150 } },
+                        state: {
+                          olderTransferFee: { transferFeeBasisPoints: 100, epoch: 0 },
+                          newerTransferFee: { transferFeeBasisPoints: 250, epoch: 900 },
+                        },
                       },
                       {
                         extension: "permanentDelegate",
@@ -1061,7 +1144,11 @@ test("inspectSolanaAccount parses Token-2022 extensions (verified_present, verif
       );
     const present = await solana.inspectSolanaAccount(mint);
     assert.equal(present.tokenExtensions?.status, "verified_present");
-    assert.equal(present.tokenExtensions?.transferFeeBps, 150);
+    assert.equal(present.tokenExtensions?.transferFeeBps, 100);
+    assert.equal(present.tokenExtensions?.olderTransferFeeBps, 100);
+    assert.equal(present.tokenExtensions?.newerTransferFeeBps, 250);
+    assert.equal(present.tokenExtensions?.newerTransferFeeEpoch, 900);
+    assert.equal(present.tokenExtensions?.transferFeePendingChange, true);
     assert.equal(present.tokenExtensions?.permanentDelegate, true);
     assert.equal(present.tokenExtensions?.pausable, true);
 
@@ -1110,6 +1197,34 @@ test("inspectSolanaAccount parses Token-2022 extensions (verified_present, verif
       );
     const unk = await solana.inspectSolanaAccount(mint);
     assert.equal(unk.tokenExtensions?.status, "unknown");
+
+    // Non-empty unreadable extensions payload must stay "unknown", never "verified_none"
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            value: {
+              owner: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+              executable: false,
+              data: {
+                parsed: {
+                  type: "mint",
+                  info: {
+                    mintAuthority: null,
+                    freezeAuthority: null,
+                    extensions: [{ bad: true }],
+                  },
+                },
+              },
+            },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    const unreadable = await solana.inspectSolanaAccount(mint);
+    assert.equal(unreadable.tokenExtensions?.status, "unknown");
   } finally {
     globalThis.fetch = prevFetch;
   }

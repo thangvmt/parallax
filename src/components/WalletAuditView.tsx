@@ -32,6 +32,7 @@ import {
   derivePoolFlowSummary,
   evaluateCopySizeCapacity,
   formatCompactUsd,
+  formatParticipationShare,
   formatTicker,
   formatTokenPriceUsd,
   isBase58String,
@@ -46,7 +47,6 @@ interface WalletAuditViewProps {
   resolvedDomainLabel?: string | null;
   resolvedDomainAt?: string | null;
   onSelectToken: (tokenAddress: string) => void;
-  onSelectWallet: (walletAddress: string) => void;
   onAppendXray?: (trace: ApiXrayTrace) => void;
   isInCompare?: boolean;
   compareCount?: number;
@@ -123,8 +123,11 @@ interface UnmaskRow {
   txHash: string;
   realSigner: string | null;
   coSigners?: string[];
+  attestationSigners?: string[];
   relayerInTx?: boolean;
+  relayerRole?: "fee_payer" | "signer" | "account_only" | "absent";
   feePayer: string | null;
+  feePayerSponsor?: string | null;
   blockTime: number | null;
   rpcErrored: boolean;
   errorReason?: string | null;
@@ -179,7 +182,6 @@ export function WalletAuditView({
   resolvedDomainLabel = null,
   resolvedDomainAt = null,
   onSelectToken,
-  onSelectWallet,
   onAppendXray,
   isInCompare = false,
   compareCount = 0,
@@ -418,6 +420,7 @@ export function WalletAuditView({
       setUnmaskRows(json.results);
     } catch (err) {
       if (controller.signal.aborted) return;
+      setUnmaskRows(null);
       setUnmaskError(
         err instanceof Error ? err.message : "Failed to query Solana RPC."
       );
@@ -460,6 +463,8 @@ export function WalletAuditView({
       setExecRows(json.results);
     } catch (err) {
       if (controller.signal.aborted) return;
+      setExecSummary(null);
+      setExecRows(null);
       setExecError(
         err instanceof Error ? err.message : "Failed to query Solana RPC."
       );
@@ -751,12 +756,23 @@ export function WalletAuditView({
                 <div className="space-y-1.5 text-xs">
                   {unmaskRows.map((row) => {
                     const txUrl = buildSolscanTxUrl(row.txHash);
+                    const feePayerUrl = row.feePayer
+                      ? buildSolscanAccountUrl(row.feePayer)
+                      : null;
+                    const otherSigners = (row.coSigners ?? []).filter(
+                      (addr) => addr !== row.feePayer
+                    );
+                    const attestationSigners = row.attestationSigners ?? [];
+                    const hasObservedSigners =
+                      otherSigners.length > 0 ||
+                      attestationSigners.length > 0 ||
+                      (Boolean(row.feePayer) && row.feePayer !== audit.walletAddress);
                     return (
                       <div
                         key={row.txHash}
                         className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-black/25 px-3 py-1.5 font-mono"
                       >
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           {txUrl ? (
                             <a
                               href={txUrl}
@@ -773,42 +789,84 @@ export function WalletAuditView({
                             </span>
                           )}
                           {row.feePayer ? (
-                            <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-slate-300">
-                              Fee: {row.feePayer.slice(0, 4)}...{row.feePayer.slice(-4)}
-                            </span>
+                            feePayerUrl ? (
+                              <a
+                                href={feePayerUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-slate-200 hover:underline"
+                              >
+                                Fee Payer: {row.feePayer.slice(0, 4)}...
+                                {row.feePayer.slice(-4)}
+                                {row.feePayer === audit.walletAddress ? " (Relayer)" : ""}
+                              </a>
+                            ) : (
+                              <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-slate-300">
+                                Fee Payer: {row.feePayer.slice(0, 4)}...
+                                {row.feePayer.slice(-4)}
+                                {row.feePayer === audit.walletAddress ? " (Relayer)" : ""}
+                              </span>
+                            )
                           ) : null}
                         </div>
-                        {row.realSigner ? (
-                          <div className="flex items-center gap-2">
-                            <span className="text-emerald-300 font-bold">
-                              Co-signer: {row.realSigner.slice(0, 5)}...
-                              {row.realSigner.slice(-4)}
-                            </span>
-                            {!demoMode ? (
-                              <button
-                                type="button"
-                                onClick={() => onSelectWallet(row.realSigner!)}
-                                className="rounded bg-[#4F5BFF] px-2 py-0.5 font-sans text-[10px] font-bold text-white hover:bg-[#3E4AE8]"
-                              >
-                                Inspect Co-Signer
-                              </button>
-                            ) : (() => {
-                              const signerUrl = buildSolscanAccountUrl(row.realSigner);
+                        {row.errorReason ? (
+                          <span className="text-slate-300 font-sans text-[11px]">
+                            {row.errorReason}
+                          </span>
+                        ) : hasObservedSigners ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {otherSigners.slice(0, 2).map((signerAddr) => {
+                              const signerUrl = buildSolscanAccountUrl(signerAddr);
                               return signerUrl ? (
                                 <a
+                                  key={`os-${signerAddr}`}
                                   href={signerUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="font-sans text-[10px] font-bold text-indigo-300 hover:underline"
+                                  title="Observed co-signing account on Solscan (not confirmed as trader wallet)"
+                                  className="rounded border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300 hover:underline"
                                 >
-                                  Solscan
+                                  Other Signer: {signerAddr.slice(0, 4)}...
+                                  {signerAddr.slice(-4)}
                                 </a>
-                              ) : null;
-                            })()}
+                              ) : (
+                                <span
+                                  key={`os-${signerAddr}`}
+                                  className="rounded border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300"
+                                >
+                                  Other Signer: {signerAddr.slice(0, 4)}...
+                                  {signerAddr.slice(-4)}
+                                </span>
+                              );
+                            })}
+                            {attestationSigners.slice(0, 1).map((attAddr) => {
+                              const attUrl = buildSolscanAccountUrl(attAddr);
+                              return attUrl ? (
+                                <a
+                                  key={`att-u-${attAddr}`}
+                                  href={attUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title="Known Jupiter signer observed on a Jupiter v6 transaction — not a copyable trader wallet"
+                                  className="rounded bg-white/10 px-2 py-0.5 text-[10px] text-slate-300 hover:underline"
+                                >
+                                  Known Jupiter Signer: {attAddr.slice(0, 4)}...
+                                  {attAddr.slice(-4)}
+                                </a>
+                              ) : (
+                                <span
+                                  key={`att-u-${attAddr}`}
+                                  className="rounded bg-white/10 px-2 py-0.5 text-[10px] text-slate-300"
+                                >
+                                  Known Jupiter Signer: {attAddr.slice(0, 4)}...
+                                  {attAddr.slice(-4)}
+                                </span>
+                              );
+                            })}
                           </div>
                         ) : (
                           <span className="text-slate-300 font-sans text-[11px]">
-                            {row.errorReason || "No secondary co-signer found"}
+                            No other signers observed (relayer signed alone)
                           </span>
                         )}
                       </div>
@@ -817,7 +875,7 @@ export function WalletAuditView({
                 </div>
               ) : (
                 <p className="text-[11px] text-slate-300">
-                  Reads Solana <code className="font-mono">getTransaction (v1)</code> on up to 3 swaps where this relayer signed, surfacing candidate co-signing trader wallets and fee payers.
+                  Reads Solana <code className="font-mono">getTransaction (v1)</code> on up to 3 confirmed swaps signed by this relayer, listing observed fee payers and co-signing accounts with Solscan links (co-signers are not assumed to be copyable traders).
                 </p>
               )}
             </div>
@@ -869,7 +927,7 @@ export function WalletAuditView({
                       {execSummary.copyCompetitionTier === "high_jito_tip"
                         ? "High Jito Tip"
                         : execSummary.copyCompetitionTier === "jito_mev_protect"
-                          ? "Jito MEV Protect"
+                          ? "Small Jito Tip Observed"
                           : execSummary.copyCompetitionTier === "elevated_fee"
                             ? "Elevated Priority Fee"
                             : execSummary.copyCompetitionTier === "no_jito_observed"
@@ -970,17 +1028,17 @@ export function WalletAuditView({
                             href={attUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            title="Router attestation signer (e.g. Jupiter RouteWithAttestation) — not a copyable trader wallet"
+                            title="Known Jupiter signer observed on a Jupiter v6 transaction — not a copyable trader wallet"
                             className="rounded bg-white/10 px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:underline"
                           >
-                            Router Attest: {att.slice(0, 4)}...{att.slice(-4)}
+                            Known Jupiter Signer: {att.slice(0, 4)}...{att.slice(-4)}
                           </a>
                         ) : (
                           <span
                             key={`att-${att}`}
                             className="rounded bg-white/10 px-2 py-0.5 font-mono text-[10px] text-slate-300"
                           >
-                            Router Attest: {att.slice(0, 4)}...{att.slice(-4)}
+                            Known Jupiter Signer: {att.slice(0, 4)}...{att.slice(-4)}
                           </span>
                         );
                       })}
@@ -1155,7 +1213,10 @@ export function WalletAuditView({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-[11px] tabular-nums">
-              <span className="font-semibold text-slate-600">
+              <span
+                className="font-semibold text-slate-600"
+                title="Estimated external 1m pool volume across sampled wallet swaps (wallet swaps grouped per pool/minute bucket and subtracted; unindexed swaps excluded)"
+              >
                 Sampled 1m vol (ex-wallet):{" "}
                 <span className="font-mono font-bold text-[#181C2E]">
                   {poolFlow.medianCandleVolumeUsd !== null
@@ -1167,7 +1228,7 @@ export function WalletAuditView({
                 <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 font-bold text-rose-700">
                   {copyCapacity.medianCandleVolumeUsd === 0
                     ? "High participation · 0 external 1m vol"
-                    : `High participation (${copyCapacity.shareOf1mVolPct}% of 1m vol) · linear drag understates impact`}
+                    : `High participation (${formatParticipationShare(copyCapacity.shareOf1mVolPct)} of 1m vol) · linear drag understates impact`}
                 </span>
               ) : copyCapacity.status === "tight" ? (
                 <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-bold text-amber-800">

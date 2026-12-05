@@ -1461,6 +1461,7 @@ test("/api/solana-execution & /api/unmask deduplicate, cache confirmed txs, reje
   const sigUnrelated = "6".repeat(88);
   const sigFailed = "7".repeat(88);
   const sigAttestOnly = "8".repeat(88);
+  const sigCoSigned = "9".repeat(88);
   const jupAttest = "sighWH8KaiT7QhtV4w29ReVF8kG6D5yG3EQP1KYyGVF";
 
   globalThis.fetch = async (url, init) => {
@@ -1515,6 +1516,25 @@ test("/api/solana-execution & /api/unmask deduplicate, cache confirmed txs, reje
               accountKeys: [
                 { pubkey: VALID_WALLET_1, signer: true },
                 { pubkey: jupAttest, signer: true },
+              ],
+              instructions: [{ programId: "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4" }],
+            },
+          },
+        },
+      });
+    }
+    if (body.includes(sigCoSigned)) {
+      return jsonRes({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          blockTime: 1733300004,
+          meta: { err: null, fee: 15_000 },
+          transaction: {
+            message: {
+              accountKeys: [
+                { pubkey: VALID_WALLET_1, signer: true },
+                { pubkey: VALID_WALLET_2, signer: true },
               ],
               instructions: [{ programId: "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4" }],
             },
@@ -1623,6 +1643,7 @@ test("/api/solana-execution & /api/unmask deduplicate, cache confirmed txs, reje
     assert.equal(rpcCalls, 1);
 
     // Unrelated + failed txs produce inspectedCount=0, xray.ok=false
+    const rpcCallsBeforeBad = rpcCalls;
     const badCombo = await solanaExecRoute.GET(
       makeMockRequest(
         `http://localhost/api/solana-execution?wallet=${VALID_WALLET_1}&txs=${sigUnrelated},${sigFailed}`,
@@ -1633,6 +1654,31 @@ test("/api/solana-execution & /api/unmask deduplicate, cache confirmed txs, reje
     const badComboJson = await badCombo.json();
     assert.equal(badComboJson.summary.inspectedCount, 0);
     assert.equal(badComboJson.xray.ok, false);
+    assert.equal(rpcCalls, rpcCallsBeforeBad + 2);
+
+    // Failed tx is NOT cached in confirmedTxCache (second query triggers a fresh RPC call)
+    const failedAgain = await solanaExecRoute.GET(
+      makeMockRequest(
+        `http://localhost/api/solana-execution?wallet=${VALID_WALLET_1}&txs=${sigFailed}`,
+        "203.0.113.116"
+      )
+    );
+    assert.equal(failedAgain.status, 200);
+    assert.equal(rpcCalls, rpcCallsBeforeBad + 3);
+
+    // /api/unmask with observed external co-signer keeps realSigner=null while surfacing coSigners and xray.ok=true
+    const unmaskCo = await unmaskRoute.GET(
+      makeMockRequest(
+        `http://localhost/api/unmask?relayer=${VALID_WALLET_1}&txs=${sigCoSigned}`,
+        "203.0.113.117"
+      )
+    );
+    assert.equal(unmaskCo.status, 200);
+    const unmaskCoJson = await unmaskCo.json();
+    assert.equal(unmaskCoJson.results[0].realSigner, null);
+    assert.deepEqual(unmaskCoJson.results[0].coSigners, [VALID_WALLET_2]);
+    assert.equal(unmaskCoJson.results[0].relayerRole, "fee_payer");
+    assert.equal(unmaskCoJson.xray.ok, true);
 
     // /api/unmask excludes Jupiter attestation signer and sets xray.ok=false when 0 external signers
     const unmaskAttest = await unmaskRoute.GET(
@@ -1715,8 +1761,27 @@ test("/api/resolve supports classic .sol SNS domains, rejects off-curve/mint tar
     Buffer.from(SOL_TLD.toBytes()).copy(offCurveBuf, 0);
     Buffer.from(OFF_CURVE_PDA.toBytes()).copy(offCurveBuf, 32);
 
+    const EMPTY_OWNER = new PublicKey("GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq");
+    const UNKNOWN_OWNER = new PublicKey("AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk");
+    const ERR_OWNER = new PublicKey("AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51");
+
+    const emptyOwnerBuf = Buffer.alloc(96);
+    Buffer.from(SOL_TLD.toBytes()).copy(emptyOwnerBuf, 0);
+    Buffer.from(EMPTY_OWNER.toBytes()).copy(emptyOwnerBuf, 32);
+
+    const unknownOwnerBuf = Buffer.alloc(96);
+    Buffer.from(SOL_TLD.toBytes()).copy(unknownOwnerBuf, 0);
+    Buffer.from(UNKNOWN_OWNER.toBytes()).copy(unknownOwnerBuf, 32);
+
+    const errOwnerBuf = Buffer.alloc(96);
+    Buffer.from(SOL_TLD.toBytes()).copy(errOwnerBuf, 0);
+    Buffer.from(ERR_OWNER.toBytes()).copy(errOwnerBuf, 32);
+
     const offCurvePda = await solanaLib.deriveSolDomainPda("tokenized-domain.sol");
     const rpcErrPda = await solanaLib.deriveSolDomainPda("rpc-fail-domain.sol");
+    const emptyOwnerPda = await solanaLib.deriveSolDomainPda("empty-owner.sol");
+    const unknownOwnerPda = await solanaLib.deriveSolDomainPda("unknown-owner.sol");
+    const ownerErrPda = await solanaLib.deriveSolDomainPda("owner-rpc-err.sol");
 
     globalThis.fetch = async (url, init) => {
       fetchCalls += 1;
@@ -1757,6 +1822,60 @@ test("/api/resolve supports classic .sol SNS domains, rejects off-curve/mint tar
           },
         });
       }
+      if (emptyOwnerPda && bodyStr.includes(emptyOwnerPda)) {
+        return jsonRes({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            value: {
+              owner: "namesLPneVptA9Z5rqUDD9tMTWEJwofgaYwp8cawRkX",
+              data: [emptyOwnerBuf.toString("base64"), "base64"],
+            },
+          },
+        });
+      }
+      if (bodyStr.includes(EMPTY_OWNER.toBase58())) {
+        return jsonRes({ jsonrpc: "2.0", id: 1, result: { value: null } });
+      }
+      if (unknownOwnerPda && bodyStr.includes(unknownOwnerPda)) {
+        return jsonRes({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            value: {
+              owner: "namesLPneVptA9Z5rqUDD9tMTWEJwofgaYwp8cawRkX",
+              data: [unknownOwnerBuf.toString("base64"), "base64"],
+            },
+          },
+        });
+      }
+      if (bodyStr.includes(UNKNOWN_OWNER.toBase58())) {
+        return jsonRes({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            value: {
+              owner: "BPFLoader2111111111111111111111111111111111",
+              executable: false,
+            },
+          },
+        });
+      }
+      if (ownerErrPda && bodyStr.includes(ownerErrPda)) {
+        return jsonRes({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            value: {
+              owner: "namesLPneVptA9Z5rqUDD9tMTWEJwofgaYwp8cawRkX",
+              data: [errOwnerBuf.toString("base64"), "base64"],
+            },
+          },
+        });
+      }
+      if (bodyStr.includes(ERR_OWNER.toBase58())) {
+        return jsonRes({}, 503);
+      }
       if (rpcErrPda && bodyStr.includes(rpcErrPda)) {
         return jsonRes({}, 503);
       }
@@ -1772,7 +1891,26 @@ test("/api/resolve supports classic .sol SNS domains, rejects off-curve/mint tar
     assert.equal(liveJson.address, TOLY_OWNER.toBase58());
     assert.equal(liveJson.resolvedFromDomain, "toly.sol");
     assert.equal(liveJson.resolutionScope, "classic_registry_owner");
+    assert.equal(liveJson.ownerVerified, true);
     assert.equal(liveJson.kind, "wallet");
+
+    const emptyOwnerRes = await resolveRoute.GET(
+      makeMockRequest("http://localhost/api/resolve?address=empty-owner.sol", "203.0.113.118")
+    );
+    assert.equal(emptyOwnerRes.status, 422);
+    assert.equal(emptyOwnerRes.headers.get("cache-control"), "no-store");
+
+    const unknownOwnerRes = await resolveRoute.GET(
+      makeMockRequest("http://localhost/api/resolve?address=unknown-owner.sol", "203.0.113.119")
+    );
+    assert.equal(unknownOwnerRes.status, 422);
+    assert.equal(unknownOwnerRes.headers.get("cache-control"), "no-store");
+
+    const ownerRpcErrRes = await resolveRoute.GET(
+      makeMockRequest("http://localhost/api/resolve?address=owner-rpc-err.sol", "203.0.113.120")
+    );
+    assert.equal(ownerRpcErrRes.status, 503);
+    assert.equal(ownerRpcErrRes.headers.get("cache-control"), "no-store");
 
     const offCurveRes = await resolveRoute.GET(
       makeMockRequest("http://localhost/api/resolve?address=tokenized-domain.sol", "203.0.113.112")

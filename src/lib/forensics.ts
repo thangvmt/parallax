@@ -56,6 +56,10 @@ export interface ClassifiedTrader {
 export interface Token2022ExtensionsSummary {
   status: "verified_present" | "verified_none" | "unknown";
   transferFeeBps: number | null;
+  olderTransferFeeBps?: number | null;
+  newerTransferFeeBps?: number | null;
+  newerTransferFeeEpoch?: number | null;
+  transferFeePendingChange?: boolean;
   permanentDelegate: boolean;
   transferHook: boolean;
   pausable: boolean;
@@ -741,6 +745,7 @@ export interface PoolFlowSummary {
   minCandleVolumeUsd: number | null;
   sampleCount: number;
   excludesWalletTrade?: boolean;
+  groupedByMinuteBucket?: boolean;
 }
 
 export type CopySizeCapacityStatus = "ok" | "tight" | "exceeds" | "unavailable";
@@ -2917,24 +2922,44 @@ export function summarizeUniqueTradeReplays(
 function summarizePoolFlowFromReplays(
   uniqueReplays: TradeLatencyReplay[]
 ): PoolFlowSummary {
-  const volumes = uniqueReplays
-    .filter(
-      (r) =>
-        r.matchMode === "ohlcv_1m" &&
-        typeof r.candleVolumeUsd === "number" &&
-        Number.isFinite(r.candleVolumeUsd) &&
-        r.candleVolumeUsd > 0
-    )
-    .map((r) => {
-      const candleVol = r.candleVolumeUsd as number;
-      const ownVol =
-        typeof r.volumeUsd === "number" &&
-        Number.isFinite(r.volumeUsd) &&
-        r.volumeUsd > 0
-          ? r.volumeUsd
-          : 0;
-      return Math.max(0, candleVol - ownVol);
-    })
+  const buckets = new Map<string, { candleVol: number; ownVolSum: number }>();
+
+  for (const r of uniqueReplays) {
+    if (
+      r.matchMode !== "ohlcv_1m" ||
+      typeof r.candleVolumeUsd !== "number" ||
+      !Number.isFinite(r.candleVolumeUsd) ||
+      r.candleVolumeUsd <= 0
+    ) {
+      continue;
+    }
+
+    const parsedMs = Date.parse(r.timestamp);
+    const bucketKey = Number.isFinite(parsedMs)
+      ? `${r.poolAddress}:${Math.floor(parsedMs / 60_000)}`
+      : `${r.poolAddress}:tx:${r.txHash}`;
+
+    const ownVol =
+      typeof r.volumeUsd === "number" &&
+      Number.isFinite(r.volumeUsd) &&
+      r.volumeUsd > 0
+        ? r.volumeUsd
+        : 0;
+
+    const existing = buckets.get(bucketKey);
+    if (existing) {
+      existing.candleVol = Math.max(existing.candleVol, r.candleVolumeUsd);
+      existing.ownVolSum += ownVol;
+    } else {
+      buckets.set(bucketKey, {
+        candleVol: r.candleVolumeUsd,
+        ownVolSum: ownVol,
+      });
+    }
+  }
+
+  const volumes = Array.from(buckets.values())
+    .map((bucket) => Math.max(0, bucket.candleVol - bucket.ownVolSum))
     .sort((a, b) => a - b);
 
   if (volumes.length === 0) {
@@ -2943,6 +2968,7 @@ function summarizePoolFlowFromReplays(
       minCandleVolumeUsd: null,
       sampleCount: 0,
       excludesWalletTrade: true,
+      groupedByMinuteBucket: true,
     };
   }
 
@@ -2957,18 +2983,44 @@ function summarizePoolFlowFromReplays(
     minCandleVolumeUsd: Math.round(volumes[0] * 100) / 100,
     sampleCount: volumes.length,
     excludesWalletTrade: true,
+    groupedByMinuteBucket: true,
   };
 }
 
 /**
  * Returns the 1m pool USD volume summary (ex-wallet trade) for a wallet audit,
- * recomputing from deduplicated replays when older snapshots included the wallet's own swap.
+ * recomputing from deduplicated replays when older snapshots included the wallet's own swap
+ * or subtracted multi-swap same-minute buckets individually.
  */
 export function derivePoolFlowSummary(audit: WalletAuditResult): PoolFlowSummary {
-  if (audit.poolFlow1m && audit.poolFlow1m.excludesWalletTrade === true) {
+  if (
+    audit.poolFlow1m &&
+    audit.poolFlow1m.excludesWalletTrade === true &&
+    audit.poolFlow1m.groupedByMinuteBucket === true
+  ) {
     return audit.poolFlow1m;
   }
   return summarizePoolFlowFromReplays(deduplicateReplaysByTx(audit.replays));
+}
+
+/**
+ * Formats copy participation vs. 1m external pool flow cleanly, capping extreme >1,000% ratios
+ * so thin-minute pools don't read like a display bug.
+ */
+export function formatParticipationShare(
+  shareOf1mVolPct: number | null | undefined
+): string {
+  if (typeof shareOf1mVolPct !== "number" || !Number.isFinite(shareOf1mVolPct)) {
+    return "N/A";
+  }
+  if (shareOf1mVolPct > 1000) {
+    const multiple = Math.round(shareOf1mVolPct / 100);
+    return `>1,000% (~${multiple}x)`;
+  }
+  if (shareOf1mVolPct >= 100) {
+    return `${Math.round(shareOf1mVolPct)}%`;
+  }
+  return `${shareOf1mVolPct}%`;
 }
 
 /**
@@ -3014,7 +3066,7 @@ export function evaluateCopySizeCapacity(
       status: "exceeds",
       shareOf1mVolPct,
       medianCandleVolumeUsd,
-      headline: `High participation: ${shareOf1mVolPct}% of sampled 1m vol ex-wallet (${formatCompactUsd(medianCandleVolumeUsd)}/min) — linear drag understates impact`,
+      headline: `High participation: ${formatParticipationShare(shareOf1mVolPct)} of sampled 1m vol ex-wallet (${formatCompactUsd(medianCandleVolumeUsd)}/min) — linear drag understates impact`,
     };
   }
 

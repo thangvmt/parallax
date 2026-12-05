@@ -2600,6 +2600,7 @@ test("poolFlow1m & evaluateCopySizeCapacity warn when copy size exceeds 1m pool 
 
   assert.equal(res.poolFlow1m?.sampleCount, 3);
   assert.equal(res.poolFlow1m?.excludesWalletTrade, true);
+  assert.equal(res.poolFlow1m?.groupedByMinuteBucket, true);
   assert.equal(res.poolFlow1m?.minCandleVolumeUsd, 200);
   assert.equal(res.poolFlow1m?.medianCandleVolumeUsd, 500);
 
@@ -2615,6 +2616,12 @@ test("poolFlow1m & evaluateCopySizeCapacity warn when copy size exceeds 1m pool 
   assert.ok(exceedsCap.shareOf1mVolPct && exceedsCap.shareOf1mVolPct >= 100);
   assert.match(exceedsCap.headline, /High participation/i);
 
+  // August nit 1: >1,000% participation formatted cleanly while preserving numeric field
+  assert.equal(forensics.formatParticipationShare(4027.4), ">1,000% (~40x)");
+  const extremeCap = evaluateCopySizeCapacity(1000, 24.83, 1);
+  assert.equal(extremeCap.status, "exceeds");
+  assert.ok(extremeCap.headline.includes(">1,000% (~40x)"));
+
   // Zero external 1m flow (target was 100% of sampled candle) flags exceeds when sampleCount > 0
   const zeroExtCap = evaluateCopySizeCapacity(1000, 0, 1);
   assert.equal(zeroExtCap.status, "exceeds");
@@ -2623,13 +2630,54 @@ test("poolFlow1m & evaluateCopySizeCapacity warn when copy size exceeds 1m pool 
   assert.equal(evaluateCopySizeCapacity(1000, null).status, "unavailable");
   assert.equal(evaluateCopySizeCapacity(1000, 0).status, "unavailable");
 
-  // Backward-compat: legacy audit without excludesWalletTrade recomputes ex-wallet from replays
+  // Backward-compat: legacy audit without excludesWalletTrade / groupedByMinuteBucket recomputes ex-wallet from replays
   const legacyClone = {
     ...res,
     poolFlow1m: { medianCandleVolumeUsd: 1300, minCandleVolumeUsd: 900, sampleCount: 3 },
   };
   assert.equal(derivePoolFlowSummary(legacyClone).medianCandleVolumeUsd, 500);
   assert.equal(derivePoolFlowSummary(legacyClone).excludesWalletTrade, true);
+  assert.equal(derivePoolFlowSummary(legacyClone).groupedByMinuteBucket, true);
+
+  // May A7 P2: two distinct swaps ($4,000 & $3,000) by same wallet in same pool & minute on $10,000 candle -> 1 bucket ($3,000 external flow, n=1)
+  const sameMinuteReplays = [
+    {
+      id: "same-min-1",
+      txHash: "txSameMin11111111111111111111111111111111111111111111111111111111",
+      timestamp: new Date(min0 * 1000).toISOString(),
+      kind: "buy",
+      tokenAddress: tokenMint,
+      tokenSymbol: "PFLOW",
+      poolAddress: poolAddr,
+      poolDex: "meteora",
+      volumeUsd: 4000,
+      walletPriceUsd: 1.0,
+      candleVolumeUsd: 10000,
+      matchMode: "ohlcv_1m",
+      delayedPriceBySec: { 10: 1.0, 30: 1.0, 60: 1.0, 180: 1.0 },
+      dragBpsBySec: { 10: 0, 30: 0, 60: 0, 180: 0 },
+    },
+    {
+      id: "same-min-2",
+      txHash: "txSameMin22222222222222222222222222222222222222222222222222222222",
+      timestamp: new Date((min0 + 25) * 1000).toISOString(),
+      kind: "sell",
+      tokenAddress: tokenMint,
+      tokenSymbol: "PFLOW",
+      poolAddress: poolAddr,
+      poolDex: "meteora",
+      volumeUsd: 3000,
+      walletPriceUsd: 1.01,
+      candleVolumeUsd: 10000,
+      matchMode: "ohlcv_1m",
+      delayedPriceBySec: { 10: 1.01, 30: 1.01, 60: 1.01, 180: 1.01 },
+      dragBpsBySec: { 10: 0, 30: 0, 60: 0, 180: 0 },
+    },
+  ];
+  const bucketedSummary = derivePoolFlowSummary({ ...res, replays: sameMinuteReplays, poolFlow1m: undefined });
+  assert.equal(bucketedSummary.medianCandleVolumeUsd, 3000);
+  assert.equal(bucketedSummary.minCandleVolumeUsd, 3000);
+  assert.equal(bucketedSummary.sampleCount, 1);
 
   assert.deepEqual(
     parseCompareAddressesParam(" toly.sol , TOLY.SOL , GZet "),

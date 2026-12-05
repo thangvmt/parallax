@@ -33,9 +33,15 @@ interface ResolveResult {
   degraded: boolean;
   resolvedAddress?: string;
   resolvedAt?: string;
+  ownerVerified?: boolean;
   emptyAccount?: boolean;
   programRejected?: boolean;
-  unsupportedDomainReason?: "off_curve_owner" | "non_wallet_target" | null;
+  unsupportedDomainReason?:
+    | "off_curve_owner"
+    | "non_wallet_target"
+    | "empty_owner_account"
+    | "unverified_owner_account"
+    | null;
 }
 
 function isValidSharedResolveResult(value: unknown): value is ResolveResult {
@@ -54,7 +60,7 @@ function isValidSharedResolveResult(value: unknown): value is ResolveResult {
 }
 
 const resolveCache = new CoalescedCache<ResolveResult>(500, {
-  sharedNamespace: "resolve:v3",
+  sharedNamespace: "resolve:v4",
   sharedTtlSec: 120,
   validateShared: isValidSharedResolveResult,
 });
@@ -141,6 +147,28 @@ export async function GET(request: NextRequest) {
           },
         };
       }
+      if (ownerCheck.kind === "empty") {
+        return {
+          cacheable: false,
+          ttlMs: 0,
+          value: {
+            kind: "wallet" as const,
+            degraded: false,
+            unsupportedDomainReason: "empty_owner_account" as const,
+          },
+        };
+      }
+      if (ownerCheck.kind !== "wallet") {
+        return {
+          cacheable: false,
+          ttlMs: 0,
+          value: {
+            kind: "wallet" as const,
+            degraded: false,
+            unsupportedDomainReason: "unverified_owner_account" as const,
+          },
+        };
+      }
 
       return {
         cacheable: true,
@@ -148,6 +176,7 @@ export async function GET(request: NextRequest) {
         value: {
           kind: "wallet" as const,
           degraded: false,
+          ownerVerified: true,
           resolvedAddress: resolved.resolvedAddress,
           resolvedAt: resolved.resolvedAt ?? new Date().toISOString(),
         },
@@ -184,6 +213,26 @@ export async function GET(request: NextRequest) {
         422
       );
     }
+    if (snsResult.unsupportedDomainReason === "empty_owner_account") {
+      return noStoreJson(
+        {
+          error: `Unverified .sol owner ('${solDomain}'): resolved owner has no funded System Program account on-chain. Paste a verified Base58 wallet address if intentional.`,
+          mode: "live",
+          demoMode: false,
+        },
+        422
+      );
+    }
+    if (snsResult.unsupportedDomainReason === "unverified_owner_account") {
+      return noStoreJson(
+        {
+          error: `Unsupported .sol domain ('${solDomain}'): resolved owner account is not a verified System Program wallet.`,
+          mode: "live",
+          demoMode: false,
+        },
+        422
+      );
+    }
     if (snsResult.emptyAccount || !snsResult.resolvedAddress) {
       return noStoreJson(
         {
@@ -201,6 +250,7 @@ export async function GET(request: NextRequest) {
         resolvedFromDomain: solDomain,
         resolvedAt: snsResult.resolvedAt ?? new Date().toISOString(),
         resolutionScope: "classic_registry_owner",
+        ownerVerified: Boolean(snsResult.ownerVerified),
         kind: "wallet",
         mode: "live",
         demoMode: false,

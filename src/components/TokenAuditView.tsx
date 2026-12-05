@@ -252,9 +252,26 @@ export function TokenAuditView({
                   ) : null}
                   {audit.safety.tokenExtensions?.status === "verified_present" ? (
                     <>
-                      {audit.safety.tokenExtensions.transferFeeBps !== null ? (
+                      {audit.safety.tokenExtensions.transferFeePendingChange &&
+                      audit.safety.tokenExtensions.olderTransferFeeBps != null &&
+                      audit.safety.tokenExtensions.newerTransferFeeBps != null ? (
+                        <span
+                          title="Token-2022 transferFeeConfig defines both older and newer fee rates; active fee depends on current cluster epoch"
+                          className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700"
+                        >
+                          Transfer Fee {(audit.safety.tokenExtensions.olderTransferFeeBps / 100).toFixed(2)}%{" -> "}{(audit.safety.tokenExtensions.newerTransferFeeBps / 100).toFixed(2)}%
+                          {audit.safety.tokenExtensions.newerTransferFeeEpoch != null
+                            ? ` (ep. ${audit.safety.tokenExtensions.newerTransferFeeEpoch})`
+                            : ""}
+                        </span>
+                      ) : audit.safety.tokenExtensions.transferFeeBps !== null ? (
                         <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
                           Transfer Fee {(audit.safety.tokenExtensions.transferFeeBps / 100).toFixed(2)}%
+                          {audit.safety.tokenExtensions.olderTransferFeeBps == null &&
+                          audit.safety.tokenExtensions.newerTransferFeeEpoch != null &&
+                          audit.safety.tokenExtensions.newerTransferFeeEpoch > 0
+                            ? ` (ep. ${audit.safety.tokenExtensions.newerTransferFeeEpoch})`
+                            : ""}
                         </span>
                       ) : null}
                       {audit.safety.tokenExtensions.permanentDelegate ? (

@@ -61,7 +61,7 @@ function isValidSharedTokenPayload(value: unknown): value is CachedTokenPayload 
 }
 
 const tokenCache = new CoalescedCache<CachedTokenPayload>(150, {
-  sharedNamespace: "token:v3",
+  sharedNamespace: "token:v4",
   sharedTtlSec: 120,
   validateShared: isValidSharedTokenPayload,
 });

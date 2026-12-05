@@ -518,6 +518,9 @@ export function ParallaxApp({
 
     let cancelled = false;
     let finished = false;
+    let didResolveDomain = false;
+    let urlKind = initialAuditKind;
+    let urlTarget = initialTargetAddress;
     const controller = new AbortController();
     activeAbortRef.current = controller;
 
@@ -571,6 +574,9 @@ export function ParallaxApp({
           }
           resolvedKind = resJson.kind;
           resolvedTarget = resJson.address;
+          urlKind = resolvedKind;
+          urlTarget = resolvedTarget;
+          didResolveDomain = true;
           if (resJson.resolvedFromDomain) {
             const domainLabel = resJson.resolvedFromDomain;
             setResolvedDomainsByAddress((prev) => ({
@@ -585,7 +591,6 @@ export function ParallaxApp({
               [resolvedTarget]: ts,
             }));
           }
-          syncUrlQuery(resolvedKind, resolvedTarget);
         }
 
         const endpoint =
@@ -643,6 +648,10 @@ export function ParallaxApp({
       } finally {
         if (!cancelled && !controller.signal.aborted) {
           finished = true;
+          if (didResolveDomain) {
+            syncUrlQuery(urlKind, urlTarget);
+            setInputAddress(urlTarget);
+          }
           setLoading(false);
         }
       }
@@ -1606,7 +1615,6 @@ export function ParallaxApp({
                 resolvedAtByAddress[walletAudit.walletAddress] ?? null
               }
               onSelectToken={(mint) => void executeAudit("token", mint)}
-              onSelectWallet={(addr) => void executeAudit("wallet", addr)}
               onAppendXray={(trace) => {
                 walletXrayRef.current = [trace, ...walletXrayRef.current];
                 setXrayTraces((prev) => [trace, ...prev]);

@@ -68,7 +68,13 @@ export async function GET(request: NextRequest) {
       txs.map((tx) => unmaskRelayerTransaction(tx, relayer, deadlineMs))
     );
     const latencyMs = Date.now() - startedAt;
-    const successCount = results.filter((r) => Boolean(r.realSigner)).length;
+    const observedExternalCount = results.filter(
+      (r) =>
+        !r.rpcErrored &&
+        !r.errorReason &&
+        (r.relayerRole === "fee_payer" || r.relayerRole === "signer") &&
+        (r.coSigners.length > 0 || Boolean(r.feePayerSponsor))
+    ).length;
     const validTransportCount = results.filter((r) => !r.rpcErrored).length;
 
     return noStoreJson(
@@ -81,12 +87,12 @@ export async function GET(request: NextRequest) {
           latencyMs,
           fetchedAt: new Date().toISOString(),
           docsUrl: "https://solana.com/docs/rpc/http/gettransaction",
-          ok: successCount > 0,
+          ok: observedExternalCount > 0,
           note:
-            successCount > 0
-              ? `${successCount}/${results.length} co-signer(s) extracted`
+            observedExternalCount > 0
+              ? `${observedExternalCount}/${results.length} tx(s) with observed external signers/fee payers`
               : validTransportCount > 0
-                ? "0 external co-signers identified in sampled txs"
+                ? "0 external co-signers observed in sampled txs"
                 : "RPC inspection failed or timed out",
         },
         mode: isCoinGeckoConfigured() ? "live" : "demo",

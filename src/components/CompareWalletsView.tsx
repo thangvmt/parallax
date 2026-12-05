@@ -30,6 +30,7 @@ import {
   derivePoolFlowSummary,
   evaluateCopySizeCapacity,
   formatCompactUsd,
+  formatParticipationShare,
   formatTicker,
   isBase58String,
   isValidSolDomain,
@@ -1783,7 +1784,7 @@ export function CompareWalletsView({
                               >
                                 {capacity.medianCandleVolumeUsd === 0
                                   ? "1m vol: $0/min (0 external flow)"
-                                  : `1m vol ${formatCompactUsd(capacity.medianCandleVolumeUsd)}/min · High participation (${capacity.shareOf1mVolPct}%)`}
+                                  : `1m vol ${formatCompactUsd(capacity.medianCandleVolumeUsd)}/min · High participation (${formatParticipationShare(capacity.shareOf1mVolPct)})`}
                               </div>
                             ) : capacity.status === "tight" ? (
                               <div
