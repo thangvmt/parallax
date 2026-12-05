@@ -44,6 +44,7 @@ function loadEnvMap(envFilePath) {
     ) {
       val = val.slice(1, -1);
     }
+    val = val.replace(/\\r|\\n/g, "").trim();
     map.set(key, val);
   }
   return { map, exists: true, abs };
@@ -131,9 +132,10 @@ async function main() {
       "\nUpstash Redis credentials not found in environment or env file."
     );
     console.log(
-      "To inspect live telemetry from Vercel KV/Upstash, either:\n" +
-        "  1) Add KV_REST_API_URL and KV_REST_API_READ_ONLY_TOKEN to .env.local, or\n" +
-        "  2) Pull production env temporarily and run: node scripts/check_usage.mjs --env-file <temp-env-path>"
+      "To inspect live telemetry from Vercel KV/Upstash, copy KV_REST_API_URL and\n" +
+        "KV_REST_API_READ_ONLY_TOKEN from Vercel Dashboard (Settings -> Environment Variables)\n" +
+        "or Upstash Console into .env.local (Vercel CLI blocks `vercel env pull` from\n" +
+        "exporting integration KV secrets), then run: npm run usage"
     );
     return;
   }
