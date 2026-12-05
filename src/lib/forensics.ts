@@ -1793,7 +1793,7 @@ export function analyzeCopycatClones(params: {
     const notes: string[] = [];
     if (hasExpectedManagedAuth) {
       notes.push(
-        `${assetProfile.issuerNote ?? "Verified managed mint"} — active mint/freeze authority is expected for this canonical mint (always verify contract address)`
+        `${assetProfile.issuerNote ?? "Verified managed mint"}: active mint/freeze authority is expected for this canonical mint (always verify contract address)`
       );
     }
     if (!searchAvailable) {
@@ -1821,9 +1821,9 @@ export function analyzeCopycatClones(params: {
     return {
       status: "warn",
       headline: hasExpectedManagedAuth
-        ? `Bridge / Issuer-Managed Mint · ${formatCompactUsd(effectiveLiquidityUsd)} LP`
+        ? `${assetProfile.assetClass === "tokenized_equity" ? "Issuer-Managed Equity Mint" : "Bridge / Issuer-Managed Mint"} · ${formatCompactUsd(effectiveLiquidityUsd)} LP`
         : cloneWarnNewerLp
-          ? `Newer ${ticker} pool has larger LP — verify original mint`
+          ? `Newer ${ticker} pool has larger LP: verify original mint`
           : hasLargerCompetingPool && largestOtherReserveUsd !== null
             ? `Competing ${ticker} pool has larger LP (${formatCompactUsd(largestOtherReserveUsd)} vs ${formatCompactUsd(effectiveLiquidityUsd)})`
             : otherCloneMintsCount >= 2 && isLargestLiquidityPool
@@ -2037,7 +2037,9 @@ export function finalizeTokenPreBuyChecks(params: {
             status: "unavailable",
             headline: "Not applicable (Arb/MM leaderboard)",
             detail:
-              "Top-20 DEX PnL on this pool comes from cross-chain/CEX arbitrageurs and market makers rather than copyable retail DEX buyers.",
+              assetProfile.assetClass === "tokenized_equity"
+                ? "Top-20 DEX PnL on this pool comes from market makers and equity-price arbitrageurs rather than copyable retail buyers."
+                : "Top-20 DEX PnL on this pool comes from cross-chain/CEX arbitrageurs and market makers rather than copyable retail DEX buyers.",
             stillHoldingCount: 0,
             dustCount: 0,
             soldOutCount: 0,

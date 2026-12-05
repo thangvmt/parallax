@@ -2841,7 +2841,7 @@ test("xStocks registry recognizes NVDAx/TSLAx/COINx equities while flagging spoo
   assert.equal(legitAudit.preBuyChecks.cloneAndLiquidity.status, "warn");
   assert.match(
     legitAudit.preBuyChecks.cloneAndLiquidity.headline,
-    /Bridge \/ Issuer-Managed Mint/
+    /Issuer-Managed Equity Mint/
   );
 
   const spoofAudit = summarizeTokenAudit({

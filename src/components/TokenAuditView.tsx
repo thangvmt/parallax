@@ -291,8 +291,8 @@ export function TokenAuditView({
       {/* Top Identity + Verdict + Live Size Quote */}
       <section className="grid gap-4 lg:grid-cols-[1.15fr_1fr] items-start">
         <div className="ceramic-card rounded-[22px] p-6 flex flex-col gap-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-start gap-3.5">
+          <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3.5 min-w-0">
               {safeImageUrl ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
@@ -306,7 +306,7 @@ export function TokenAuditView({
                   {audit.symbol.slice(0, 2)}
                 </div>
               )}
-              <div>
+              <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-2xl font-extrabold tracking-tight text-[#181C2E]">
                     {ticker}
@@ -363,10 +363,7 @@ export function TokenAuditView({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-[11px] font-medium text-slate-400">
-                {fetchedLabel}
-              </span>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               {isSnapshot && !demoMode && onRefreshLive ? (
                 <button
                   type="button"
@@ -393,83 +390,82 @@ export function TokenAuditView({
             </div>
           </div>
 
-          {(audit.safety.tokenExtensions?.status === "verified_present" ||
-            audit.safety.tokenExtensions?.status === "verified_none" ||
-            (audit.safety.gtVerified && audit.safety.gtScore !== null)) ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {audit.safety.tokenExtensions?.status === "verified_present" ? (
-                <>
-                  {audit.safety.tokenExtensions.transferFeeRatesDiffer &&
-                  audit.safety.tokenExtensions.olderTransferFeeBps != null &&
+          <div className="flex flex-wrap items-center gap-1.5">
+            {audit.safety.tokenExtensions?.status === "verified_present" ? (
+              <>
+                {audit.safety.tokenExtensions.transferFeeRatesDiffer &&
+                audit.safety.tokenExtensions.olderTransferFeeBps != null &&
+                audit.safety.tokenExtensions.newerTransferFeeBps != null ? (
+                  <span
+                    title="Token-2022 transferFeeConfig defines two differing configured fee rates; active fee depends on current cluster epoch"
+                    className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700"
+                  >
+                    Transfer Fee {(audit.safety.tokenExtensions.olderTransferFeeBps / 100).toFixed(2)}% / {(audit.safety.tokenExtensions.newerTransferFeeBps / 100).toFixed(2)}%
+                    {audit.safety.tokenExtensions.newerTransferFeeEpoch != null
+                      ? ` (ep. ${audit.safety.tokenExtensions.newerTransferFeeEpoch})`
+                      : ""}
+                  </span>
+                ) : audit.safety.tokenExtensions.transferFeeRatesDiffer &&
                   audit.safety.tokenExtensions.newerTransferFeeBps != null ? (
-                    <span
-                      title="Token-2022 transferFeeConfig defines two differing configured fee rates; active fee depends on current cluster epoch"
-                      className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700"
-                    >
-                      Transfer Fee {(audit.safety.tokenExtensions.olderTransferFeeBps / 100).toFixed(2)}% / {(audit.safety.tokenExtensions.newerTransferFeeBps / 100).toFixed(2)}%
-                      {audit.safety.tokenExtensions.newerTransferFeeEpoch != null
-                        ? ` (ep. ${audit.safety.tokenExtensions.newerTransferFeeEpoch})`
-                        : ""}
-                    </span>
-                  ) : audit.safety.tokenExtensions.transferFeeRatesDiffer &&
-                    audit.safety.tokenExtensions.newerTransferFeeBps != null ? (
-                    <span
-                      title="Token-2022 transferFeeConfig schedules rate at activation epoch; active fee depends on current cluster epoch"
-                      className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700"
-                    >
-                      Transfer Fee {(audit.safety.tokenExtensions.newerTransferFeeBps / 100).toFixed(2)}%
-                      {audit.safety.tokenExtensions.newerTransferFeeEpoch != null
-                        ? ` (ep. ${audit.safety.tokenExtensions.newerTransferFeeEpoch})`
-                        : ""}
-                    </span>
-                  ) : audit.safety.tokenExtensions.transferFeeBps !== null ? (
-                    <span className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                      Transfer Fee {(audit.safety.tokenExtensions.transferFeeBps / 100).toFixed(2)}%
-                    </span>
-                  ) : null}
-                  {audit.safety.tokenExtensions.permanentDelegate ? (
-                    <span
-                      title="Issuer/delegate can transfer or burn tokens from holder accounts"
-                      className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
-                    >
-                      Permanent Delegate
-                    </span>
-                  ) : null}
-                  {audit.safety.tokenExtensions.pausable ? (
-                    <span
-                      title="Issuer can pause token transfers on-chain"
-                      className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
-                    >
-                      Pausable
-                    </span>
-                  ) : null}
-                  {audit.safety.tokenExtensions.transferHook ? (
-                    <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                      Transfer Hook
-                    </span>
-                  ) : null}
-                  {audit.safety.tokenExtensions.scaledUiAmount ? (
-                    <span
-                      title="UI balance scales dynamically (e.g. corporate splits/dividends)"
-                      className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
-                    >
-                      Scaled UI
-                    </span>
-                  ) : null}
-                </>
-              ) : audit.safety.tokenExtensions?.status === "verified_none" ? (
-                <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                  0 Active Extensions
-                </span>
-              ) : null}
-              {audit.safety.gtVerified && audit.safety.gtScore !== null ? (
-                <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
-                  <ShieldCheck className="h-3 w-3 text-emerald-600" />
-                  GT Verified ({audit.safety.gtScore})
-                </span>
-              ) : null}
-            </div>
-          ) : null}
+                  <span
+                    title="Token-2022 transferFeeConfig schedules rate at activation epoch; active fee depends on current cluster epoch"
+                    className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700"
+                  >
+                    Transfer Fee {(audit.safety.tokenExtensions.newerTransferFeeBps / 100).toFixed(2)}%
+                    {audit.safety.tokenExtensions.newerTransferFeeEpoch != null
+                      ? ` (ep. ${audit.safety.tokenExtensions.newerTransferFeeEpoch})`
+                      : ""}
+                  </span>
+                ) : audit.safety.tokenExtensions.transferFeeBps !== null ? (
+                  <span className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                    Transfer Fee {(audit.safety.tokenExtensions.transferFeeBps / 100).toFixed(2)}%
+                  </span>
+                ) : null}
+                {audit.safety.tokenExtensions.permanentDelegate ? (
+                  <span
+                    title="Issuer/delegate can transfer or burn tokens from holder accounts"
+                    className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
+                  >
+                    Permanent Delegate
+                  </span>
+                ) : null}
+                {audit.safety.tokenExtensions.pausable ? (
+                  <span
+                    title="Issuer can pause token transfers on-chain"
+                    className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
+                  >
+                    Pausable
+                  </span>
+                ) : null}
+                {audit.safety.tokenExtensions.transferHook ? (
+                  <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                    Transfer Hook
+                  </span>
+                ) : null}
+                {audit.safety.tokenExtensions.scaledUiAmount ? (
+                  <span
+                    title="UI balance scales dynamically (e.g. corporate splits/dividends)"
+                    className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
+                  >
+                    Scaled UI
+                  </span>
+                ) : null}
+              </>
+            ) : audit.safety.tokenExtensions?.status === "verified_none" ? (
+              <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                0 Active Extensions
+              </span>
+            ) : null}
+            {audit.safety.gtVerified && audit.safety.gtScore !== null ? (
+              <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                <ShieldCheck className="h-3 w-3 text-emerald-600" />
+                GT Verified ({audit.safety.gtScore})
+              </span>
+            ) : null}
+            <span className="font-mono text-[10px] font-medium text-slate-400 sm:ml-auto">
+              {fetchedLabel}
+            </span>
+          </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 pt-2 border-t border-slate-100 tabular-nums">
             <div>
