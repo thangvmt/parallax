@@ -27,14 +27,27 @@ export const metadata: Metadata = {
     url: "https://parallax.tatthang.io",
     siteName: "Parallax",
     type: "website",
-    images: [{ url: "/api/og", width: 1200, height: 630 }],
+    images: [
+      {
+        url: "/og-card.png?v=2",
+        width: 1200,
+        height: 630,
+        type: "image/png",
+        alt: "Parallax · Solana Pre-Trade & Pre-Copy Risk Desk",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
     title: "Parallax · Solana Pre-Trade & Pre-Copy Risk Desk",
     description:
       "Compare copy-trade wallets, check Jupiter v1 executable size quotes, verify +2s/+5s/+10s tick fills & audit 14 tokenized xStocks.",
-    images: ["/api/og"],
+    images: [
+      {
+        url: "/og-card.png?v=2",
+        alt: "Parallax · Solana Pre-Trade & Pre-Copy Risk Desk",
+      },
+    ],
   },
 };
 
