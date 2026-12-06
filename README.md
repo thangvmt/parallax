@@ -5,8 +5,8 @@
 # Parallax — Solana Pre-Trade & Pre-Copy Risk Desk
 
 **Parallax** is a non-custodial pre-trade and pre-copy risk desk for Solana crypto tokens and tokenized US equities (`xStocks`). Built 100% from scratch for the **CoinGecko x Superteam "Long Tail" Solana Hackathon** (`Dec 1–15, 2026`, **Trading & Financial Markets** track), it combines:
-- **Copy-Trade Decision Engine (`Compare` & `Wallet Audit`):** Compares 2–3 wallets head-to-head across `+10s`, `+30s`, `+60s`, and `+3m` 1m OHLCV delay curves, runs on-demand **second-level `+2s / +5s / +10s` tick tape verification** (`/pools/{pool}/trades/range` with Solana slot gap), enforces `1m` ex-wallet pool flow capacity guards (`$500 / $1,000 / $5,000`), separates Buy Entry vs. Sell Exit drag, disqualifies shared app relayers and HFT/maker bots, and verifies individual swaps on Solana RPC on demand.
-- **Executable Pre-Trade Desk (`Token & xStocks Audit`):** Audits memecoins and **14 verified Solana tokenized US equities** (`$NVDAx`, `$TSLAx`, `$SPYx`, `$AAPLx`, `$COINx`, `$METAx`, `$AMZNx`, `$GOOGLx`, `$MSFTx`, `$MSTRx`, `$QQQx`, `$SPCXx`, `$CRCLx`, `$ANT`) with anti-clone mint checks, `Token-2022` extension inspection, cross-pool price dispersion, and on-demand **Jupiter Swap v1 two-quote round-trip estimates** (`$500 / $1,000 / $5,000` USDC cost in bps & $).
+- **Copy-Trade Decision Engine (`Compare` & `Wallet Audit`):** Compares 2–3 wallets head-to-head across `+10s`, `+30s`, `+60s`, and `+3m` 1m OHLCV delay curves, runs on-demand **second-level `+2s / +5s / +10s` tick tape verification** (`/pools/{pool}/trades/range` with Solana slot gap), enforces `1m` ex-wallet pool flow capacity guards (`$500 / $1,000 / $5,000`) with estimated **Max Safe Copy Size (`<10%` of 1m pool flow)**, separates Buy Entry vs. Sell Exit drag, disqualifies shared app relayers and HFT/maker bots, exports PNG/CSV/JSON, and verifies individual swaps on Solana RPC on demand.
+- **Executable Pre-Trade Desk (`Token & xStocks Audit`):** Audits memecoins and **14 verified Solana tokenized US equities** (`$NVDAx`, `$TSLAx`, `$SPYx`, `$AAPLx`, `$COINx`, `$METAx`, `$AMZNx`, `$GOOGLx`, `$MSFTx`, `$MSTRx`, `$QQQx`, `$SPCXx`, `$CRCLx`, `$ANT`) with anti-clone mint checks, `Token-2022` extension inspection, cross-pool price dispersion, optional **CoinGecko `/rwas/{id}` Global RWA Benchmark & Perps comparison**, and on-demand **Jupiter Swap v1 two-quote round-trip estimates** (`$500 / $1,000 / $5,000` USDC cost in bps & $).
 - **Zero Web Signing & Shareable Solana Blinks:** Connects read-only to Phantom, Solflare, or Backpack (`0` web transaction signing), generates dynamic per-wallet share cards (`/w/<address>` + `/api/og`), and exposes an optional Solana Action / Blink (`/actions.json`, `/api/actions/audit`) where an external Blink wallet may optionally sign a public SPL Memo receipt (network fee only) strictly for verified snapshot verdicts.
 
 - **Live Production App:** https://parallax.tatthang.io
@@ -17,13 +17,13 @@
 
 ## Screenshots
 
-| Forensic Command Hero & 3-Wallet Showdown (`0` CoinGecko Calls on Load) | Copy-Delay Curve & Side-by-Side Matrix (`+10s` to `+3m`) |
+| Clean Overview Landing (`0` CoinGecko Calls on Load) | Head-to-Head Compare (`Max Safe Size` & Upward Curve) |
 |---|---|
-| ![Parallax Command Hero and Compare Wallets](./docs/screenshots/compare-showdown.png) | ![Copy-Delay Model Curve and Forensic Matrix](./docs/screenshots/compare-curve.png) |
+| ![Parallax Overview Landing](./docs/screenshots/overview-landing.png) | ![Compare Showdown and Delay Curve](./docs/screenshots/compare-showdown.png) |
 
-| Deep Wallet Audit (`75/100 Copyable Cadence` & 1m OHLCV Replay) | Pre-Screened Solana Watchlist (`Still Holding` First) |
+| Deep Wallet Audit (RPC Fingerprint, Max Safe Size & CSV/JSON) | Token & xStocks Desk (Global RWA Benchmark & Jupiter v1 Quote) |
 |---|---|
-| ![Wallet Audit Verdict and Pre-Copy Checks](./docs/screenshots/wallet-audit.png) | ![Solana Watchlist Ex-TRUMP and Holding First](./docs/screenshots/watchlist.png) |
+| ![Wallet Audit Verdict and Execution Fingerprint](./docs/screenshots/wallet-audit.png) | ![NVDAx Token Audit with CoinGecko RWA Benchmark](./docs/screenshots/xstocks-rwa.png) |
 
 ---
 
@@ -44,9 +44,9 @@ Parallax is a **100% greenfield build created during the December 1–15, 2026 h
 
 - **Empirical Forensics Study (`src/data/reality-index-snapshot.json`):** Built `scripts/build_reality_index.mjs` and audited 30 qualifying Solana liquidity pools (`600` Top-20 slots, `448` unique wallets) plus on-chain ATA holding verification (`snapshot-wallet-verifications.json`).
 - **Deterministic Scoring & Latency Engine (`src/lib/forensics.ts`):** Implemented CoinGecko 1m OHLCV swap-window replay (`limit=1000`, multi-hop transaction deduplication), worst-case slippage drag curves (`+10s`/`+30s`/`+60s`/`+3m`), transfer-dumper cross-checks, clone-token warnings, and head-to-head wallet ranking.
-- **Full-Stack Next.js App (`src/components/*`, `src/app/api/*`):** Shipped Head-to-Head Compare, Deep Wallet Audit + PNG Receipt exporter, Token Top-20 Risk Inspector, Pre-Screened Watchlist (`Still Holding` first, `Ex-$TRUMP Outliers` default), `30-Pool Scan Log`, Methodology page (`/method`), and an in-app `API Trace` drawer showing live endpoints and latencies.
+- **Full-Stack Next.js App (`src/components/*`, `src/app/api/*`):** Shipped Clean `Overview` landing, Head-to-Head Compare, Deep Wallet Audit + PNG/CSV/JSON exporters, Token Top-20 Risk Inspector + Global RWA Benchmark, Pre-Screened Watchlist (`Still Holding` first, `Ex-$TRUMP Outliers` default), `30-Pool Scan Log`, Methodology page (`/method`), and an in-app `API Trace` drawer showing live endpoints and latencies.
 - **Read-Only Wallet Connect (`src/lib/wallet-connect.ts`, `src/components/WalletConnectButton.tsx`):** Authored a strictly read-only Wallet Standard + injected Phantom/Solflare/Backpack fallback module portaled cleanly outside sticky blur containers, enforcing Solana chain filtering and manual Base58 fallback.
-- **Security Hardening & Quota Protection (`src/lib/rate-limit.ts`):** Added server-only API key isolation, host/RPC/Jupiter SSRF egress validation, Same-Origin request guards (`403 no-store` on direct external API scrapes across all 10 protected API routes), Upstash Redis SHA-256 L2 response caching + atomic minute budgets, `0`-call landing snapshot hydration (`Refresh Live Data` on demand), and a `55`-case automated Node test suite (`npm test`).
+- **Security Hardening & Quota Protection (`src/lib/rate-limit.ts`):** Added server-only API key isolation, host/RPC/Jupiter SSRF egress validation, Same-Origin request guards (`403 no-store` on direct external API scrapes across all 10 protected API routes), Upstash Redis SHA-256 L2 response caching + atomic minute budgets, `0`-call Overview & snapshot hydration (`Refresh Live Data` on demand), and a `57`-case automated Node test suite (`npm test`).
 
 ---
 
@@ -71,7 +71,7 @@ Captured live on **December 3, 2026** (`methodologyVersion 1.0.0`, reproducible 
 
 Parallax runs out of the box with **no API keys required**, and behaves **fail-closed** when live keys are configured:
 
-- **Zero-CoinGecko-Call Landing Snapshot (`/`):** Cold loads on `/` immediately render the verified 3-wallet `$STONK` showdown (`GZetT3...J2vq` `#1 Pick 75/100`, `AEtL29...U8Dk` `#2 68/100 Narrow Sample`, `AgmLJB...zN51` `12/100 Disqualified App Relayer`) from `src/data/demo-wallets.json` (`0` CoinGecko calls on initial load; browser calls `/api/health` only), with a `Pre-verified Snapshot · as of <timestamp> UTC` badge and an explicit **`Refresh Live Data`** button.
+- **Zero-CoinGecko-Call Landing & Snapshot Compare (`/`):** Cold loads on `/` land cleanly on **Overview** (`0` preloaded wallets, `0` CoinGecko calls on initial load; browser calls `/api/health` only). Opening `Compare` starts cleanly empty (or loads deep links via `?compare=...`) with a 1-click **`Load Sample` / `Load 3-Wallet Example`** option that hydrates the 3-wallet `$STONK` showdown (`AEtL29...U8Dk` `#1 Pick 90/100 Copyable Cadence`, `GZetT3...J2vq` `#2 45/100 High Latency Friction`, `AgmLJB...zN51` `12/100 Disqualified App Relayer`) from `src/data/demo-wallets.json`, tagged `Cached Demo Snapshot` with a 1-click **`Refresh Live Data`** button.
 - **Zero-Key Demo Mode (when `COINGECKO_API_KEY` is unset):** Powers `/`, all 30 indexed pools on `/api/audit/token`, trending pools, and the 3 pre-verified showdown wallets on `/api/audit/wallet` offline from verified snapshot files.
 - **Live Fail-Closed Mode (when `COINGECKO_API_KEY` is set):** Queries CoinGecko live for arbitrary Solana tokens, tickers, and wallets without silently falling back to stale demo files on upstream error.
 
@@ -83,7 +83,7 @@ Parallax runs out of the box with **no API keys required**, and behaves **fail-c
 
 ```bash
 npm install
-npm test          # 55 automated unit & route tests (forensics, hardening, API routes)
+npm test          # 57 automated unit & route tests (forensics, hardening, API routes)
 npm run lint
 npm run dev
 ```
@@ -112,7 +112,7 @@ COINGECKO_API_KEY=your_coingecko_analyst_or_pro_key
 Optional verification & snapshot scripts:
 
 ```bash
-npm run probe        # Verify CoinGecko Onchain schemas (13 endpoint families documented below)
+npm run probe        # Verify CoinGecko Onchain schemas (13 Onchain endpoints)
 npm run index:build  # Rebuild the 30-pool empirical study snapshot
 npm run build        # Production Next.js build
 ```
@@ -121,7 +121,7 @@ npm run build        # Production Next.js build
 
 ## How CoinGecko API is Used
 
-All `COINGECKO_API_KEY` traffic across the 13 CoinGecko Onchain endpoint families below is isolated server-side (`src/lib/coingecko.ts`) with strict host/redirect egress checks, per-IP rate limiting, request-level budgets, in-flight coalescing, SHA-256 keyed Upstash Redis L2 caching (`src/lib/rate-limit.ts`), and inspectable provenance via the in-app **API Trace** drawer:
+All `COINGECKO_API_KEY` traffic across the 14 CoinGecko API endpoint families below (13 Solana Onchain endpoints + Global RWA) is isolated server-side (`src/lib/coingecko.ts`) with strict host/redirect egress checks, per-IP rate limiting, request-level budgets, in-flight coalescing, SHA-256 keyed Upstash Redis L2 caching (`src/lib/rate-limit.ts`), and inspectable provenance via the in-app **API Trace** drawer:
 
 - `/onchain/pools/megafilter` — screens active Solana pools (and Trending discovery) with GT Score and liquidity/volume floors.
 - `/onchain/networks/solana/tokens/{address}?include=top_pools` — fetches price, FDV/market cap, 24h volume, and primary liquidity pools for dispersion checks.
@@ -136,6 +136,7 @@ All `COINGECKO_API_KEY` traffic across the 13 CoinGecko Onchain endpoint familie
 - `/onchain/wallets/{address}/balances` — audits current SPL holdings, unpriced assets, and low-liquidity exposure.
 - `/onchain/networks/solana/pools/{pool}/ohlcv/minute` (`limit=1000`, `before_timestamp`, `include_empty_intervals=true`) — supplies 1m OHLCV candles and candle USD volume (`ohlcv_list[5]`) around historical swaps to model `+10s` to `+3m` worst-case drag and ex-wallet 1m participation.
 - `/onchain/networks/solana/pools/{pool}/trades/range` (`from`, `to`) — runs on-demand per-swap second-level (`+2s / +5s / +10s`) tick tape verification with Solana slot gaps and clickable Solscan reference transactions.
+- `/rwas/{id}` (`tokens=true`, `tokenized_market_data=true`, `perps_market_data=true`) — surfaces cross-issuer tokenized equity & perps benchmarks alongside Solana spot quotes across the 14 verified Solana tokenized stocks (fail-open if unavailable).
 
 ---
 
