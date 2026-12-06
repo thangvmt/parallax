@@ -3595,4 +3595,32 @@ test("estimateSafeCopySizeUsd, buildRwaBenchmarkSummary, validateRwaAssetPayload
   assert.equal(compareJson.entries[0].measuredTxs, 10);
   assert.ok(compareJson.entries[0].fetchedAt);
   assert.ok(compareJson.entries[0].participationStatus);
+
+  // Legacy preset omitting exact/carry metadata exports null/empty instead of 0
+  const legacyMetaAudit = structuredClone(transferAmberAudit);
+  const legacyPreset180 = legacyMetaAudit.latencyPresets.find((p) => p.delaySec === 180);
+  if (legacyPreset180) {
+    legacyPreset180.modeledCount = 10;
+    delete legacyPreset180.exactCandleCount;
+    delete legacyPreset180.carryForwardCount;
+  }
+  const legacyCsv = exportLib.buildCompareCsv(
+    forensics.rankComparedWallets([legacyMetaAudit], 180),
+    new Map([[legacyMetaAudit.walletAddress, legacyMetaAudit]]),
+    180,
+    1000,
+    { mode: "snapshot" }
+  );
+  assert.match(legacyCsv, /,10,,,10,10\b/);
+  const legacyJson = JSON.parse(
+    exportLib.buildCompareJson(
+      forensics.rankComparedWallets([legacyMetaAudit], 180),
+      new Map([[legacyMetaAudit.walletAddress, legacyMetaAudit]]),
+      180,
+      1000,
+      { mode: "snapshot" }
+    )
+  );
+  assert.equal(legacyJson.entries[0].horizonExactTxs, null);
+  assert.equal(legacyJson.entries[0].horizonCarryFwdTxs, null);
 });

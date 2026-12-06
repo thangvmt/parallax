@@ -2099,8 +2099,15 @@ export function CompareWalletsView({
                       (p) => p.delaySec === selectedDelaySec
                     );
                     const horizonModeled = activePreset?.modeledCount ?? 0;
-                    const exactCount = activePreset?.exactCandleCount ?? 0;
-                    const carryCount = activePreset?.carryForwardCount ?? 0;
+                    const hasResolutionMeta =
+                      typeof activePreset?.exactCandleCount === "number" &&
+                      typeof activePreset?.carryForwardCount === "number";
+                    const exactCount = hasResolutionMeta
+                      ? activePreset!.exactCandleCount!
+                      : null;
+                    const carryCount = hasResolutionMeta
+                      ? activePreset!.carryForwardCount!
+                      : null;
                     const horizonPct =
                       entry.uniqueRecentTxCount > 0
                         ? Math.round(
@@ -2112,6 +2119,8 @@ export function CompareWalletsView({
                       !audit.coverage.degraded &&
                       entry.uniqueRecentTxCount > 0 &&
                       horizonModeled === entry.uniqueRecentTxCount &&
+                      hasResolutionMeta &&
+                      exactCount === horizonModeled &&
                       carryCount === 0;
                     return (
                       <td
@@ -2122,7 +2131,9 @@ export function CompareWalletsView({
                           {horizonModeled} / {entry.uniqueRecentTxCount} txs ({horizonPct}%)
                         </div>
                         <div className="font-mono text-[10px] text-slate-500 mt-0.5">
-                          {exactCount} exact · {carryCount} carry-fwd
+                          {hasResolutionMeta
+                            ? `${exactCount} exact · ${carryCount} carry-fwd`
+                            : "Resolution unavailable"}
                           {horizonModeled !== entry.uniqueMeasuredTxCount
                             ? ` · wallet ${entry.uniqueMeasuredTxCount}/${entry.uniqueRecentTxCount}`
                             : ""}
@@ -2139,7 +2150,11 @@ export function CompareWalletsView({
                           <span className="inline-block mt-0.5 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
                             Partial ({horizonModeled}/{entry.uniqueRecentTxCount})
                           </span>
-                        ) : carryCount > 0 ? (
+                        ) : !hasResolutionMeta ? (
+                          <span className="inline-block mt-0.5 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                            Resolution Unverified
+                          </span>
+                        ) : (carryCount ?? 0) > 0 || exactCount !== horizonModeled ? (
                           <span className="inline-block mt-0.5 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
                             Carry-Fwd ({exactCount} exact)
                           </span>

@@ -241,7 +241,7 @@ export default function MethodPage() {
                   </tr>
                   <tr>
                     <td className="py-1.5 px-3 font-semibold">Win Rate &amp; Profitable Lifetime</td>
-                    <td className="py-1.5 px-3">Lifetime win rate &gt;= 55%, lifetime realized PnL &gt; 0, and non-automated wallet</td>
+                    <td className="py-1.5 px-3">Sampled closed tokens (|realized PnL| &gt;= $1, benchmark-filtered) win rate &gt;= 55%, lifetime realized PnL &gt; 0, and non-automated wallet</td>
                     <td className="py-1.5 px-3 font-mono font-bold text-emerald-700">+8 pts</td>
                   </tr>
                   <tr>
@@ -271,7 +271,7 @@ export default function MethodPage() {
                   </tr>
                   <tr>
                     <td className="py-1.5 px-3 font-semibold">Low-LP Holdings Exposure</td>
-                    <td className="py-1.5 px-3">&gt;= 25% of priced holdings in &lt;$10K LP pools</td>
+                    <td className="py-1.5 px-3">Balances verified, &gt;= 2 low-LP (&lt;$10K) holdings, portfolio &gt;= $100, and &gt;= 25% value in low-LP pools</td>
                     <td className="py-1.5 px-3 font-mono font-bold text-amber-700">-10 pts</td>
                   </tr>
                   <tr>
@@ -285,8 +285,8 @@ export default function MethodPage() {
                     <td className="py-1.5 px-3 font-mono font-bold text-amber-700">Cap &lt;= 64 / &lt;= 69 (Amber)</td>
                   </tr>
                   <tr>
-                    <td className="py-1.5 px-3 font-semibold">Narrow Sample / Neg Ex-Top1</td>
-                    <td className="py-1.5 px-3">&lt; 5 unique txs or single token within &lt; 6h / unknown span, or ex-Top1 &lt;= 0</td>
+                    <td className="py-1.5 px-3 font-semibold">Narrow Sample / One-Hit Cap</td>
+                    <td className="py-1.5 px-3">&lt; 5 unique txs or single token within &lt; 6h / unknown span, or One-Hit Wonder (&gt;= 70% share) with ex-Top1 &lt;= 0</td>
                     <td className="py-1.5 px-3 font-mono font-bold text-amber-700">Cap &lt;= 68 (Amber; Final clamp 5–98)</td>
                   </tr>
                 </tbody>

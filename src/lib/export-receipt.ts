@@ -828,6 +828,14 @@ export function buildCompareCsv(
     const activePreset = audit?.latencyPresets.find(
       (p) => p.delaySec === selectedDelaySec
     );
+    const horizonExact =
+      typeof activePreset?.exactCandleCount === "number"
+        ? activePreset.exactCandleCount
+        : null;
+    const horizonCarry =
+      typeof activePreset?.carryForwardCount === "number"
+        ? activePreset.carryForwardCount
+        : null;
     const poolFlow = audit ? derivePoolFlowSummary(audit) : null;
     const safeSizeUsd = estimateSafeCopySizeUsd(
       poolFlow?.medianCandleVolumeUsd
@@ -861,8 +869,8 @@ export function buildCompareCsv(
       entry.realizedPnlUsd ?? "",
       audit?.lifetime.winRatePct ?? "",
       activePreset?.modeledCount ?? 0,
-      activePreset?.exactCandleCount ?? 0,
-      activePreset?.carryForwardCount ?? 0,
+      horizonExact ?? "",
+      horizonCarry ?? "",
       entry.uniqueMeasuredTxCount,
       entry.uniqueRecentTxCount,
     ].map(escapeCsvCell).join(",");
@@ -890,6 +898,14 @@ export function buildCompareJson(
         const activePreset = audit?.latencyPresets.find(
           (p) => p.delaySec === selectedDelaySec
         );
+        const horizonExact =
+          typeof activePreset?.exactCandleCount === "number"
+            ? activePreset.exactCandleCount
+            : null;
+        const horizonCarry =
+          typeof activePreset?.carryForwardCount === "number"
+            ? activePreset.carryForwardCount
+            : null;
         const poolFlow = audit ? derivePoolFlowSummary(audit) : null;
         const capacity = evaluateCopySizeCapacity(
           copySizeUsd,
@@ -914,8 +930,8 @@ export function buildCompareJson(
           exTop1PnlUsd: entry.exTop1PnlUsd,
           realizedPnlUsd: entry.realizedPnlUsd,
           horizonModeledTxs: activePreset?.modeledCount ?? 0,
-          horizonExactTxs: activePreset?.exactCandleCount ?? 0,
-          horizonCarryFwdTxs: activePreset?.carryForwardCount ?? 0,
+          horizonExactTxs: horizonExact,
+          horizonCarryFwdTxs: horizonCarry,
           measuredTxs: entry.uniqueMeasuredTxCount,
           uniqueRecentTxCount: entry.uniqueRecentTxCount,
         };
