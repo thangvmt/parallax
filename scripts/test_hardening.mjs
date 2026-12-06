@@ -1563,17 +1563,19 @@ test("recordUsageMetric skips when unconfigured, hashes IPs, strips control char
     assert.ok(parsedOk.some((c) => c[0] === "HINCRBY" && c[2] === "outcome:ok"));
     assert.ok(parsedOk.some((c) => c[0] === "HINCRBY" && c[2] === "country:US"));
     assert.ok(parsedOk.some((c) => c[0] === "PFADD"));
+    const pfaddVisitor1 = parsedOk.find((c) => c[0] === "PFADD")[2];
     assert.ok(
       parsedOk.some(
         (c) =>
           c[0] === "ZINCRBY" && c[3] === "audit_wallet:GZetT3iR mhuzu 1234"
       )
     );
-    assert.ok(
-      parsedOk.some(
-        (c) => c[0] === "LPUSH" && c[1] === "parallax:stats:recent"
-      )
+    const lpushCmd = parsedOk.find(
+      (c) => c[0] === "LPUSH" && c[1] === "parallax:stats:recent"
     );
+    assert.ok(lpushCmd);
+    // recent stream never persists raw target strings
+    assert.equal(JSON.parse(lpushCmd[2]).target, undefined);
     assert.ok(
       parsedOk.some(
         (c) =>
@@ -1584,18 +1586,80 @@ test("recordUsageMetric skips when unconfigured, hashes IPs, strips control char
       )
     );
 
+    // Custom USAGE_METRIC_SALT changes HMAC visitor hash
+    process.env.USAGE_METRIC_SALT = "custom-hmac-salt";
+    await rateLimit.recordUsageMetric(fakeReq, {
+      route: "audit_wallet",
+      outcome: "ok",
+      target: "different_salt",
+    });
+    const parsedSalted = JSON.parse(calls[1].body);
+    const pfaddVisitor2 = parsedSalted.find((c) => c[0] === "PFADD")[2];
+    assert.notEqual(pfaddVisitor2, pfaddVisitor1);
+
     await rateLimit.recordUsageMetric(fakeReq, {
       route: "audit_wallet",
       outcome: "blocked_403",
       target: "should_not_appear",
     });
-    assert.equal(fetchCount, 2);
-    const parsedBlocked = JSON.parse(calls[1].body);
+    assert.equal(fetchCount, 3);
+    const parsedBlocked = JSON.parse(calls[2].body);
     assert.equal(
       parsedBlocked.some((c) => c[0] === "ZINCRBY"),
       false
     );
-    assert.equal(calls[1].body.includes("should_not_appear"), false);
+    assert.equal(calls[2].body.includes("should_not_appear"), false);
+
+    // Token-2022 scaledUiAmountConfig parsing selects newMultiplier after effective timestamp
+    const solAccountInspect = await (async () => {
+      const rpcFetch = globalThis.fetch;
+      globalThis.fetch = async () =>
+        new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              value: {
+                executable: false,
+                owner: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+                data: {
+                  parsed: {
+                    type: "mint",
+                    info: {
+                      decimals: 8,
+                      mintAuthority: "S7vYFFWH6BjJyEsdrPQpqpYTqLTrPRK6KW3VwsJuRaS",
+                      freezeAuthority: "S7vYFFWH6BjJyEsdrPQpqpYTqLTrPRK6KW3VwsJuRaS",
+                      extensions: [
+                        {
+                          extension: "scaledUiAmountConfig",
+                          state: {
+                            multiplier: "1.0017",
+                            newMultiplier: "1.00282",
+                            newMultiplierEffectiveTimestamp: 1700000000,
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      try {
+        return await solana.inspectSolanaAccount(
+          "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh"
+        );
+      } finally {
+        globalThis.fetch = rpcFetch;
+      }
+    })();
+    assert.equal(solAccountInspect.tokenExtensions?.scaledUiAmount, true);
+    assert.equal(
+      solAccountInspect.tokenExtensions?.scaledUiAmountMultiplier,
+      1.00282
+    );
 
     globalThis.fetch = async () => new Response("error", { status: 500 });
     await rateLimit.recordUsageMetric(fakeReq, {
@@ -1611,6 +1675,7 @@ test("recordUsageMetric skips when unconfigured, hashes IPs, strips control char
       outcome: "ok",
     });
   } finally {
+    delete process.env.USAGE_METRIC_SALT;
     globalThis.fetch = prevFetch;
     for (const [k, v] of Object.entries(savedEnv)) {
       if (v === undefined) delete process.env[k];

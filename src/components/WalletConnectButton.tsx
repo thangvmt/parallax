@@ -204,7 +204,7 @@ export function WalletConnectButton({
           }
         >
           <Wallet className={isDark ? "h-3.5 w-3.5 text-emerald-300 shrink-0" : "h-3.5 w-3.5 text-[#4F5BFF] shrink-0"} />
-          <span>Connect Wallet</span>
+          <span>Connect<span className="hidden sm:inline"> Wallet</span></span>
           <span
             className={
               isDark

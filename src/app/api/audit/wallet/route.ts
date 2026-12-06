@@ -106,13 +106,11 @@ function classifyRejection(reason: unknown): {
 export async function GET(request: NextRequest) {
   const originCheck = checkSameOriginRequest(request);
   if (!originCheck.allowed) {
-    await recordUsageMetric(request, { route: "audit_wallet", outcome: "blocked_403" });
     return forbiddenOriginResponse();
   }
 
   const rl = checkRateLimit("audit-wallet", getClientIp(request), 15);
   if (!rl.allowed) {
-    await recordUsageMetric(request, { route: "audit_wallet", outcome: "rate_limited" });
     return rateLimitResponse(rl.resetSec);
   }
 
@@ -128,7 +126,7 @@ export async function GET(request: NextRequest) {
     return noStoreJson(
       {
         error:
-          "Running in Zero-Key Demo Mode (3 sample wallets available offline: STONK #10, STONK #6 Human Whale, and FOMO App Relayer). Add COINGECKO_API_KEY to .env.local to replay any arbitrary Solana wallet live.",
+          "Running in Zero-Key Demo Mode (3 sample wallets available offline: Watchlist 10/10, Human Whale, and FOMO App Relayer). Add COINGECKO_API_KEY to .env.local to replay any arbitrary Solana wallet live.",
         mode: "demo",
         demoMode: true,
       },
@@ -146,11 +144,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const usageMetric = recordUsageMetric(request, {
-    route: "audit_wallet",
-    outcome: "ok",
-    target: address,
-  });
+  let metricOutcome: "ok" | "error" = "error";
 
   try {
     const result = await walletCache.getOrRun(address, async () => {
@@ -544,6 +538,7 @@ export async function GET(request: NextRequest) {
       return resp;
     }
 
+    metricOutcome = "ok";
     if (!result.cacheable) {
       return noStoreJson(result.body, 200);
     }
@@ -558,6 +553,10 @@ export async function GET(request: NextRequest) {
       500
     );
   } finally {
-    await usageMetric;
+    await recordUsageMetric(request, {
+      route: "audit_wallet",
+      outcome: metricOutcome,
+      ...(metricOutcome === "ok" ? { target: address } : {}),
+    });
   }
 }

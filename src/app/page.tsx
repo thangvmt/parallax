@@ -9,7 +9,7 @@ import {
 } from "@/lib/reality-index";
 
 const SHOWDOWN_WALLETS = [
-  "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk",
+  "3WxibuvNHxSfMY5mBXfzqmbA3svtKpWBUtCqan33PxJS",
   "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
   "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51",
 ];

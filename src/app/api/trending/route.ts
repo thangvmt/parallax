@@ -77,13 +77,11 @@ const trendingCache = new CoalescedCache<TrendingCachePayload>(10, {
 export async function GET(request: NextRequest) {
   const originCheck = checkSameOriginRequest(request);
   if (!originCheck.allowed) {
-    await recordUsageMetric(request, { route: "trending", outcome: "blocked_403" });
     return forbiddenOriginResponse();
   }
 
   const rl = checkRateLimit("trending", getClientIp(request), 60);
   if (!rl.allowed) {
-    await recordUsageMetric(request, { route: "trending", outcome: "rate_limited" });
     return rateLimitResponse(rl.resetSec);
   }
 
@@ -91,10 +89,7 @@ export async function GET(request: NextRequest) {
     return noStoreJson({ ...getDemoTrending(), mode: "demo", demoMode: true }, 200);
   }
 
-  const usageMetric = recordUsageMetric(request, {
-    route: "trending",
-    outcome: "ok",
-  });
+  let metricOutcome: "ok" | "error" = "error";
 
   try {
     const result = await trendingCache.getOrRun("trending", async () => {
@@ -210,6 +205,7 @@ export async function GET(request: NextRequest) {
       return resp;
     }
 
+    metricOutcome = "ok";
     if (!result.cacheable) {
       return noStoreJson(result.body, 200);
     }
@@ -250,6 +246,9 @@ export async function GET(request: NextRequest) {
       500
     );
   } finally {
-    await usageMetric;
+    await recordUsageMetric(request, {
+      route: "trending",
+      outcome: metricOutcome,
+    });
   }
 }

@@ -46,7 +46,7 @@ const FEATURED_STONK_TOKEN = "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx";
 const FEATURED_LIVE_EQUITY_TOKEN = "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh";
 const FEATURED_DEMO_EQUITY_TOKEN = "Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8";
 const FEATURED_HUMAN_WALLET = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
-const FEATURED_HUMAN_TOP10_WALLET = "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk";
+const FEATURED_HUMAN_TOP10_WALLET = "3WxibuvNHxSfMY5mBXfzqmbA3svtKpWBUtCqan33PxJS";
 const FEATURED_RELAYER_WALLET = "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51";
 const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/i;
 
@@ -120,6 +120,7 @@ export function ParallaxApp({
   const [tokenIsSnapshot, setTokenIsSnapshot] = useState(
     Boolean(initialTokenAudit)
   );
+  const [walletIsSnapshot, setWalletIsSnapshot] = useState(false);
   const [trending, setTrending] = useState<TrendingPoolToken[]>([]);
   const [xrayTraces, setXrayTraces] = useState<ApiXrayTrace[]>(
     initialWallet || initialCompareAddrs.length > 0
@@ -167,6 +168,7 @@ export function ParallaxApp({
   const activeAbortRef = useRef<AbortController | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
+  const tabBtnRefs = useRef<Partial<Record<ActiveTab, HTMLButtonElement | null>>>({});
   const mountedRef = useRef(false);
   const tokenXrayRef = useRef<ApiXrayTrace[]>(
     initialTokenAudit ? initialTokenAudit.xray : []
@@ -319,6 +321,7 @@ export function ParallaxApp({
           setLoading(false);
           walletXrayRef.current = cached.xray;
           setWalletAudit(cached.audit);
+          setWalletIsSnapshot(false);
           setXrayTraces(cached.xray);
           if (pushUrl) {
             syncUrlQuery("wallet", address);
@@ -337,6 +340,7 @@ export function ParallaxApp({
         setTokenIsSnapshot(false);
       } else {
         setWalletAudit(null);
+        setWalletIsSnapshot(false);
       }
       if (pushUrl) {
         syncUrlQuery(targetMode, address);
@@ -371,6 +375,7 @@ export function ParallaxApp({
             walletCacheRef.current.set(address, { audit: wAudit, xray: nextXray });
           }
           setWalletAudit(wAudit);
+          setWalletIsSnapshot(Boolean(json.demoMode || json.mode === "demo"));
         } else {
           tokenXrayRef.current = nextXray;
           setTokenAudit(json.audit as TokenAuditResult);
@@ -433,7 +438,19 @@ export function ParallaxApp({
       }
       setTab("wallet");
       if (!walletAudit) {
-        void executeAudit("wallet", FEATURED_HUMAN_WALLET);
+        const defaultSnap =
+          initialCompareSnapshots?.[FEATURED_HUMAN_TOP10_WALLET] ??
+          initialCompareSnapshots?.[FEATURED_HUMAN_WALLET] ??
+          null;
+        if (defaultSnap) {
+          walletXrayRef.current = defaultSnap.xray;
+          setWalletAudit(defaultSnap.audit);
+          setWalletIsSnapshot(true);
+          setXrayTraces(defaultSnap.xray);
+          syncUrlQuery("wallet", defaultSnap.audit.walletAddress);
+        } else {
+          void executeAudit("wallet", FEATURED_HUMAN_WALLET);
+        }
       } else {
         setXrayTraces(walletXrayRef.current);
         syncUrlQuery("wallet", walletAudit.walletAddress);
@@ -449,6 +466,13 @@ export function ParallaxApp({
       walletAudit,
     ]
   );
+
+  useEffect(() => {
+    const el = tabBtnRefs.current[tab];
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    }
+  }, [tab]);
 
   // Sync live vs demo mode on mount
   useEffect(() => {
@@ -632,6 +656,7 @@ export function ParallaxApp({
             });
           }
           setWalletAudit(wAudit);
+          setWalletIsSnapshot(Boolean(json.demoMode || json.mode === "demo"));
         } else {
           tokenXrayRef.current = nextXray;
           setTokenAudit(json.audit as TokenAuditResult);
@@ -962,7 +987,7 @@ export function ParallaxApp({
                   size={36}
                   className="transition-transform group-hover:scale-105"
                 />
-                <span className="text-base font-extrabold tracking-tight text-white group-hover:text-[#9AA3FF] transition">
+                <span className="hidden min-[430px]:inline text-base font-extrabold tracking-tight text-white group-hover:text-[#9AA3FF] transition">
                   Parallax
                 </span>
               </button>
@@ -990,7 +1015,7 @@ export function ParallaxApp({
                   href="/method"
                   aria-label="Methodology"
                   title="Methodology & Limitations"
-                  className="inline-flex items-center gap-1.5 rounded-xl px-2 sm:px-2.5 py-1.5 hover:bg-white/10 hover:text-white transition-colors"
+                  className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-xl px-2 sm:px-2.5 py-1.5 hover:bg-white/10 hover:text-white transition-colors"
                 >
                   <BookOpen className="h-3.5 w-3.5 text-[#9AA3FF]" />
                   <span className="hidden md:inline">Methodology</span>
@@ -1000,7 +1025,7 @@ export function ParallaxApp({
                   onClick={() => setXrayOpen(true)}
                   aria-label="API Trace"
                   title="Inspect CoinGecko & Solana RPC endpoints"
-                  className="inline-flex items-center gap-1 rounded-xl px-2 sm:px-2.5 py-1.5 hover:bg-white/10 hover:text-white transition-colors"
+                  className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1 rounded-xl px-2 sm:px-2.5 py-1.5 hover:bg-white/10 hover:text-white transition-colors"
                 >
                   <Radar className="h-3.5 w-3.5 text-emerald-300" />
                   <span className="hidden md:inline">
@@ -1075,7 +1100,7 @@ export function ParallaxApp({
             <div ref={searchContainerRef} className="relative">
               <form
                 onSubmit={handleSearchSubmit}
-                className="rounded-2xl bg-white p-2 flex flex-col sm:flex-row gap-2 shadow-[0_20px_48px_rgba(0,0,0,0.34)] ring-1 ring-white/15"
+                className="rounded-2xl bg-white p-2 flex flex-col sm:flex-row gap-2 shadow-[0_20px_48px_rgba(0,0,0,0.34)] ring-1 ring-white/15 focus-within:ring-2 focus-within:ring-[#4F5BFF] transition-shadow"
               >
                 <div className="relative flex-1 flex items-center">
                   {searchLoading ? (
@@ -1128,7 +1153,7 @@ export function ParallaxApp({
                         ? "Paste a Solana wallet/mint, or search BONK, SPCXx..."
                         : "Paste a Solana wallet, classic .sol domain (e.g. toly.sol), mint, or search BONK, NVDAx..."
                     }
-                    className="w-full bg-transparent px-3 py-2.5 font-mono text-xs sm:text-sm text-[#181C2E] placeholder:text-slate-400 focus:outline-none"
+                    className="w-full bg-transparent px-3 py-2.5 font-mono text-xs sm:text-sm text-[#181C2E] placeholder:text-slate-400 focus:outline-none focus-visible:outline-none"
                   />
                 </div>
                 <button
@@ -1371,6 +1396,9 @@ export function ParallaxApp({
               <div className="relative max-w-full">
                 <div className="inline-flex max-w-full items-center rounded-xl bg-white border border-slate-200 p-1 pr-7 sm:pr-1 text-xs font-bold shadow-xs overflow-x-auto scrollbar-none">
                   <button
+                    ref={(el) => {
+                      tabBtnRefs.current.overview = el;
+                    }}
                     type="button"
                     onClick={() => switchTab("overview")}
                     aria-current={tab === "overview" ? "page" : undefined}
@@ -1384,6 +1412,9 @@ export function ParallaxApp({
                     Overview
                   </button>
                   <button
+                    ref={(el) => {
+                      tabBtnRefs.current.compare = el;
+                    }}
                     type="button"
                     onClick={() => switchTab("compare")}
                     aria-current={tab === "compare" ? "page" : undefined}
@@ -1399,6 +1430,9 @@ export function ParallaxApp({
                       : "Compare"}
                   </button>
                   <button
+                    ref={(el) => {
+                      tabBtnRefs.current.wallet = el;
+                    }}
                     type="button"
                     onClick={() => switchTab("wallet")}
                     aria-current={tab === "wallet" ? "page" : undefined}
@@ -1412,6 +1446,9 @@ export function ParallaxApp({
                     Wallet Audit
                   </button>
                   <button
+                    ref={(el) => {
+                      tabBtnRefs.current.token = el;
+                    }}
                     type="button"
                     onClick={() => switchTab("token")}
                     aria-current={tab === "token" ? "page" : undefined}
@@ -1425,6 +1462,9 @@ export function ParallaxApp({
                     Token Top 20
                   </button>
                   <button
+                    ref={(el) => {
+                      tabBtnRefs.current.watchlist = el;
+                    }}
                     type="button"
                     onClick={() => switchTab("watchlist")}
                     aria-current={tab === "watchlist" ? "page" : undefined}
@@ -1438,6 +1478,9 @@ export function ParallaxApp({
                     Watchlist ({initialIndex.cleanHumanWallets.length})
                   </button>
                   <button
+                    ref={(el) => {
+                      tabBtnRefs.current.log = el;
+                    }}
                     type="button"
                     onClick={() => switchTab("log")}
                     aria-current={tab === "log" ? "page" : undefined}
@@ -1700,11 +1743,13 @@ export function ParallaxApp({
                     Solana Reality Index
                   </p>
                   <p className="text-sm font-semibold text-white">
-                    Across {initialIndex.meta.tokensAnalyzed} audited Solana pools,{" "}
+                    Across {initialIndex.meta.tokensAnalyzed} audited Solana pools (Dec 3 snapshot),{" "}
                     <span className="text-amber-300 font-extrabold">
                       {initialIndex.cohorts.all_30.uncopyablePnlPct.toFixed(1)}%
                     </span>{" "}
-                    of Top-20 wallet PnL comes from non-human bots, relayers, or arb flows.
+                    of Top-20 wallet PnL falls outside Parallax&apos;s human-copyable heuristic (bots, relayers, arb, or non-DEX/unbought flows;{" "}
+                    {initialIndex.cohorts.memes_17.uncopyablePnlPct.toFixed(1)}% across{" "}
+                    {initialIndex.cohorts.memes_17.tokenCount} pure memecoins).
                   </p>
                 </div>
 
@@ -1722,7 +1767,7 @@ export function ParallaxApp({
                       {initialIndex.cleanHumanWallets.length}
                     </div>
                     <div className="text-[10px] font-semibold text-slate-300">
-                      Clean Wallets
+                      Watchlist Candidates
                     </div>
                   </div>
                   <button
@@ -1803,6 +1848,10 @@ export function ParallaxApp({
               key={walletAudit.walletAddress}
               audit={walletAudit}
               demoMode={demoMode}
+              isSnapshot={walletIsSnapshot}
+              onRefreshLive={() =>
+                void executeAudit("wallet", walletAudit.walletAddress, true)
+              }
               resolvedDomainLabel={
                 resolvedDomainsByAddress[walletAudit.walletAddress] ?? null
               }

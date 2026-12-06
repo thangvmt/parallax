@@ -13,6 +13,7 @@ import {
   ExternalLink,
   HelpCircle,
   Loader2,
+  RefreshCw,
   Scale,
   Share2,
   ShieldAlert,
@@ -55,6 +56,8 @@ import {
 interface WalletAuditViewProps {
   audit: WalletAuditResult;
   demoMode: boolean;
+  isSnapshot?: boolean;
+  onRefreshLive?: () => void;
   resolvedDomainLabel?: string | null;
   resolvedDomainAt?: string | null;
   onSelectToken: (tokenAddress: string) => void;
@@ -212,9 +215,17 @@ function checkStatusStyle(status: PreBuyCheckStatus) {
   }
 }
 
+function formatSafeSizeApprox(usd: number): string {
+  if (usd < 10) return "<$10";
+  if (usd < 1_000) return `~$${Math.round(usd).toLocaleString("en-US")}`;
+  return `~${formatCompactUsd(usd)}`;
+}
+
 export function WalletAuditView({
   audit,
   demoMode,
+  isSnapshot = false,
+  onRefreshLive,
   resolvedDomainLabel = null,
   resolvedDomainAt = null,
   onSelectToken,
@@ -739,13 +750,29 @@ export function WalletAuditView({
                 </span>
                 <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-300">
                   {audit.fetchedAt
-                    ? demoMode
+                    ? demoMode || isSnapshot
                       ? `Snapshot ${audit.fetchedAt.slice(0, 10)}`
                       : `Fetched ${audit.fetchedAt.slice(11, 16)} UTC`
-                    : demoMode
+                    : demoMode || isSnapshot
                       ? "Snapshot"
                       : "Fetched"}
                 </span>
+                {isSnapshot && !demoMode ? (
+                  <span className="rounded-full border border-amber-400/35 bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200">
+                    Cached Demo Snapshot
+                  </span>
+                ) : null}
+                {isSnapshot && !demoMode && onRefreshLive ? (
+                  <button
+                    type="button"
+                    onClick={onRefreshLive}
+                    title="Fetch live CoinGecko audit for this wallet"
+                    className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-white/8 px-2.5 py-0.5 text-[10px] font-bold text-slate-200 hover:border-[#4F5BFF] hover:text-white transition"
+                  >
+                    <RefreshCw className="h-2.5 w-2.5" />
+                    Refresh Live
+                  </button>
+                ) : null}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <h2 className="font-mono text-lg font-bold text-white">
@@ -760,39 +787,41 @@ export function WalletAuditView({
                     SNS: {resolvedDomainLabel}
                   </span>
                 ) : null}
-                <button
-                  type="button"
-                  onClick={() => void handleCopyWallet()}
-                  className="inline-flex items-center gap-1 rounded bg-white/10 px-2 py-0.5 text-[11px] font-sans font-semibold text-slate-200 hover:bg-white/20"
-                >
-                  {copiedAddr ? (
-                    <Check className="h-3 w-3 text-emerald-300" />
-                  ) : (
-                    <Copy className="h-3 w-3" />
-                  )}
-                  {copiedAddr ? "Copied" : "Copy"}
-                </button>
-                {gmgnWalletUrl ? (
-                  <a
-                    href={gmgnWalletUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="rounded bg-white/10 px-2 py-0.5 text-[11px] font-sans font-bold text-slate-200 hover:bg-white/20"
+                <span className="inline-flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyWallet()}
+                    className="inline-flex items-center gap-1 rounded bg-white/10 px-2 py-0.5 text-[11px] font-sans font-semibold text-slate-200 hover:bg-white/20"
                   >
-                    GMGN
-                  </a>
-                ) : null}
-                {safeAccountUrl ? (
-                  <a
-                    href={safeAccountUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-slate-400 hover:text-white"
-                    title="Open on Solscan"
-                  >
-                    <ExternalLink className="h-4 w-4" />
-                  </a>
-                ) : null}
+                    {copiedAddr ? (
+                      <Check className="h-3 w-3 text-emerald-300" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    {copiedAddr ? "Copied" : "Copy"}
+                  </button>
+                  {gmgnWalletUrl ? (
+                    <a
+                      href={gmgnWalletUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded bg-white/10 px-2 py-0.5 text-[11px] font-sans font-bold text-slate-200 hover:bg-white/20"
+                    >
+                      GMGN
+                    </a>
+                  ) : null}
+                  {safeAccountUrl ? (
+                    <a
+                      href={safeAccountUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-slate-400 hover:text-white inline-flex items-center"
+                      title="Open on Solscan"
+                    >
+                      <ExternalLink className="h-4 w-4" />
+                    </a>
+                  ) : null}
+                </span>
               </div>
             </div>
 
@@ -903,6 +932,11 @@ export function WalletAuditView({
               <div className="text-xs font-semibold text-slate-200 mt-0.5">
                 {audit.verdictLabel}
               </div>
+              {audit.uniqueMeasuredTxCount > 0 ? (
+                <div className="text-[11px] text-slate-300 mt-0.5">
+                  Based on {audit.uniqueMeasuredTxCount} measured swaps
+                </div>
+              ) : null}
               <div className="text-[10px] text-slate-400 mt-0.5">
                 70+ Copyable · 45-69 Caution · &lt;45 Do Not Copy
               </div>
@@ -934,7 +968,7 @@ export function WalletAuditView({
               </div>
               <div className="text-xs font-medium text-slate-300 mt-0.5">
                 {activePresetSampleCount > 0 && activeDragPct !== null
-                  ? `${activePreset.label} Median Modeled (n=${activePresetSampleCount} txs)`
+                  ? `${activePreset.label} Median Modeled (n=${activePresetSampleCount}/${audit.uniqueRecentTxCount} txs${(activePreset.carryForwardCount ?? 0) > 0 && effectiveSideFilter === "all" ? ` · ${activePreset.exactCandleCount ?? 0} exact / ${activePreset.carryForwardCount} carry-fwd` : ""})`
                   : audit.uniqueMeasuredTxCount > 0
                     ? `${activePreset.label} No ${activePreset.label} Candles`
                     : `${activePreset.label} No 1m Candles`}
@@ -1451,7 +1485,7 @@ export function WalletAuditView({
                       {p?.label ?? `+${sec}s`}
                     </div>
                     <div className="text-[11px] font-semibold opacity-80">
-                      {valPct !== null ? `-${valPct.toFixed(1)}%` : "N/A"}
+                      {valPct !== null ? `-${valPct.toFixed(2)}%` : "N/A"}
                     </div>
                   </button>
                 );
@@ -1514,10 +1548,10 @@ export function WalletAuditView({
               )}
               {safeCopySizeUsd !== null ? (
                 <span className="w-full text-[10px] font-semibold text-slate-500">
-                  Est. Max Safe Copy Size (&lt;10% 1m flow):{" "}
+                  Est. Max Safe Copy Size (&lt;=10% 1m flow):{" "}
                   <strong className="font-mono text-[#181C2E]">
                     {safeCopySizeUsd >= 10
-                      ? `~${formatCompactUsd(safeCopySizeUsd)}/order`
+                      ? `${formatSafeSizeApprox(safeCopySizeUsd)}/order`
                       : "<$10/order"}
                   </strong>
                 </span>

@@ -566,22 +566,50 @@ export function TokenAuditView({
                             : "border-slate-200 bg-white text-slate-700"
                       }`}
                     >
-                      Solana vs Global:{" "}
+                      Token vs Composite:{" "}
                       {audit.rwaBenchmark.premiumVsGlobalPct > 0 ? "+" : ""}
                       {audit.rwaBenchmark.premiumVsGlobalPct.toFixed(2)}%
+                      {audit.rwaBenchmark.lastUpdated &&
+                      audit.rwaBenchmark.lastUpdated.length >= 16
+                        ? ` (as of ${audit.rwaBenchmark.lastUpdated.slice(11, 16)} UTC)`
+                        : ""}
                     </span>
                   ) : null}
                 </div>
                 {audit.rwaBenchmark.tokenizedPriceUsd !== null ? (
                   <span className="font-mono font-bold text-[#181C2E]">
-                    Global Index {formatTokenPriceUsd(audit.rwaBenchmark.tokenizedPriceUsd)} ({audit.rwaBenchmark.issuerCount} issuers)
+                    Global Composite {formatTokenPriceUsd(audit.rwaBenchmark.tokenizedPriceUsd)} (
+                    {audit.rwaBenchmark.issuerCount}{" "}
+                    {audit.rwaBenchmark.issuerCount === 1 ? "issuer" : "issuers"}
+                    {typeof audit.rwaBenchmark.tokenListingsCount === "number" &&
+                    audit.rwaBenchmark.tokenListingsCount > audit.rwaBenchmark.issuerCount
+                      ? `, ${audit.rwaBenchmark.tokenListingsCount} listings`
+                      : ""}
+                    )
                   </span>
                 ) : (
                   <span className="font-mono text-[11px] text-slate-600">
-                    {audit.rwaBenchmark.issuerCount} tracked issuers
+                    {audit.rwaBenchmark.issuerCount} tracked{" "}
+                    {audit.rwaBenchmark.issuerCount === 1 ? "issuer" : "issuers"}
                   </span>
                 )}
               </div>
+
+              {audit.rwaBenchmark.scaledUiAmountMultiplier &&
+              audit.rwaBenchmark.adjustedSolanaPriceUsd !== null &&
+              audit.rwaBenchmark.adjustedSolanaPriceUsd !== undefined ? (
+                <div className="rounded-lg border border-indigo-200/70 bg-white px-2.5 py-1.5 text-[11px] text-slate-700 font-mono">
+                  Token-2022 <span className="font-bold text-[#4F5BFF]">scaledUiAmount</span>{" "}
+                  {audit.rwaBenchmark.scaledUiAmountMultiplier.toFixed(4)}x · Adjusted{" "}
+                  <strong className="text-[#181C2E]">
+                    {formatTokenPriceUsd(audit.rwaBenchmark.adjustedSolanaPriceUsd)}
+                  </strong>
+                  {audit.rwaBenchmark.rawPremiumVsGlobalPct !== null &&
+                  audit.rwaBenchmark.rawPremiumVsGlobalPct !== undefined
+                    ? ` (raw spot gap ${audit.rwaBenchmark.rawPremiumVsGlobalPct > 0 ? "+" : ""}${audit.rwaBenchmark.rawPremiumVsGlobalPct.toFixed(2)}%)`
+                    : ""}
+                </div>
+              ) : null}
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
                 {audit.rwaBenchmark.tokenizedVolume24hUsd !== null ? (
@@ -636,6 +664,10 @@ export function TokenAuditView({
               <div className="text-[10px] text-slate-500">
                 Cross-issuer tokenized benchmark via CoinGecko /rwas; not a live NYSE/Nasdaq feed.
               </div>
+            </div>
+          ) : audit.rwaBenchmarkUnavailable ? (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-[11px] text-slate-500">
+              Global RWA composite benchmark temporarily unavailable (fail-open; Solana pool checks remain live).
             </div>
           ) : null}
 

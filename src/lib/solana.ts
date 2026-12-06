@@ -71,6 +71,9 @@ export interface Token2022ExtensionsSummary {
   pausable: boolean;
   defaultAccountStateFrozen: boolean;
   scaledUiAmount: boolean;
+  scaledUiAmountMultiplier?: number | null;
+  scaledUiAmountNewMultiplier?: number | null;
+  scaledUiAmountEffectiveAt?: number | null;
   names: string[];
 }
 
@@ -229,6 +232,9 @@ function parseToken2022Extensions(
   let pausable = false;
   let defaultAccountStateFrozen = false;
   let scaledUiAmount = false;
+  let scaledUiAmountMultiplier: number | null = null;
+  let scaledUiAmountNewMultiplier: number | null = null;
+  let scaledUiAmountEffectiveAt: number | null = null;
   let unreadableCount = 0;
   const names: string[] = [];
 
@@ -298,6 +304,30 @@ function parseToken2022Extensions(
       }
     } else if (extName === "scaledUiAmountConfig") {
       scaledUiAmount = true;
+      const parsePositiveNum = (v: unknown): number | null => {
+        if (typeof v === "number") {
+          return Number.isFinite(v) && v > 0 ? v : null;
+        }
+        if (typeof v === "string" && v.trim().length > 0) {
+          const parsed = Number(v.trim());
+          return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+        }
+        return null;
+      };
+      const curMult = parsePositiveNum(st.multiplier);
+      const nextMult = parsePositiveNum(st.newMultiplier);
+      const effRaw = st.newMultiplierEffectiveTimestamp;
+      const effTs =
+        typeof effRaw === "number" && Number.isFinite(effRaw) && effRaw > 0
+          ? Math.floor(effRaw)
+          : null;
+      scaledUiAmountNewMultiplier = nextMult;
+      scaledUiAmountEffectiveAt = effTs;
+      const nowSec = Math.floor(Date.now() / 1000);
+      scaledUiAmountMultiplier =
+        nextMult !== null && effTs !== null && nowSec >= effTs
+          ? nextMult
+          : curMult ?? nextMult;
     }
   }
 
@@ -330,6 +360,9 @@ function parseToken2022Extensions(
     pausable,
     defaultAccountStateFrozen,
     scaledUiAmount,
+    ...(scaledUiAmountMultiplier !== null ? { scaledUiAmountMultiplier } : {}),
+    ...(scaledUiAmountNewMultiplier !== null ? { scaledUiAmountNewMultiplier } : {}),
+    ...(scaledUiAmountEffectiveAt !== null ? { scaledUiAmountEffectiveAt } : {}),
     names,
   };
 }

@@ -17,8 +17,8 @@ const DEFAULT_BASE_URL = "https://pro-api.coingecko.com/api/v3";
 
 const DEMO_WALLETS = [
   {
-    address: "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk",
-    tag: "Human Trader Candidate (#10 $STONK — Narrow Sample)",
+    address: "3WxibuvNHxSfMY5mBXfzqmbA3svtKpWBUtCqan33PxJS",
+    tag: "Human Trader Candidate (Watchlist · 10/10 Swaps)",
   },
   {
     address: "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",

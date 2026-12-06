@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
 
 interface BucketEntry {
@@ -685,7 +685,7 @@ export type UsageMetricRoute =
   | "tx_verify"
   | "unmask";
 
-export type UsageMetricOutcome = "ok" | "blocked_403" | "rate_limited";
+export type UsageMetricOutcome = "ok" | "error" | "blocked_403" | "rate_limited";
 
 export interface UsageMetricEvent {
   route: UsageMetricRoute;
@@ -710,7 +710,8 @@ export async function recordUsageMetric(
     const cleanUrl = validateUpstashRestUrl(creds.url);
     const nowIso = new Date().toISOString();
     const day = nowIso.slice(0, 10);
-    const visitorHash = createHash("sha256")
+    const hmacKey = process.env.USAGE_METRIC_SALT?.trim() || creds.token;
+    const visitorHash = createHmac("sha256", hmacKey)
       .update(`${day}:${getClientIp(request)}`)
       .digest("hex")
       .slice(0, 12);
@@ -756,7 +757,6 @@ export async function recordUsageMetric(
           outcome: event.outcome,
           country,
           visitor: visitorHash.slice(0, 8),
-          ...(safeTarget ? { target: safeTarget } : {}),
         }),
       ],
       ["LTRIM", recentKey, 0, 99],

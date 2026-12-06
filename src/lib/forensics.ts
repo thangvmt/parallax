@@ -67,6 +67,9 @@ export interface Token2022ExtensionsSummary {
   pausable: boolean;
   defaultAccountStateFrozen: boolean;
   scaledUiAmount: boolean;
+  scaledUiAmountMultiplier?: number | null;
+  scaledUiAmountNewMultiplier?: number | null;
+  scaledUiAmountEffectiveAt?: number | null;
   names: string[];
 }
 
@@ -228,6 +231,7 @@ export interface TokenAuditResult {
   assetProfile?: TokenAssetProfile;
   poolSpread?: CrossPoolSpreadSummary;
   rwaBenchmark?: RwaBenchmarkSummary | null;
+  rwaBenchmarkUnavailable?: boolean;
   preBuyChecks: TokenPreBuyChecks;
   traders: ClassifiedTrader[];
 }
@@ -239,12 +243,16 @@ export interface RwaBenchmarkSummary {
   assetType: string;
   tokenizedPriceUsd: number | null;
   solanaSpotPriceUsd: number | null;
+  adjustedSolanaPriceUsd?: number | null;
+  scaledUiAmountMultiplier?: number | null;
   premiumVsGlobalPct: number | null;
+  rawPremiumVsGlobalPct?: number | null;
   tokenizedVolume24hUsd: number | null;
   tokenizedMarketCapUsd: number | null;
   perpsVolume24hUsd: number | null;
   perpsOpenInterestUsd: number | null;
   issuerCount: number;
+  tokenListingsCount?: number;
   topIssuers: string[];
   lastUpdated: string | null;
 }
@@ -572,7 +580,8 @@ export const RWA_ID_BY_SOLANA_MINT: Record<string, string> = {
  */
 export function buildRwaBenchmarkSummary(
   rwa: RwaAssetResponse | null | undefined,
-  solanaSpotPriceUsd: number | null | undefined
+  solanaSpotPriceUsd: number | null | undefined,
+  scaledUiAmountMultiplier?: number | null
 ): RwaBenchmarkSummary | null {
   if (!rwa || !rwa.id) return null;
 
@@ -592,10 +601,29 @@ export function buildRwaBenchmarkSummary(
       ? solanaSpotPriceUsd
       : null;
 
-  const premiumVsGlobalPct =
-    tokenizedPriceUsd !== null && validSolPrice !== null
-      ? Math.round(((validSolPrice - tokenizedPriceUsd) / tokenizedPriceUsd) * 10_000) / 100
+  const validMultiplier =
+    typeof scaledUiAmountMultiplier === "number" &&
+    Number.isFinite(scaledUiAmountMultiplier) &&
+    scaledUiAmountMultiplier > 0 &&
+    Math.abs(scaledUiAmountMultiplier - 1) > 1e-6
+      ? scaledUiAmountMultiplier
       : null;
+
+  const adjustedSolanaPriceUsd =
+    validSolPrice !== null && validMultiplier !== null
+      ? validSolPrice / validMultiplier
+      : validSolPrice;
+
+  const calcPctGap = (spot: number | null): number | null => {
+    if (tokenizedPriceUsd === null || spot === null) return null;
+    const pct =
+      Math.round(((spot - tokenizedPriceUsd) / tokenizedPriceUsd) * 10_000) /
+      100;
+    return Object.is(pct, -0) ? 0 : pct;
+  };
+
+  const rawPremiumVsGlobalPct = calcPctGap(validSolPrice);
+  const premiumVsGlobalPct = calcPctGap(adjustedSolanaPriceUsd);
 
   const tokens = Array.isArray(rwa.tokens) ? rwa.tokens : [];
   const issuerSet = new Set<string>();
@@ -631,12 +659,20 @@ export function buildRwaBenchmarkSummary(
     assetType: sanitizeDisplayText(rwa.asset_type, "stock", 24),
     tokenizedPriceUsd,
     solanaSpotPriceUsd: validSolPrice,
+    ...(validMultiplier !== null
+      ? {
+          adjustedSolanaPriceUsd,
+          scaledUiAmountMultiplier: validMultiplier,
+          rawPremiumVsGlobalPct,
+        }
+      : {}),
     premiumVsGlobalPct,
     tokenizedVolume24hUsd,
     tokenizedMarketCapUsd,
     perpsVolume24hUsd,
     perpsOpenInterestUsd,
-    issuerCount: tokens.length,
+    issuerCount: issuerSet.size > 0 ? issuerSet.size : tokens.length,
+    tokenListingsCount: tokens.length,
     topIssuers,
     lastUpdated: tmd?.last_updated ?? rwa.last_updated ?? null,
   };
@@ -3194,24 +3230,24 @@ export function evaluateCopySizeCapacity(
     };
   }
 
-  const shareOf1mVolPct =
-    Math.round((copySizeUsd / medianCandleVolumeUsd) * 1000) / 10;
+  const rawSharePct = (copySizeUsd / medianCandleVolumeUsd) * 100;
+  const shareOf1mVolPct = Math.round(rawSharePct * 10) / 10;
 
-  if (shareOf1mVolPct >= 35) {
+  if (rawSharePct >= 35) {
     return {
       status: "exceeds",
       shareOf1mVolPct,
       medianCandleVolumeUsd,
-      headline: `High participation: ${formatParticipationShare(shareOf1mVolPct)} of sampled 1m vol ex-wallet (${formatCompactUsd(medianCandleVolumeUsd)}/min) — linear drag understates impact`,
+      headline: `High participation: ${formatParticipationShare(shareOf1mVolPct)} of sampled 1m vol ex-wallet (${formatCompactUsd(medianCandleVolumeUsd)}/min) · linear drag understates impact`,
     };
   }
 
-  if (shareOf1mVolPct >= 10) {
+  if (rawSharePct > 10) {
     return {
       status: "tight",
       shareOf1mVolPct,
       medianCandleVolumeUsd,
-      headline: `~${Math.round(shareOf1mVolPct)}% of sampled 1m vol ex-wallet (${formatCompactUsd(medianCandleVolumeUsd)}/min) — watch slippage`,
+      headline: `~${Math.round(shareOf1mVolPct)}% of sampled 1m vol ex-wallet (${formatCompactUsd(medianCandleVolumeUsd)}/min) · watch slippage`,
     };
   }
 
@@ -4551,12 +4587,58 @@ export function simulateWalletCopyLatency(params: {
   } else {
     verdictTone =
       copyabilityScore >= 70 ? "green" : copyabilityScore >= 45 ? "amber" : "red";
-    verdictLabel =
-      verdictTone === "green"
-        ? "Copyable Cadence"
-        : verdictTone === "amber"
-          ? "High Latency Friction"
-          : "Uncopyable / High Risk";
+    if (verdictTone === "green") {
+      verdictLabel = "Copyable Cadence";
+    } else if (verdictTone === "amber") {
+      const candidates: Array<{ penalty: number; label: string }> = [
+        {
+          penalty:
+            inboundFundedSymbols.length > 0
+              ? Math.min(30, inboundFundedSymbols.length * 15)
+              : 0,
+          label: "Transfer-Funded Sells · Verify Before Copying",
+        },
+        {
+          penalty: hasBurst ? 25 : 0,
+          label: "Burst Cadence · Verify Before Copying",
+        },
+        {
+          penalty:
+            drag30 !== null && drag30 >= 400
+              ? 22
+              : drag30 !== null && drag30 >= 275
+                ? 10
+                : 0,
+          label: "High Latency Friction",
+        },
+        {
+          penalty: realizedPnlUsd !== null && realizedPnlUsd < 0 ? 20 : 0,
+          label: "Negative Realized PnL · Verify Before Copying",
+        },
+        {
+          penalty: exTop1.isOneHitWonder ? 15 : 0,
+          label: "One-Hit Wonder · Verify Before Copying",
+        },
+        {
+          penalty:
+            balancesStatus === "ok" &&
+            totalPortfolioUsd !== null &&
+            thinLiquidityCount >= 2 &&
+            totalPortfolioUsd >= 100 &&
+            thinLiquidityValueUsd >= totalPortfolioUsd * 0.25
+              ? 10
+              : 0,
+          label: "Thin-LP Exposure · Verify Before Copying",
+        },
+      ];
+      candidates.sort((a, b) => b.penalty - a.penalty);
+      verdictLabel =
+        candidates[0] && candidates[0].penalty > 0
+          ? candidates[0].label
+          : "Caution · Verify Before Copying";
+    } else {
+      verdictLabel = "Uncopyable / High Risk";
+    }
   }
 
   if (flags.length === 0) {

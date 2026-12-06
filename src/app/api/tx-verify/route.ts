@@ -21,13 +21,11 @@ export const maxDuration = 15;
 export async function GET(request: NextRequest) {
   const originCheck = checkSameOriginRequest(request);
   if (!originCheck.allowed) {
-    await recordUsageMetric(request, { route: "tx_verify", outcome: "blocked_403" });
     return forbiddenOriginResponse();
   }
 
   const rl = checkRateLimit("tx-verify", getClientIp(request), 20);
   if (!rl.allowed) {
-    await recordUsageMetric(request, { route: "tx_verify", outcome: "rate_limited" });
     return rateLimitResponse(rl.resetSec);
   }
 
@@ -54,11 +52,7 @@ export async function GET(request: NextRequest) {
     return resp;
   }
 
-  const usageMetric = recordUsageMetric(request, {
-    route: "tx_verify",
-    outcome: "ok",
-    target: rawWallet || txHash.slice(0, 16),
-  });
+  let metricOutcome: "ok" | "error" = "error";
 
   try {
     const startedAt = Date.now();
@@ -70,6 +64,7 @@ export async function GET(request: NextRequest) {
     );
     const latencyMs = Date.now() - startedAt;
 
+    metricOutcome = "ok";
     return noStoreJson(
       {
         verification,
@@ -99,6 +94,12 @@ export async function GET(request: NextRequest) {
     );
   } finally {
     releaseSlot();
-    await usageMetric;
+    await recordUsageMetric(request, {
+      route: "tx_verify",
+      outcome: metricOutcome,
+      ...(metricOutcome === "ok"
+        ? { target: rawWallet || txHash.slice(0, 16) }
+        : {}),
+    });
   }
 }

@@ -69,13 +69,11 @@ const resolveCache = new CoalescedCache<ResolveResult>(500, {
 export async function GET(request: NextRequest) {
   const originCheck = checkSameOriginRequest(request);
   if (!originCheck.allowed) {
-    await recordUsageMetric(request, { route: "resolve", outcome: "blocked_403" });
     return forbiddenOriginResponse();
   }
 
   const rl = checkRateLimit("resolve", getClientIp(request), 30);
   if (!rl.allowed) {
-    await recordUsageMetric(request, { route: "resolve", outcome: "rate_limited" });
     return rateLimitResponse(rl.resetSec);
   }
 
@@ -95,11 +93,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const usageMetric = recordUsageMetric(request, {
-      route: "resolve",
-      outcome: "ok",
-      target: solDomain,
-    });
+    let metricOutcome: "ok" | "error" = "error";
 
     try {
       const snsResult = await resolveCache.getOrRun(`sns:${solDomain}`, async () => {
@@ -254,6 +248,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
+      metricOutcome = "ok";
       return applyCacheHeaders(
         NextResponse.json({
           address: snsResult.resolvedAddress,
@@ -269,7 +264,11 @@ export async function GET(request: NextRequest) {
         120
       );
     } finally {
-      await usageMetric;
+      await recordUsageMetric(request, {
+        route: "resolve",
+        outcome: metricOutcome,
+        ...(metricOutcome === "ok" ? { target: solDomain } : {}),
+      });
     }
   }
 
@@ -302,11 +301,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const usageMetric = recordUsageMetric(request, {
-    route: "resolve",
-    outcome: "ok",
-    target: address,
-  });
+  let metricOutcome: "ok" | "error" = "error";
 
   try {
     const result = await resolveCache.getOrRun(address, async () => {
@@ -409,6 +404,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  metricOutcome = "ok";
   if (result.degraded || result.emptyAccount) {
     return noStoreJson(
       {
@@ -434,6 +430,10 @@ export async function GET(request: NextRequest) {
     600
   );
   } finally {
-    await usageMetric;
+    await recordUsageMetric(request, {
+      route: "resolve",
+      outcome: metricOutcome,
+      ...(metricOutcome === "ok" ? { target: address } : {}),
+    });
   }
 }

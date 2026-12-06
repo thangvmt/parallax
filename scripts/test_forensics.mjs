@@ -2611,6 +2611,12 @@ test("poolFlow1m & evaluateCopySizeCapacity warn when copy size exceeds 1m pool 
   assert.equal(okCap.status, "ok");
   assert.match(okCap.headline, /ex-wallet/i);
 
+  // Exact 10.0% boundary ($100 on $1,000/min = 10.0%) stays "ok" (<=10% safe size alignment)
+  const exactBoundaryCap = evaluateCopySizeCapacity(100, 1000, 3);
+  assert.equal(exactBoundaryCap.status, "ok");
+  const overBoundaryCap = evaluateCopySizeCapacity(101, 1000, 3);
+  assert.equal(overBoundaryCap.status, "tight");
+
   const tightCap = evaluateCopySizeCapacity(100, res.poolFlow1m?.medianCandleVolumeUsd, res.poolFlow1m?.sampleCount);
   assert.equal(tightCap.status, "tight");
 
@@ -3324,8 +3330,15 @@ test("estimateSafeCopySizeUsd, buildRwaBenchmarkSummary, validateRwaAssetPayload
   assert.ok(summary);
   assert.equal(summary.rwaId, "nvidia");
   assert.equal(summary.premiumVsGlobalPct, 0.5);
-  assert.equal(summary.issuerCount, 3);
+  assert.equal(summary.issuerCount, 2);
+  assert.equal(summary.tokenListingsCount, 3);
   assert.deepEqual(summary.topIssuers, ["xStocks", "Ondo Finance"]);
+
+  const scaledSummary = buildRwaBenchmarkSummary(validRwa, 134.37788, 1.00282);
+  assert.ok(scaledSummary);
+  assert.equal(scaledSummary.premiumVsGlobalPct, 0);
+  assert.equal(scaledSummary.rawPremiumVsGlobalPct, 0.28);
+  assert.equal(scaledSummary.scaledUiAmountMultiplier, 1.00282);
 
   assert.equal(
     buildRwaBenchmarkSummary(
@@ -3333,6 +3346,186 @@ test("estimateSafeCopySizeUsd, buildRwaBenchmarkSummary, validateRwaAssetPayload
       10
     ),
     null
+  );
+
+  // Amber verdict label reflects dominant penalty (transfer-funded sells vs latency friction)
+  const amberT0 = Math.floor((Date.now() / 1000 - 3600) / 60) * 60;
+  const amberMint = "TokZec1111111111111111111111111111111111111";
+  const amberMint2 = "TokB111111111111111111111111111111111111111";
+  const amberSol = "So11111111111111111111111111111111111111112";
+  const amberPool = "PoolAmber1111111111111111111111111111111111";
+  const amberPool2 = "PoolAmber211111111111111111111111111111111";
+  const amberWallet = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
+  const amberCandles = Array.from({ length: 70 }, (_, m) => [
+    amberT0 + m * 60,
+    1.0,
+    1.001,
+    0.999,
+    1.0,
+    10_000,
+  ]);
+  const transferAmberAudit = simulateWalletCopyLatency({
+    walletAddress: amberWallet,
+    walletPnl: {
+      data: {
+        id: amberWallet,
+        type: "wallet_pnl",
+        attributes: {
+          wallet_address: amberWallet,
+          total_realized_pnl_usd: "40000",
+          total_unrealized_pnl_usd: "0",
+          win_rate: 60,
+          total_tokens: 8,
+          networks: [],
+          token_stats: [
+            {
+              network: "solana",
+              address: amberMint,
+              name: "ZEC",
+              symbol: "ZEC",
+              decimals: 6,
+              realized_pnl_usd: "15000",
+              unrealized_pnl_usd: "0",
+              average_buy_price_usd: "1",
+              average_sell_price_usd: "1.2",
+              total_buy_count: 5,
+              total_sell_count: 5,
+              total_buy_token_amount: "5000",
+              total_sell_token_amount: "5000",
+              total_buy_usd: "5000",
+              total_sell_usd: "6000",
+            },
+            {
+              network: "solana",
+              address: amberMint2,
+              name: "TOKB",
+              symbol: "TOKB",
+              decimals: 6,
+              realized_pnl_usd: "12000",
+              unrealized_pnl_usd: "0",
+              average_buy_price_usd: "1",
+              average_sell_price_usd: "1.2",
+              total_buy_count: 5,
+              total_sell_count: 5,
+              total_buy_token_amount: "5000",
+              total_sell_token_amount: "5000",
+              total_buy_usd: "5000",
+              total_sell_usd: "6000",
+            },
+            {
+              network: "solana",
+              address: "TokC111111111111111111111111111111111111111",
+              name: "TOKC",
+              symbol: "TOKC",
+              decimals: 6,
+              realized_pnl_usd: "13000",
+              unrealized_pnl_usd: "0",
+              average_buy_price_usd: "1",
+              average_sell_price_usd: "1.2",
+              total_buy_count: 5,
+              total_sell_count: 5,
+              total_buy_token_amount: "5000",
+              total_sell_token_amount: "5000",
+              total_buy_usd: "5000",
+              total_sell_usd: "6000",
+            },
+          ],
+        },
+      },
+    },
+    walletTrades: {
+      data: Array.from({ length: 10 }, (_, idx) => {
+        const useSecond = idx % 2 === 1;
+        const isBuy = idx < 4 || idx === 6 || idx === 8;
+        const mint = useSecond ? amberMint2 : amberMint;
+        const pool = useSecond ? amberPool2 : amberPool;
+        return {
+          id: `tr-amber-${idx}`,
+          type: "trade",
+          attributes: {
+            tx_hash: `txTransferAmber${idx}1111111111111111111111111`,
+            block_number: 100 + idx,
+            block_timestamp: new Date((amberT0 + idx * 180 + 10) * 1000).toISOString(),
+            tx_from_address: amberWallet,
+            kind: isBuy ? "buy" : "sell",
+            volume_in_usd: "500",
+            pool_address: pool,
+            pool_dex: "meteora",
+            from_token_address: isBuy ? amberSol : mint,
+            to_token_address: isBuy ? mint : amberSol,
+            from_token_amount: isBuy ? "5" : "500",
+            to_token_amount: isBuy ? "500" : "5",
+            price_from_in_usd: isBuy ? "100" : "1",
+            price_to_in_usd: isBuy ? "1" : "100",
+            is_anomalous: false,
+          },
+        };
+      }),
+    },
+    walletTransfers: {
+      data: [
+        {
+          id: "xfer-amber-1",
+          type: "transfer",
+          attributes: {
+            tx_hash: "xferIn1111111111111111111111111111111111111",
+            block_timestamp: new Date((amberT0 + 50) * 1000).toISOString(),
+            from_address: "Sender1111111111111111111111111111111111111",
+            to_address: amberWallet,
+            token_address: amberMint,
+            token_symbol: "ZEC",
+            amount: "1000",
+            direction: "in",
+          },
+        },
+        {
+          id: "xfer-amber-2",
+          type: "transfer",
+          attributes: {
+            tx_hash: "xferIn2111111111111111111111111111111111111",
+            block_timestamp: new Date((amberT0 + 60) * 1000).toISOString(),
+            from_address: "Sender1111111111111111111111111111111111111",
+            to_address: amberWallet,
+            token_address: amberMint2,
+            token_symbol: "TOKB",
+            amount: "1000",
+            direction: "in",
+          },
+        },
+      ],
+    },
+    walletBalances: {
+      data: {
+        id: amberWallet,
+        type: "wallet_balance",
+        attributes: { wallet_address: amberWallet, total_value_usd: "0", total_holdings: 0, balances: [] },
+      },
+    },
+    ohlcvByPool: {
+      [amberPool]: {
+        baseAddress: amberMint,
+        candles: amberCandles,
+      },
+      [amberPool2]: {
+        baseAddress: amberMint2,
+        candles: amberCandles,
+      },
+    },
+    sourceStatus: {
+      pnl: "ok",
+      trades: "ok",
+      transfers: "ok",
+      balances: "ok",
+      ohlcvRequested: 2,
+      ohlcvRequestedPools: [amberPool, amberPool2],
+      ohlcvErroredPools: 0,
+      ohlcvSkippedBudget: false,
+    },
+  });
+  assert.equal(transferAmberAudit.verdictTone, "amber");
+  assert.equal(
+    transferAmberAudit.verdictLabel,
+    "Transfer-Funded Sells · Verify Before Copying"
   );
 
   const exportSrc = fs
@@ -3346,9 +3539,35 @@ test("estimateSafeCopySizeUsd, buildRwaBenchmarkSummary, validateRwaAssetPayload
   );
 
   assert.equal(exportLib.escapeCsvCell("=CMD()"), "'=CMD()");
+  assert.equal(exportLib.escapeCsvCell(" =CMD()"), "' =CMD()");
+  assert.equal(exportLib.escapeCsvCell("\t+1"), "'\t+1");
   assert.equal(exportLib.escapeCsvCell("+1+2"), "'+1+2");
   assert.equal(exportLib.escapeCsvCell("-foo"), "'-foo");
   assert.equal(exportLib.escapeCsvCell("@SUM(A1)"), "'@SUM(A1)");
   assert.equal(exportLib.escapeCsvCell(-14.25), "-14.25");
   assert.equal(exportLib.escapeCsvCell('hello, "world"'), '"hello, ""world"""');
+
+  const compareCsv = exportLib.buildCompareCsv(
+    forensics.rankComparedWallets([transferAmberAudit], 30),
+    new Map([[transferAmberAudit.walletAddress, transferAmberAudit]]),
+    30,
+    1000,
+    { mode: "snapshot" }
+  );
+  assert.match(compareCsv, /copy_size_usd,mode,fetched_at,participation_status/);
+  assert.match(compareCsv, /,1000,snapshot,/);
+
+  const compareJson = JSON.parse(
+    exportLib.buildCompareJson(
+      forensics.rankComparedWallets([transferAmberAudit], 30),
+      new Map([[transferAmberAudit.walletAddress, transferAmberAudit]]),
+      30,
+      1000,
+      { mode: "snapshot" }
+    )
+  );
+  assert.equal(compareJson.mode, "snapshot");
+  assert.equal(compareJson.copySizeUsd, 1000);
+  assert.ok(compareJson.entries[0].fetchedAt);
+  assert.ok(compareJson.entries[0].participationStatus);
 });

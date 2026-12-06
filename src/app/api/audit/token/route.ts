@@ -69,7 +69,7 @@ function isValidSharedTokenPayload(value: unknown): value is CachedTokenPayload 
 }
 
 const tokenCache = new CoalescedCache<CachedTokenPayload>(150, {
-  sharedNamespace: "token:v9",
+  sharedNamespace: "token:v10",
   sharedTtlSec: 120,
   validateShared: isValidSharedTokenPayload,
 });
@@ -84,13 +84,11 @@ function isNotFoundLikeError(reason: unknown): boolean {
 export async function GET(request: NextRequest) {
   const originCheck = checkSameOriginRequest(request);
   if (!originCheck.allowed) {
-    await recordUsageMetric(request, { route: "audit_token", outcome: "blocked_403" });
     return forbiddenOriginResponse();
   }
 
   const rl = checkRateLimit("audit-token", getClientIp(request), 20);
   if (!rl.allowed) {
-    await recordUsageMetric(request, { route: "audit_token", outcome: "rate_limited" });
     return rateLimitResponse(rl.resetSec);
   }
 
@@ -114,11 +112,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const usageMetric = recordUsageMetric(request, {
-    route: "audit_token",
-    outcome: "ok",
-    target: address,
-  });
+  let metricOutcome: "ok" | "error" = "error";
 
   try {
     const result = await tokenCache.getOrRun(address, async () => {
@@ -542,41 +536,48 @@ export async function GET(request: NextRequest) {
         });
         audit.safety.tokenDecimals = mintDecimals;
 
+        let rwaFailed = false;
         if (rwaId) {
           if (rwaRes.status === "fulfilled" && rwaRes.value) {
             const validatedRwa = validateRwaAssetPayload(rwaRes.value.data);
             if (validatedRwa) {
               audit.rwaBenchmark = buildRwaBenchmarkSummary(
                 validatedRwa,
-                audit.priceUsd
+                audit.priceUsd,
+                audit.safety.tokenExtensions?.scaledUiAmountMultiplier ?? null
               );
+              audit.rwaBenchmarkUnavailable = false;
               xray.push(
                 toXrayTrace(
                   "RWA Global Benchmark & Perps",
-                  "https://docs.coingecko.com/reference/rwa-id",
+                  "https://docs.coingecko.com/reference/rwas-id",
                   rwaRes.value
                 )
               );
             } else {
               audit.rwaBenchmark = null;
+              audit.rwaBenchmarkUnavailable = true;
+              rwaFailed = true;
               xray.push({
                 label: "RWA Global Benchmark & Perps",
                 endpoint: rwaRes.value.endpoint,
                 latencyMs: rwaRes.value.latencyMs,
                 fetchedAt: rwaRes.value.fetchedAt,
-                docsUrl: "https://docs.coingecko.com/reference/rwa-id",
+                docsUrl: "https://docs.coingecko.com/reference/rwas-id",
                 ok: false,
                 note: "Optional RWA benchmark returned incomplete schema.",
               });
             }
           } else {
             audit.rwaBenchmark = null;
+            audit.rwaBenchmarkUnavailable = true;
+            rwaFailed = true;
             xray.push({
               label: "RWA Global Benchmark & Perps",
               endpoint: `/rwas/${encodeURIComponent(rwaId)}`,
               latencyMs: 0,
               fetchedAt: new Date().toISOString(),
-              docsUrl: "https://docs.coingecko.com/reference/rwa-id",
+              docsUrl: "https://docs.coingecko.com/reference/rwas-id",
               ok: false,
               note: "Optional RWA benchmark temporarily unavailable (fail-open).",
             });
@@ -595,7 +596,7 @@ export async function GET(request: NextRequest) {
           audit.missingSources = missingSources;
         }
 
-        const cacheable = !degraded;
+        const cacheable = !degraded && !rwaFailed;
         return {
           cacheable,
           ttlMs: cacheable ? 60_000 : 0,
@@ -618,6 +619,7 @@ export async function GET(request: NextRequest) {
       return resp;
     }
 
+    metricOutcome = "ok";
     if (!result.cacheable) {
       return noStoreJson(result.body, 200);
     }
@@ -632,6 +634,10 @@ export async function GET(request: NextRequest) {
       500
     );
   } finally {
-    await usageMetric;
+    await recordUsageMetric(request, {
+      route: "audit_token",
+      outcome: metricOutcome,
+      ...(metricOutcome === "ok" ? { target: address } : {}),
+    });
   }
 }

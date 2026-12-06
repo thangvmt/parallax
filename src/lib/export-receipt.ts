@@ -5,6 +5,7 @@ import {
   type WalletCompareRanking,
   derivePoolFlowSummary,
   estimateSafeCopySizeUsd,
+  evaluateCopySizeCapacity,
   formatCompactUsd,
   formatTicker,
   sanitizeDisplayText,
@@ -678,7 +679,7 @@ export function escapeCsvCell(
     return Number.isFinite(value) ? String(value) : "";
   }
   let text = String(value).replace(/\r\n|\r|\n/g, " ");
-  if (/^[=+\-@\t\r]/.test(text)) {
+  if (/^[=+\-@\t\r]/.test(text.trimStart())) {
     text = `'${text}`;
   }
   if (/[",]/.test(text)) {
@@ -793,8 +794,10 @@ export function buildCompareCsv(
   ranking: WalletCompareRanking,
   auditByAddress: Map<string, WalletAuditResult>,
   selectedDelaySec: LatencyPresetSeconds,
-  copySizeUsd: number
+  copySizeUsd: number,
+  options?: { mode?: "live" | "snapshot" }
 ): string {
+  const mode = options?.mode ?? "live";
   const headers = [
     "rank",
     "wallet_address",
@@ -803,6 +806,10 @@ export function buildCompareCsv(
     "base_score",
     "verdict",
     "selected_delay_sec",
+    "copy_size_usd",
+    "mode",
+    "fetched_at",
+    "participation_status",
     "median_drag_pct",
     "est_drag_cost_usd",
     "median_1m_pool_vol_usd",
@@ -819,6 +826,11 @@ export function buildCompareCsv(
     const safeSizeUsd = estimateSafeCopySizeUsd(
       poolFlow?.medianCandleVolumeUsd
     );
+    const capacity = evaluateCopySizeCapacity(
+      copySizeUsd,
+      poolFlow?.medianCandleVolumeUsd,
+      poolFlow?.sampleCount
+    );
     const estCostUsd =
       entry.selectedDelayDragBps !== null
         ? Number(((-copySizeUsd * entry.selectedDelayDragBps) / 10_000).toFixed(2))
@@ -831,6 +843,10 @@ export function buildCompareCsv(
       entry.copyabilityScore ?? "",
       entry.verdictLabel,
       selectedDelaySec,
+      copySizeUsd,
+      mode,
+      audit?.fetchedAt ?? "",
+      capacity.status,
       entry.selectedDelayDragPct ?? "",
       estCostUsd,
       poolFlow?.medianCandleVolumeUsd ?? "",
@@ -849,10 +865,13 @@ export function buildCompareJson(
   ranking: WalletCompareRanking,
   auditByAddress: Map<string, WalletAuditResult>,
   selectedDelaySec: LatencyPresetSeconds,
-  copySizeUsd: number
+  copySizeUsd: number,
+  options?: { mode?: "live" | "snapshot" }
 ): string {
+  const mode = options?.mode ?? "live";
   return JSON.stringify(
     {
+      mode,
       selectedDelaySec,
       copySizeUsd,
       winnerAddress: ranking.winnerAddress,
@@ -860,6 +879,11 @@ export function buildCompareJson(
       entries: ranking.entries.map((entry) => {
         const audit = auditByAddress.get(entry.walletAddress);
         const poolFlow = audit ? derivePoolFlowSummary(audit) : null;
+        const capacity = evaluateCopySizeCapacity(
+          copySizeUsd,
+          poolFlow?.medianCandleVolumeUsd,
+          poolFlow?.sampleCount
+        );
         return {
           rank: entry.rank,
           walletAddress: entry.walletAddress,
@@ -867,6 +891,8 @@ export function buildCompareJson(
           delayAdjustedScore: entry.delayAdjustedScore,
           baseScore: entry.copyabilityScore,
           verdictLabel: entry.verdictLabel,
+          fetchedAt: audit?.fetchedAt ?? null,
+          participationStatus: capacity.status,
           selectedDelayDragPct: entry.selectedDelayDragPct,
           selectedDelayDragBps: entry.selectedDelayDragBps,
           median1mExWalletPoolVolUsd: poolFlow?.medianCandleVolumeUsd ?? null,

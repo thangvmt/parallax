@@ -171,8 +171,8 @@ export default function MethodPage() {
               on that side), extracts each aligned candle&apos;s external
               1-minute USD volume (<code className="font-mono">max(0, ohlcv_list[5] - replay.volumeUsd)</code>),
               and surfaces an estimated <strong>Max Safe Copy Size</strong> (<code className="font-mono">floor(10% of median external 1m pool flow)</code>).
-              When your chosen reference copy size reaches{" "}
-              <code className="font-mono">&gt;= 10%</code> (<em>tight</em>) or{" "}
+              When your chosen reference copy size exceeds{" "}
+              <code className="font-mono">&gt; 10%</code> (<em>tight</em>) or reaches{" "}
               <code className="font-mono">&gt;= 35%</code> (<em>high participation</em>)
               of sampled 1m external pool volume, Parallax warns that linear
               dollar drag understates real price impact. This is a historical
@@ -207,16 +207,86 @@ export default function MethodPage() {
               <code className="font-mono">/actions.json</code> &amp; <code className="font-mono">/api/actions/audit</code> expose a Solana Action/Blink (v2.4) preparing an optional unsigned SPL Memo verdict for external Blink wallets with 0 CoinGecko calls and 0 web-app transaction signing.
             </li>
           </ul>
-          <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-[#F2FCF6] p-3.5 text-xs text-emerald-900">
+            <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-[#F2FCF6] p-3.5 text-xs text-emerald-900">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5" />
             <span>
               <strong>Fail-Closed Coverage Guarantee:</strong> Empty/non-wallet
-              addresses show N/A with zero PASS cards. Swing traders lacking
-              recent 24h swaps are scored at a capped historical tier (&lt;=64
-              amber), and any multi-pool/low-fill wallet with &lt;40% unique
-              transactions matched to 1m OHLCV candles has green status withheld
-              (&lt;=69) with <code className="font-mono">Cache-Control: no-store</code>.
+              addresses show N/A with zero PASS cards. Wallets with 0 recent
+              swaps returned in CoinGecko&apos;s live swap window (but positive
+              lifetime swap history) are scored at a capped historical tier
+              (&lt;=64 amber), and any multi-pool/low-fill wallet with &lt;40%
+              unique transactions matched to 1m OHLCV candles has green status
+              withheld (&lt;=69) with <code className="font-mono">Cache-Control: no-store</code>.
             </span>
+          </div>
+
+          <div className="pt-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+              Copyability Score Formula &amp; Hard Caps (5–98 Scale)
+            </h3>
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-[11px] font-bold text-slate-500">
+                  <tr>
+                    <th className="py-2 px-3">Component / Rule</th>
+                    <th className="py-2 px-3">Condition</th>
+                    <th className="py-2 px-3">Score Impact</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-slate-700">
+                  <tr>
+                    <td className="py-1.5 px-3 font-semibold">Baseline</td>
+                    <td className="py-1.5 px-3">Valid non-empty Solana wallet with swap history</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-[#181C2E]">82 pts</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3 font-semibold">Win Rate &amp; Positive Ex-Top1</td>
+                    <td className="py-1.5 px-3">Lifetime win rate &gt;= 55% and realized PnL &gt; 0</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-emerald-700">+8 pts</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3 font-semibold">Transfer-Funded Sells</td>
+                    <td className="py-1.5 px-3">Sold tokens received via transfer rather than DEX buy</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-amber-700">-30 pts</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3 font-semibold">Burst Execution Cadence</td>
+                    <td className="py-1.5 px-3">6+ distinct swap txs inside 2 minutes</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-amber-700">-25 pts</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3 font-semibold">Modeled +30s Fill Drag</td>
+                    <td className="py-1.5 px-3">Median +30s drag &gt;= 400 bps (severe) / &gt;= 275 bps (elevated)</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-rose-700">-22 / -10 pts</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3 font-semibold">One-Hit Wonder</td>
+                    <td className="py-1.5 px-3">&gt;= 70% of positive sampled profits in 1 token</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-amber-700">-15 pts</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3 font-semibold">Low-LP Holdings Exposure</td>
+                    <td className="py-1.5 px-3">&gt;= 25% of priced holdings in &lt;$10K LP pools</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-amber-700">-10 pts</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3 font-semibold">App Relayer / Bot Caps</td>
+                    <td className="py-1.5 px-3">Shared FOMO relayer vs HFT / multi-pool bot</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-rose-700">Cap &lt;= 12 / &lt;= 20 (Red)</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3 font-semibold">Historical-Only / Partial Coverage</td>
+                    <td className="py-1.5 px-3">0 recent swaps vs incomplete OHLCV/upstream coverage</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-amber-700">Cap &lt;= 64 / &lt;= 69 (Amber)</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3 font-semibold">Narrow Sample / Neg Ex-Top1</td>
+                    <td className="py-1.5 px-3">Thin recent sample (&lt;10 tx / &lt;3 toks) or ex-Top1 &lt;= 0</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-amber-700">Cap &lt;= 68 (Amber; Final clamp 5–98)</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </section>
 
@@ -358,7 +428,7 @@ export default function MethodPage() {
               issuer <code className="font-mono">permanentDelegate</code>,{" "}
               <code className="font-mono">pausableConfig</code>,{" "}
               <code className="font-mono">transferHook</code>, and{" "}
-              <code className="font-mono">scaledUiAmountConfig</code> extensions.
+              <code className="font-mono">scaledUiAmountConfig</code> extensions (scaled UI multiplier normalized on RWA comparisons). When <code className="font-mono">scaledUiAmountConfig</code> has an active multiplier &gt; 1, Parallax divides Solana spot price by that multiplier before comparing against CoinGecko&apos;s <code className="font-mono">/rwas/&#123;id&#125;</code> composite.
             </li>
             <li>
               • <strong>Jupiter Two-Quote Round-Trip Estimates:</strong> Combines two independent Swap v1 quotes (<code className="font-mono">USDC -&gt; token</code> and <code className="font-mono">token -&gt; USDC</code>, feeding expected buy output into the sell quote). The estimate is non-atomic and excludes priority fees, Jito tips, slippage tolerance, and Token-2022 transfer fees.
@@ -389,7 +459,7 @@ export default function MethodPage() {
             metering + server-side Redis response caching behind Same-Origin,{" "}
             <code className="font-mono">private, max-age</code> cache headers on
             healthy live responses, strict <code className="font-mono">no-store</code>{" "}
-            on demo, error &amp; degraded paths, and CSP/security headers.
+            on demo, error &amp; degraded paths, keyed-HMAC anonymized route telemetry (completed API calls only; zero telemetry writes on blocked/rate-limited traffic and zero search queries persisted), and CSP/security headers.
           </p>
         </section>
       </main>

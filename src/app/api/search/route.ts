@@ -96,13 +96,11 @@ function poolRankScore(item: SearchTokenItem): number {
 export async function GET(request: NextRequest) {
   const originCheck = checkSameOriginRequest(request);
   if (!originCheck.allowed) {
-    await recordUsageMetric(request, { route: "search", outcome: "blocked_403" });
     return forbiddenOriginResponse();
   }
 
   const rl = checkRateLimit("search", getClientIp(request), 45);
   if (!rl.allowed) {
-    await recordUsageMetric(request, { route: "search", outcome: "rate_limited" });
     return rateLimitResponse(rl.resetSec);
   }
 
@@ -150,11 +148,7 @@ export async function GET(request: NextRequest) {
   }
 
   const cacheKey = cleanQ.toLowerCase();
-  const usageMetric = recordUsageMetric(request, {
-    route: "search",
-    outcome: "ok",
-    target: cleanQ,
-  });
+  let metricOutcome: "ok" | "error" = "error";
 
   try {
     const result = await searchCache.getOrRun(cacheKey, async () => {
@@ -420,6 +414,7 @@ export async function GET(request: NextRequest) {
       return resp;
     }
 
+    metricOutcome = "ok";
     if (!result.cacheable) {
       return noStoreJson(result.body, 200);
     }
@@ -460,6 +455,9 @@ export async function GET(request: NextRequest) {
       500
     );
   } finally {
-    await usageMetric;
+    await recordUsageMetric(request, {
+      route: "search",
+      outcome: metricOutcome,
+    });
   }
 }

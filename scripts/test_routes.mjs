@@ -2493,3 +2493,227 @@ test("/actions.json & /api/actions/audit restrict Blink Memo tx strictly to veri
     globalThis.fetch = prevFetch;
   }
 });
+
+test("NVDAx audit applies scaledUiAmountConfig, deduplicates RWA issuers, fails open on 503 /rwas, and skips Redis telemetry on 403/429", async () => {
+  const prevKey = process.env.COINGECKO_API_KEY;
+  const prevRedisUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const prevRedisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  const prevVercel = process.env.VERCEL;
+  const prevFetch = globalThis.fetch;
+
+  const NVDAX_MINT = "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh";
+  const NVDAX_FAILOPEN_MINT = "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB";
+  const redisPipelineCalls = [];
+  let failOpenRwa = false;
+
+  process.env.COINGECKO_API_KEY = "rwa-route-test-key";
+  process.env.UPSTASH_REDIS_REST_URL = "https://example-redis.upstash.io";
+  process.env.UPSTASH_REDIS_REST_TOKEN = "test-redis-token";
+  process.env.VERCEL = "1";
+
+  const mockAuditFetch = async (url, init) => {
+    const u = String(url);
+    if (u.startsWith("https://example-redis.upstash.io")) {
+      redisPipelineCalls.push({ url: u, body: String(init?.body ?? "") });
+      return jsonRes([]);
+    }
+    if (u.includes("/onchain/networks/solana/tokens/") && !u.includes("/info") && !u.includes("/top_")) {
+      return jsonRes({
+        data: {
+          id: "solana_nvdax",
+          type: "token",
+          attributes: {
+            address: NVDAX_MINT,
+            name: "NVIDIA xStock",
+            symbol: "NVDAx",
+            decimals: 8,
+            price_usd: "134.59",
+            market_cap_usd: "24000000",
+            total_reserve_in_usd: "2200000",
+            volume_usd: { h24: "4100000" },
+          },
+        },
+        included: [
+          {
+            id: "solana_pool_1",
+            type: "pool",
+            attributes: {
+              address: POOL_ADDR,
+              name: "NVDAx / USDC",
+              reserve_in_usd: "2200000",
+              volume_usd: { h24: "4100000" },
+              base_token_price_usd: "134.59",
+              pool_created_at: "2026-06-01T00:00:00Z",
+            },
+            relationships: {
+              dex: { data: { id: "raydium" } },
+              base_token: { data: { id: `solana_${NVDAX_MINT}` } },
+              quote_token: { data: { id: "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" } },
+            },
+          },
+        ],
+      });
+    }
+    if (u.includes("/info")) {
+      return jsonRes({
+        data: {
+          id: "info_1",
+          type: "token_info",
+          attributes: { symbol: "NVDAx", name: "NVIDIA xStock", gt_score: 91 },
+        },
+      });
+    }
+    if (u.includes("/top_holders")) {
+      return jsonRes({
+        data: { id: "h1", type: "top_holders", attributes: { holders: [] } },
+      });
+    }
+    if (u.includes("/top_traders")) {
+      return jsonRes({
+        data: { id: "t1", type: "top_traders", attributes: { traders: [] } },
+      });
+    }
+    if (u.includes("/trades")) {
+      return jsonRes({ data: [] });
+    }
+    if (u.includes("/search/pools")) {
+      return jsonRes({ data: [], included: [] });
+    }
+    if (u.includes("/rwas/")) {
+      if (failOpenRwa) {
+        return jsonRes({ error: "upstream outage" }, 503);
+      }
+      return jsonRes({
+        id: "nvidia",
+        name: "NVIDIA",
+        symbol: "NVDA",
+        asset_type: "stock",
+        tokenized_market_data: {
+          current_price: 134.2116,
+          market_cap: 350000000,
+          total_volume: 95000000,
+          last_updated: "2026-12-06T09:15:00Z",
+        },
+        perps_market_data: { volume_24h: 1900000000, open_interest_24h: 840000000 },
+        tokens: [
+          { id: "nvda-xstock", issuer_details: { id: "xstocks", name: "xStocks" } },
+          { id: "nvda-ondo", issuer_details: { id: "ondo", name: "Ondo Finance" } },
+          { id: "nvda-dup", issuer_details: { id: "xstocks", name: "xStocks" } },
+        ],
+      });
+    }
+    // Solana RPC getAccountInfo returning scaledUiAmountConfig
+    const reqBody = JSON.parse(String(init?.body ?? "{}"));
+    if (reqBody.method === "getAccountInfo") {
+      return jsonRes({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          value: {
+            executable: false,
+            owner: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+            data: {
+              parsed: {
+                type: "mint",
+                info: {
+                  decimals: 8,
+                  mintAuthority: "S7vYFFWH6BjJyEsdrPQpqpYTqLTrPRK6KW3VwsJuRaS",
+                  freezeAuthority: "S7vYFFWH6BjJyEsdrPQpqpYTqLTrPRK6KW3VwsJuRaS",
+                  extensions: [
+                    {
+                      extension: "scaledUiAmountConfig",
+                      state: {
+                        multiplier: "1.0017",
+                        newMultiplier: "1.00282",
+                        newMultiplierEffectiveTimestamp: 1700000000,
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      });
+    }
+    return jsonRes({ jsonrpc: "2.0", id: 1, result: { value: [] } });
+  };
+
+  globalThis.fetch = mockAuditFetch;
+
+  try {
+    // 1. Blocked 403 and rate-limited 429 must NEVER write telemetry to Redis /pipeline
+    const blockedRes = await tokenRoute.GET(
+      makeMockRequest(`https://parallax.tatthang.io/api/audit/token?address=${NVDAX_MINT}`, "203.0.113.210", {
+        origin: "https://evil.example.com",
+        host: "parallax.tatthang.io",
+      })
+    );
+    assert.equal(blockedRes.status, 403);
+    assert.equal(redisPipelineCalls.filter((c) => c.url.includes("/pipeline")).length, 0);
+
+    // Trigger per-IP rate limit on 21st request to trending from fresh IP without writing rate_limited telemetry
+    for (let i = 0; i < 60; i += 1) {
+      const r = await trendingRoute.GET(
+        makeMockRequest("https://parallax.tatthang.io/api/trending", "203.0.113.211", {
+          origin: "https://parallax.tatthang.io",
+          host: "parallax.tatthang.io",
+        })
+      );
+      if (r.status === 429) break;
+    }
+    const callsBefore429 = redisPipelineCalls.filter((c) => c.url.includes("/pipeline")).length;
+    const rlRes = await trendingRoute.GET(
+      makeMockRequest("https://parallax.tatthang.io/api/trending", "203.0.113.211", {
+        origin: "https://parallax.tatthang.io",
+        host: "parallax.tatthang.io",
+      })
+    );
+    assert.equal(rlRes.status, 429);
+    const callsAfter429 = redisPipelineCalls.filter((c) => c.url.includes("/pipeline")).length;
+    assert.equal(callsAfter429, callsBefore429);
+
+    // 2. NVDAx success with scaledUiAmountConfig + deduplicated issuers + rwas-id docs URL
+    failOpenRwa = false;
+    const okRes = await tokenRoute.GET(
+      makeMockRequest(`https://parallax.tatthang.io/api/audit/token?address=${NVDAX_MINT}`, "203.0.113.212", {
+        origin: "https://parallax.tatthang.io",
+        host: "parallax.tatthang.io",
+      })
+    );
+    assert.equal(okRes.status, 200);
+    const okJson = await okRes.json();
+    assert.equal(okJson.audit.rwaBenchmark.issuerCount, 2);
+    assert.equal(okJson.audit.rwaBenchmark.tokenListingsCount, 3);
+    assert.equal(okJson.audit.rwaBenchmark.scaledUiAmountMultiplier, 1.00282);
+    assert.equal(okJson.audit.rwaBenchmark.premiumVsGlobalPct, 0);
+    assert.equal(okJson.audit.rwaBenchmark.rawPremiumVsGlobalPct, 0.28);
+    assert.equal(okJson.audit.rwaBenchmarkUnavailable, false);
+    const rwaTrace = okJson.xray.find((t) => String(t.label).includes("RWA Global Benchmark"));
+    assert.equal(rwaTrace?.docsUrl, "https://docs.coingecko.com/reference/rwas-id");
+
+    // 3. RWA 503 fail-open returns HTTP 200 with rwaBenchmarkUnavailable=true and Cache-Control: no-store
+    failOpenRwa = true;
+    const foRes = await tokenRoute.GET(
+      makeMockRequest(`https://parallax.tatthang.io/api/audit/token?address=${NVDAX_FAILOPEN_MINT}`, "203.0.113.213", {
+        origin: "https://parallax.tatthang.io",
+        host: "parallax.tatthang.io",
+      })
+    );
+    assert.equal(foRes.status, 200);
+    assert.equal(foRes.headers.get("cache-control"), "no-store");
+    const foJson = await foRes.json();
+    assert.equal(foJson.audit.rwaBenchmark, null);
+    assert.equal(foJson.audit.rwaBenchmarkUnavailable, true);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
+    else process.env.COINGECKO_API_KEY = prevKey;
+    if (prevRedisUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+    else process.env.UPSTASH_REDIS_REST_URL = prevRedisUrl;
+    if (prevRedisToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    else process.env.UPSTASH_REDIS_REST_TOKEN = prevRedisToken;
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
+  }
+});

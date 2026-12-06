@@ -21,13 +21,11 @@ export const maxDuration = 15;
 export async function GET(request: NextRequest) {
   const originCheck = checkSameOriginRequest(request);
   if (!originCheck.allowed) {
-    await recordUsageMetric(request, { route: "unmask", outcome: "blocked_403" });
     return forbiddenOriginResponse();
   }
 
   const rl = checkRateLimit("unmask", getClientIp(request), 10);
   if (!rl.allowed) {
-    await recordUsageMetric(request, { route: "unmask", outcome: "rate_limited" });
     return rateLimitResponse(rl.resetSec);
   }
 
@@ -64,11 +62,7 @@ export async function GET(request: NextRequest) {
     return resp;
   }
 
-  const usageMetric = recordUsageMetric(request, {
-    route: "unmask",
-    outcome: "ok",
-    target: relayer,
-  });
+  let metricOutcome: "ok" | "error" = "error";
 
   try {
     const startedAt = Date.now();
@@ -86,6 +80,7 @@ export async function GET(request: NextRequest) {
     ).length;
     const validTransportCount = results.filter((r) => !r.rpcErrored).length;
 
+    metricOutcome = "ok";
     return noStoreJson(
       {
         relayer,
@@ -111,6 +106,10 @@ export async function GET(request: NextRequest) {
     );
   } finally {
     releaseSlot();
-    await usageMetric;
+    await recordUsageMetric(request, {
+      route: "unmask",
+      outcome: metricOutcome,
+      ...(metricOutcome === "ok" ? { target: relayer } : {}),
+    });
   }
 }

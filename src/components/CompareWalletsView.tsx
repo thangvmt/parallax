@@ -47,7 +47,7 @@ import {
 } from "@/lib/export-receipt";
 
 const LIVE_SHOWDOWN_WALLETS = [
-  "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk",
+  "3WxibuvNHxSfMY5mBXfzqmbA3svtKpWBUtCqan33PxJS",
   "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
   "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51",
 ];
@@ -129,6 +129,12 @@ function formatDragDollarCost(copySizeUsd: number, dragBps: number | null): stri
   const cost = (copySizeUsd * dragBps) / 10_000;
   if (cost >= 10) return `-$${Math.round(cost).toLocaleString("en-US")}`;
   return `-$${cost.toFixed(2)}`;
+}
+
+function formatSafeSizeApprox(usd: number): string {
+  if (usd < 10) return "<$10";
+  if (usd < 1_000) return `~$${Math.round(usd).toLocaleString("en-US")}`;
+  return `~${formatCompactUsd(usd)}`;
 }
 
 function checkStatusBadge(status: PreBuyCheckStatus) {
@@ -791,18 +797,41 @@ export function CompareWalletsView({
     () => estimateSafeCopySizeUsd(winnerPoolFlow?.medianCandleVolumeUsd),
     [winnerPoolFlow]
   );
+  const winnerCapacity = useMemo(
+    () =>
+      winnerAudit
+        ? evaluateCopySizeCapacity(
+            copySizeUsd,
+            winnerPoolFlow?.medianCandleVolumeUsd,
+            winnerPoolFlow?.sampleCount
+          )
+        : null,
+    [winnerAudit, copySizeUsd, winnerPoolFlow]
+  );
 
   const minMeasuredDragBps = useMemo(() => {
     let minVal: number | null = null;
     for (const entry of ranking.entries) {
-      if (entry.eligibleWinner && entry.selectedDelayDragBps !== null) {
-        if (minVal === null || entry.selectedDelayDragBps < minVal) {
-          minVal = entry.selectedDelayDragBps;
-        }
+      if (!entry.eligibleWinner || entry.selectedDelayDragBps === null) {
+        continue;
+      }
+      const audit = auditByAddress.get(entry.walletAddress);
+      const activePreset = audit?.latencyPresets.find(
+        (p) => p.delaySec === selectedDelaySec
+      );
+      const minRequiredSample =
+        entry.uniqueMeasuredTxCount > 0
+          ? Math.ceil(entry.uniqueMeasuredTxCount * 0.6)
+          : 1;
+      if (activePreset && activePreset.modeledCount < minRequiredSample) {
+        continue;
+      }
+      if (minVal === null || entry.selectedDelayDragBps < minVal) {
+        minVal = entry.selectedDelayDragBps;
       }
     }
     return minVal;
-  }, [ranking.entries]);
+  }, [ranking.entries, auditByAddress, selectedDelaySec]);
 
   const maxChartDragPct = useMemo(() => {
     let peak = BASE_EXECUTION_FEE_BPS / 100;
@@ -905,7 +934,8 @@ export function CompareWalletsView({
       ranking,
       auditByAddress,
       selectedDelaySec,
-      copySizeUsd
+      copySizeUsd,
+      { mode: isShowingSnapshot || demoMode ? "snapshot" : "live" }
     );
     downloadTextFile(csv, "parallax-compare-matrix.csv");
   }
@@ -916,7 +946,8 @@ export function CompareWalletsView({
       ranking,
       auditByAddress,
       selectedDelaySec,
-      copySizeUsd
+      copySizeUsd,
+      { mode: isShowingSnapshot || demoMode ? "snapshot" : "live" }
     );
     void copyText(json, "compare-json");
   }
@@ -960,7 +991,8 @@ export function CompareWalletsView({
                 type="button"
                 onClick={handleRefreshLive}
                 disabled={loading}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#3E4AE8] disabled:opacity-50 transition"
+                title="Fetches live CoinGecko data across loaded wallet slots"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#4F5BFF] hover:text-[#4F5BFF] disabled:opacity-50 transition"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 Refresh Live Data
@@ -973,7 +1005,7 @@ export function CompareWalletsView({
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-600 hover:text-white disabled:opacity-50 transition"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              {demoMode ? "Load Demo Example" : "Load 3-Wallet Example"}
+              {demoMode ? "Load Demo Showdown" : "Load 3-Wallet Showdown"}
             </button>
             {activeAddresses.length >= 2 ? (
               <button
@@ -1211,9 +1243,7 @@ export function CompareWalletsView({
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-4 py-2 text-xs font-bold text-white hover:bg-[#3E4AE8] transition"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            {demoMode
-              ? "Run Demo Showdown (Human Whale vs Relayer)"
-              : "Run $STONK Showdown (#10 vs #6 vs Relayer)"}
+            {demoMode ? "Run Demo Showdown" : "Run 3-Wallet Showdown"}
           </button>
         </section>
       ) : null}
@@ -1238,10 +1268,26 @@ export function CompareWalletsView({
             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-                    <Trophy className="h-3.5 w-3.5" />
-                    Top Copyable Pick at {selectedDelayLabel}
-                  </span>
+                  {winnerCapacity?.status === "exceeds" ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      Top Quality Candidate · Copyable up to{" "}
+                      {winnerSafeCopySizeUsd !== null
+                        ? `${formatSafeSizeApprox(winnerSafeCopySizeUsd)}/order`
+                        : "<$10/order"}
+                    </span>
+                  ) : winnerCapacity?.status === "tight" ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      Top Copyable Pick · Size-Constrained at $
+                      {copySizeUsd.toLocaleString("en-US")}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                      <Trophy className="h-3.5 w-3.5" />
+                      Top Copyable Pick at {selectedDelayLabel}
+                    </span>
+                  )}
                   <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-slate-200">
                     {winnerAudit.verdictLabel}
                   </span>
@@ -1275,11 +1321,21 @@ export function CompareWalletsView({
               <div className="flex flex-wrap items-center gap-5 shrink-0">
                 <div>
                   <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                    Score ({selectedDelayLabel})
+                    Copyability Score
                   </div>
                   <div className="text-2xl font-extrabold text-emerald-300">
                     {winnerEntry.delayAdjustedScore ?? winnerEntry.copyabilityScore ?? "N/A"}
                     <span className="text-sm text-slate-400">/100</span>
+                    {winnerEntry.delayAdjustedScore !== null &&
+                    winnerEntry.copyabilityScore !== null &&
+                    winnerEntry.delayAdjustedScore !== winnerEntry.copyabilityScore ? (
+                      <span className="ml-1.5 text-xs font-semibold text-slate-400">
+                        (base {winnerEntry.copyabilityScore})
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-400">
+                    n={winnerEntry.uniqueMeasuredTxCount} measured swaps
                   </div>
                 </div>
                 <div>
@@ -1291,12 +1347,23 @@ export function CompareWalletsView({
                       ? `-${winnerEntry.selectedDelayDragPct.toFixed(2)}%`
                       : "N/A"}
                   </div>
-                  <div className="text-[11px] font-mono text-slate-300">
+                  <div
+                    className={`text-[11px] font-mono ${
+                      winnerCapacity?.status === "exceeds"
+                        ? "text-amber-300"
+                        : "text-slate-300"
+                    }`}
+                  >
                     {formatDragDollarCost(
                       copySizeUsd,
                       winnerEntry.selectedDelayDragBps
                     )}{" "}
                     on ${copySizeUsd.toLocaleString("en-US")}
+                    {winnerCapacity?.status === "exceeds"
+                      ? ` (exceeds 1m flow · ${formatParticipationShare(winnerCapacity.shareOf1mVolPct)})`
+                      : winnerCapacity?.status === "tight"
+                        ? ` (~${Math.round(winnerCapacity.shareOf1mVolPct ?? 0)}% of 1m flow)`
+                        : ""}
                   </div>
                 </div>
                 <div>
@@ -1313,12 +1380,10 @@ export function CompareWalletsView({
                       Max Safe Size
                     </div>
                     <div className="text-2xl font-extrabold text-white">
-                      {winnerSafeCopySizeUsd >= 10
-                        ? `~${formatCompactUsd(winnerSafeCopySizeUsd)}`
-                        : "<$10"}
+                      {formatSafeSizeApprox(winnerSafeCopySizeUsd)}
                     </div>
                     <div className="text-[11px] font-mono text-slate-400">
-                      &lt;10% of 1m vol
+                      &lt;=10% of 1m vol
                     </div>
                   </div>
                 ) : null}
@@ -1599,39 +1664,46 @@ export function CompareWalletsView({
 
                 {/* Legend Strip */}
                 <div className="flex flex-wrap items-center gap-3">
-                  {walletCurves.map((c) => (
-                    <div
-                      key={c.entry.walletAddress}
-                      className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs ${c.color.border} ${c.color.lightBg}`}
-                    >
-                      <span
-                        className="h-2.5 w-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: c.color.stroke }}
-                      />
-                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-                        {c.color.label}
-                      </span>
-                      <span className="font-mono font-bold text-[#181C2E]">
-                        {shortAddr(c.entry.walletAddress)}
-                      </span>
-                      <span className="font-bold text-slate-600">
-                        ({c.entry.delayAdjustedScore ?? c.entry.copyabilityScore ?? "N/A"}/100)
-                      </span>
-                      <span className="font-mono text-[11px] text-slate-500">
-                        {c.hasCurve
-                          ? `n=${c.entry.uniqueMeasuredTxCount}/${c.entry.uniqueRecentTxCount} txs · ${
-                              c.entry.selectedDelayDragPct !== null
-                                ? `-${c.entry.selectedDelayDragPct.toFixed(2)}%`
-                                : `${selectedDelayLabel} N/A`
-                            }${
-                              c.missingHorizons.length > 0
-                                ? ` · ${c.missingHorizons.map((h) => formatDelayLabel(h)).join("/")} N/A`
-                                : ""
-                            }`
-                          : "No 1m OHLCV candles"}
-                      </span>
-                    </div>
-                  ))}
+                  {walletCurves.map((c) => {
+                    const activePreset = c.audit.latencyPresets.find(
+                      (p) => p.delaySec === selectedDelaySec
+                    );
+                    const activeCount =
+                      activePreset?.modeledCount ?? c.entry.uniqueMeasuredTxCount;
+                    return (
+                      <div
+                        key={c.entry.walletAddress}
+                        className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs ${c.color.border} ${c.color.lightBg}`}
+                      >
+                        <span
+                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: c.color.stroke }}
+                        />
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                          {c.color.label}
+                        </span>
+                        <span className="font-mono font-bold text-[#181C2E]">
+                          {shortAddr(c.entry.walletAddress)}
+                        </span>
+                        <span className="font-bold text-slate-600">
+                          ({c.entry.delayAdjustedScore ?? c.entry.copyabilityScore ?? "N/A"}/100)
+                        </span>
+                        <span className="font-mono text-[11px] text-slate-500">
+                          {c.hasCurve
+                            ? `n=${activeCount}/${c.entry.uniqueRecentTxCount} txs · ${
+                                c.entry.selectedDelayDragPct !== null
+                                  ? `-${c.entry.selectedDelayDragPct.toFixed(2)}%`
+                                  : `${selectedDelayLabel} N/A`
+                              }${
+                                c.missingHorizons.length > 0
+                                  ? ` · ${c.missingHorizons.map((h) => formatDelayLabel(h)).join("/")} N/A`
+                                  : ""
+                              }`
+                            : "No 1m OHLCV candles"}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -1830,6 +1902,18 @@ export function CompareWalletsView({
                   </td>
                   {ranking.entries.map((entry) => {
                     const audit = auditByAddress.get(entry.walletAddress)!;
+                    const activePreset = audit.latencyPresets.find(
+                      (p) => p.delaySec === selectedDelaySec
+                    );
+                    const activeCount =
+                      activePreset?.modeledCount ?? entry.uniqueMeasuredTxCount;
+                    const minRequiredSample =
+                      entry.uniqueMeasuredTxCount > 0
+                        ? Math.ceil(entry.uniqueMeasuredTxCount * 0.6)
+                        : 1;
+                    const horizonShrunk =
+                      entry.uniqueMeasuredTxCount > 0 &&
+                      activeCount < entry.uniqueMeasuredTxCount;
                     const sideStats = resolvePresetSideStats(audit, selectedDelaySec);
                     const poolFlow = derivePoolFlowSummary(audit);
                     const capacity = evaluateCopySizeCapacity(
@@ -1840,6 +1924,7 @@ export function CompareWalletsView({
                     const isLowest =
                       minMeasuredDragBps !== null &&
                       entry.eligibleWinner &&
+                      activeCount >= minRequiredSample &&
                       entry.selectedDelayDragBps === minMeasuredDragBps;
                     const isWinner = ranking.winnerAddress === entry.walletAddress;
                     const meanDiffers =
@@ -1877,6 +1962,14 @@ export function CompareWalletsView({
                               {meanDiffers
                                 ? ` · mean -${(entry.selectedDelayMeanDragBps! / 100).toFixed(2)}%`
                                 : ""}
+                            </div>
+                            <div className="font-mono text-[10px] text-slate-500">
+                              n={activeCount}/{entry.uniqueRecentTxCount} at {selectedDelayLabel}
+                              {horizonShrunk ? (
+                                <span className="ml-1 font-semibold text-amber-700">
+                                  (subset of {entry.uniqueMeasuredTxCount} measured)
+                                </span>
+                              ) : null}
                             </div>
                             <div className="font-mono text-[10px] text-slate-500">
                               {sideStats.buyMedianDragPct !== null ? (
@@ -1943,11 +2036,9 @@ export function CompareWalletsView({
                               if (safeSz !== null) {
                                 return (
                                   <div className="font-mono text-[10px] text-slate-500">
-                                    Max safe (&lt;10% 1m):{" "}
+                                    Max safe (&lt;=10% 1m):{" "}
                                     <strong className="text-[#181C2E]">
-                                      {safeSz >= 10
-                                        ? `~${formatCompactUsd(safeSz)}`
-                                        : "<$10"}
+                                      {formatSafeSizeApprox(safeSz)}
                                     </strong>
                                   </div>
                                 );
@@ -2004,6 +2095,11 @@ export function CompareWalletsView({
                   </td>
                   {ranking.entries.map((entry) => {
                     const audit = auditByAddress.get(entry.walletAddress)!;
+                    const activePreset = audit.latencyPresets.find(
+                      (p) => p.delaySec === selectedDelaySec
+                    );
+                    const exactCount = activePreset?.exactCandleCount ?? 0;
+                    const carryCount = activePreset?.carryForwardCount ?? 0;
                     const pct =
                       entry.uniqueRecentTxCount > 0
                         ? Math.round(
@@ -2013,6 +2109,8 @@ export function CompareWalletsView({
                           )
                         : 0;
                     const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    const carryHeavy =
+                      carryCount > 0 && (exactCount === 0 || carryCount > exactCount);
                     return (
                       <td
                         key={entry.walletAddress}
@@ -2022,9 +2120,18 @@ export function CompareWalletsView({
                           {entry.uniqueMeasuredTxCount} / {entry.uniqueRecentTxCount} txs (
                           {pct}%)
                         </div>
+                        {carryCount > 0 ? (
+                          <div className="font-mono text-[10px] text-slate-500 mt-0.5">
+                            {exactCount} exact · {carryCount} carry-fwd ({selectedDelayLabel})
+                          </div>
+                        ) : null}
                         {audit.coverage.degraded ? (
                           <span className="inline-block mt-0.5 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
                             Degraded
+                          </span>
+                        ) : carryHeavy ? (
+                          <span className="inline-block mt-0.5 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                            {exactCount === 0 ? "Carry-Fwd Only" : "Partial Carry-Fwd"}
                           </span>
                         ) : (
                           <span className="text-[11px] text-emerald-700 font-semibold">
@@ -2193,7 +2300,8 @@ export function CompareWalletsView({
                           <span className="text-slate-400">Unavailable</span>
                         ) : funded.length > 0 ? (
                           <span className="rounded bg-amber-50 border border-amber-200 px-2 py-0.5 font-bold text-amber-800">
-                            WARN: {funded.slice(0, 2).join(", ")}
+                            WARN: {funded.slice(0, 3).join(", ")}
+                            {funded.length > 3 ? ` +${funded.length - 3}` : ""}
                           </span>
                         ) : (
                           <span className="font-semibold text-emerald-700">
