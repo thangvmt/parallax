@@ -3555,19 +3555,44 @@ test("estimateSafeCopySizeUsd, buildRwaBenchmarkSummary, validateRwaAssetPayload
     { mode: "snapshot" }
   );
   assert.match(compareCsv, /copy_size_usd,mode,fetched_at,participation_status/);
+  assert.match(
+    compareCsv,
+    /horizon_modeled_txs,horizon_exact_txs,horizon_carry_fwd_txs,measured_txs,unique_recent_txs/
+  );
   assert.match(compareCsv, /,1000,snapshot,/);
+
+  // Shrunken +3m preset exports horizon-specific count separately from whole-wallet measured_txs
+  const shrunkAudit = structuredClone(transferAmberAudit);
+  const preset180 = shrunkAudit.latencyPresets.find((p) => p.delaySec === 180);
+  if (preset180) {
+    preset180.modeledCount = 4;
+    preset180.exactCandleCount = 3;
+    preset180.carryForwardCount = 1;
+  }
+  const shrunkCsv = exportLib.buildCompareCsv(
+    forensics.rankComparedWallets([shrunkAudit], 180),
+    new Map([[shrunkAudit.walletAddress, shrunkAudit]]),
+    180,
+    1000,
+    { mode: "snapshot" }
+  );
+  assert.match(shrunkCsv, /,4,3,1,10,10\b/);
 
   const compareJson = JSON.parse(
     exportLib.buildCompareJson(
-      forensics.rankComparedWallets([transferAmberAudit], 30),
-      new Map([[transferAmberAudit.walletAddress, transferAmberAudit]]),
-      30,
+      forensics.rankComparedWallets([shrunkAudit], 180),
+      new Map([[shrunkAudit.walletAddress, shrunkAudit]]),
+      180,
       1000,
       { mode: "snapshot" }
     )
   );
   assert.equal(compareJson.mode, "snapshot");
   assert.equal(compareJson.copySizeUsd, 1000);
+  assert.equal(compareJson.entries[0].horizonModeledTxs, 4);
+  assert.equal(compareJson.entries[0].horizonExactTxs, 3);
+  assert.equal(compareJson.entries[0].horizonCarryFwdTxs, 1);
+  assert.equal(compareJson.entries[0].measuredTxs, 10);
   assert.ok(compareJson.entries[0].fetchedAt);
   assert.ok(compareJson.entries[0].participationStatus);
 });

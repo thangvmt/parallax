@@ -240,14 +240,19 @@ export default function MethodPage() {
                     <td className="py-1.5 px-3 font-mono font-bold text-[#181C2E]">82 pts</td>
                   </tr>
                   <tr>
-                    <td className="py-1.5 px-3 font-semibold">Win Rate &amp; Positive Ex-Top1</td>
-                    <td className="py-1.5 px-3">Lifetime win rate &gt;= 55% and realized PnL &gt; 0</td>
+                    <td className="py-1.5 px-3 font-semibold">Win Rate &amp; Profitable Lifetime</td>
+                    <td className="py-1.5 px-3">Lifetime win rate &gt;= 55%, lifetime realized PnL &gt; 0, and non-automated wallet</td>
                     <td className="py-1.5 px-3 font-mono font-bold text-emerald-700">+8 pts</td>
                   </tr>
                   <tr>
                     <td className="py-1.5 px-3 font-semibold">Transfer-Funded Sells</td>
                     <td className="py-1.5 px-3">Sold tokens received via transfer rather than DEX buy</td>
-                    <td className="py-1.5 px-3 font-mono font-bold text-amber-700">-30 pts</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-amber-700">-15 pts / symbol (max -30 pts)</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 px-3 font-semibold">Negative Lifetime Realized PnL</td>
+                    <td className="py-1.5 px-3">Lifetime realized PnL &lt; $0 on Solana</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-rose-700">-20 pts</td>
                   </tr>
                   <tr>
                     <td className="py-1.5 px-3 font-semibold">Burst Execution Cadence</td>
@@ -281,7 +286,7 @@ export default function MethodPage() {
                   </tr>
                   <tr>
                     <td className="py-1.5 px-3 font-semibold">Narrow Sample / Neg Ex-Top1</td>
-                    <td className="py-1.5 px-3">Thin recent sample (&lt;10 tx / &lt;3 toks) or ex-Top1 &lt;= 0</td>
+                    <td className="py-1.5 px-3">&lt; 5 unique txs or single token within &lt; 6h / unknown span, or ex-Top1 &lt;= 0</td>
                     <td className="py-1.5 px-3 font-mono font-bold text-amber-700">Cap &lt;= 68 (Amber; Final clamp 5–98)</td>
                   </tr>
                 </tbody>
@@ -459,7 +464,7 @@ export default function MethodPage() {
             metering + server-side Redis response caching behind Same-Origin,{" "}
             <code className="font-mono">private, max-age</code> cache headers on
             healthy live responses, strict <code className="font-mono">no-store</code>{" "}
-            on demo, error &amp; degraded paths, keyed-HMAC anonymized route telemetry (completed API calls only; zero telemetry writes on blocked/rate-limited traffic and zero search queries persisted), and CSP/security headers.
+            on demo, error &amp; degraded paths, keyed-HMAC anonymized route telemetry on admitted requests (zero telemetry writes on pre-handler Same-Origin <code className="font-mono">403</code> and per-IP <code className="font-mono">429</code> blocks; post-admission upstream errors still count as route <code className="font-mono">error</code>, and zero search queries are persisted), and CSP/security headers.
           </p>
         </section>
       </main>

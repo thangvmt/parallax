@@ -2088,54 +2088,68 @@ export function CompareWalletsView({
                   })}
                 </tr>
 
-                {/* Row 5: 1m OHLCV Fill Coverage */}
+                {/* Row 5: 1m OHLCV Fill Coverage (Active Horizon) */}
                 <tr>
                   <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
-                    1m OHLCV Fill Coverage
+                    1m OHLCV Fill Coverage ({selectedDelayLabel})
                   </td>
                   {ranking.entries.map((entry) => {
                     const audit = auditByAddress.get(entry.walletAddress)!;
                     const activePreset = audit.latencyPresets.find(
                       (p) => p.delaySec === selectedDelaySec
                     );
+                    const horizonModeled = activePreset?.modeledCount ?? 0;
                     const exactCount = activePreset?.exactCandleCount ?? 0;
                     const carryCount = activePreset?.carryForwardCount ?? 0;
-                    const pct =
+                    const horizonPct =
                       entry.uniqueRecentTxCount > 0
                         ? Math.round(
-                            (entry.uniqueMeasuredTxCount /
-                              entry.uniqueRecentTxCount) *
-                              100
+                            (horizonModeled / entry.uniqueRecentTxCount) * 100
                           )
                         : 0;
                     const isWinner = ranking.winnerAddress === entry.walletAddress;
-                    const carryHeavy =
-                      carryCount > 0 && (exactCount === 0 || carryCount > exactCount);
+                    const isFullExact =
+                      !audit.coverage.degraded &&
+                      entry.uniqueRecentTxCount > 0 &&
+                      horizonModeled === entry.uniqueRecentTxCount &&
+                      carryCount === 0;
                     return (
                       <td
                         key={entry.walletAddress}
                         className={`py-3 px-4 ${isWinner ? "bg-emerald-50/30" : ""}`}
                       >
                         <div className="font-mono text-xs font-bold text-[#181C2E]">
-                          {entry.uniqueMeasuredTxCount} / {entry.uniqueRecentTxCount} txs (
-                          {pct}%)
+                          {horizonModeled} / {entry.uniqueRecentTxCount} txs ({horizonPct}%)
                         </div>
-                        {carryCount > 0 ? (
-                          <div className="font-mono text-[10px] text-slate-500 mt-0.5">
-                            {exactCount} exact · {carryCount} carry-fwd ({selectedDelayLabel})
-                          </div>
-                        ) : null}
+                        <div className="font-mono text-[10px] text-slate-500 mt-0.5">
+                          {exactCount} exact · {carryCount} carry-fwd
+                          {horizonModeled !== entry.uniqueMeasuredTxCount
+                            ? ` · wallet ${entry.uniqueMeasuredTxCount}/${entry.uniqueRecentTxCount}`
+                            : ""}
+                        </div>
                         {audit.coverage.degraded ? (
                           <span className="inline-block mt-0.5 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
                             Degraded
                           </span>
-                        ) : carryHeavy ? (
-                          <span className="inline-block mt-0.5 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                            {exactCount === 0 ? "Carry-Fwd Only" : "Partial Carry-Fwd"}
+                        ) : horizonModeled === 0 ? (
+                          <span className="inline-block mt-0.5 rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                            Unavailable ({selectedDelayLabel})
                           </span>
-                        ) : (
+                        ) : horizonModeled < entry.uniqueRecentTxCount ? (
+                          <span className="inline-block mt-0.5 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                            Partial ({horizonModeled}/{entry.uniqueRecentTxCount})
+                          </span>
+                        ) : carryCount > 0 ? (
+                          <span className="inline-block mt-0.5 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                            Carry-Fwd ({exactCount} exact)
+                          </span>
+                        ) : isFullExact ? (
                           <span className="text-[11px] text-emerald-700 font-semibold">
                             Verified
+                          </span>
+                        ) : (
+                          <span className="inline-block mt-0.5 rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                            No Recent Swaps
                           </span>
                         )}
                       </td>

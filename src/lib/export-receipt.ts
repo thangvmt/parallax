@@ -817,11 +817,17 @@ export function buildCompareCsv(
     "ex_top1_pnl_usd",
     "lifetime_realized_pnl_usd",
     "win_rate_pct",
+    "horizon_modeled_txs",
+    "horizon_exact_txs",
+    "horizon_carry_fwd_txs",
     "measured_txs",
     "unique_recent_txs",
   ];
   const rows = ranking.entries.map((entry) => {
     const audit = auditByAddress.get(entry.walletAddress);
+    const activePreset = audit?.latencyPresets.find(
+      (p) => p.delaySec === selectedDelaySec
+    );
     const poolFlow = audit ? derivePoolFlowSummary(audit) : null;
     const safeSizeUsd = estimateSafeCopySizeUsd(
       poolFlow?.medianCandleVolumeUsd
@@ -854,6 +860,9 @@ export function buildCompareCsv(
       entry.exTop1PnlUsd ?? "",
       entry.realizedPnlUsd ?? "",
       audit?.lifetime.winRatePct ?? "",
+      activePreset?.modeledCount ?? 0,
+      activePreset?.exactCandleCount ?? 0,
+      activePreset?.carryForwardCount ?? 0,
       entry.uniqueMeasuredTxCount,
       entry.uniqueRecentTxCount,
     ].map(escapeCsvCell).join(",");
@@ -878,6 +887,9 @@ export function buildCompareJson(
       winnerReason: ranking.winnerReason,
       entries: ranking.entries.map((entry) => {
         const audit = auditByAddress.get(entry.walletAddress);
+        const activePreset = audit?.latencyPresets.find(
+          (p) => p.delaySec === selectedDelaySec
+        );
         const poolFlow = audit ? derivePoolFlowSummary(audit) : null;
         const capacity = evaluateCopySizeCapacity(
           copySizeUsd,
@@ -901,6 +913,9 @@ export function buildCompareJson(
           ),
           exTop1PnlUsd: entry.exTop1PnlUsd,
           realizedPnlUsd: entry.realizedPnlUsd,
+          horizonModeledTxs: activePreset?.modeledCount ?? 0,
+          horizonExactTxs: activePreset?.exactCandleCount ?? 0,
+          horizonCarryFwdTxs: activePreset?.carryForwardCount ?? 0,
           measuredTxs: entry.uniqueMeasuredTxCount,
           uniqueRecentTxCount: entry.uniqueRecentTxCount,
         };
