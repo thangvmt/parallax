@@ -266,7 +266,7 @@ export default function MethodPage() {
                   </tr>
                   <tr>
                     <td className="py-1.5 px-3 font-semibold">One-Hit Wonder</td>
-                    <td className="py-1.5 px-3">&gt;= 70% of positive sampled profits in 1 token</td>
+                    <td className="py-1.5 px-3">&gt;= 70% of positive sampled profits in 1 token, or lifetime realized PnL &gt; 0 with ex-Top1 &lt;= 0 (non-automated wallet)</td>
                     <td className="py-1.5 px-3 font-mono font-bold text-amber-700">-15 pts</td>
                   </tr>
                   <tr>
@@ -286,7 +286,7 @@ export default function MethodPage() {
                   </tr>
                   <tr>
                     <td className="py-1.5 px-3 font-semibold">Narrow Sample / One-Hit Cap</td>
-                    <td className="py-1.5 px-3">&lt; 5 unique txs or single token within &lt; 6h / unknown span, or One-Hit Wonder (&gt;= 70% share) with ex-Top1 &lt;= 0</td>
+                    <td className="py-1.5 px-3">&lt; 5 unique txs or single token within &lt; 6h / unknown span, or One-Hit Wonder with ex-Top1 &lt;= 0</td>
                     <td className="py-1.5 px-3 font-mono font-bold text-amber-700">Cap &lt;= 68 (Amber; Final clamp 5–98)</td>
                   </tr>
                 </tbody>
