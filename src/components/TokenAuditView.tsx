@@ -549,6 +549,96 @@ export function TokenAuditView({
             </div>
           ) : null}
 
+          {audit.rwaBenchmark ? (
+            <div className="rounded-xl border border-indigo-200/80 bg-[#F8F9FF] px-3.5 py-2.5 text-xs space-y-2 tabular-nums">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full border border-indigo-200 bg-[#EEF0FF] px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#4F5BFF]">
+                    Global RWA Benchmark
+                  </span>
+                  {audit.rwaBenchmark.premiumVsGlobalPct !== null ? (
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${
+                        Math.abs(audit.rwaBenchmark.premiumVsGlobalPct) >= 1
+                          ? "border-amber-200 bg-amber-50 text-amber-800"
+                          : Math.abs(audit.rwaBenchmark.premiumVsGlobalPct) < 0.5
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                            : "border-slate-200 bg-white text-slate-700"
+                      }`}
+                    >
+                      Solana vs Global:{" "}
+                      {audit.rwaBenchmark.premiumVsGlobalPct > 0 ? "+" : ""}
+                      {audit.rwaBenchmark.premiumVsGlobalPct.toFixed(2)}%
+                    </span>
+                  ) : null}
+                </div>
+                {audit.rwaBenchmark.tokenizedPriceUsd !== null ? (
+                  <span className="font-mono font-bold text-[#181C2E]">
+                    Global Index {formatTokenPriceUsd(audit.rwaBenchmark.tokenizedPriceUsd)} ({audit.rwaBenchmark.issuerCount} issuers)
+                  </span>
+                ) : (
+                  <span className="font-mono text-[11px] text-slate-600">
+                    {audit.rwaBenchmark.issuerCount} tracked issuers
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                {audit.rwaBenchmark.tokenizedVolume24hUsd !== null ? (
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">
+                      Global Tokenized 24h Vol
+                    </span>
+                    <span className="font-mono font-bold text-[#181C2E]">
+                      {formatCompactUsd(audit.rwaBenchmark.tokenizedVolume24hUsd)}
+                    </span>
+                  </div>
+                ) : null}
+                {audit.rwaBenchmark.tokenizedMarketCapUsd !== null ? (
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">
+                      Tokenized Market Cap
+                    </span>
+                    <span className="font-mono font-bold text-[#181C2E]">
+                      {formatCompactUsd(audit.rwaBenchmark.tokenizedMarketCapUsd)}
+                    </span>
+                  </div>
+                ) : null}
+                {audit.rwaBenchmark.perpsVolume24hUsd !== null &&
+                audit.rwaBenchmark.perpsVolume24hUsd > 0 ? (
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">
+                      Global Perps 24h Vol
+                    </span>
+                    <span className="font-mono font-bold text-[#181C2E]">
+                      {formatCompactUsd(audit.rwaBenchmark.perpsVolume24hUsd)}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+
+              {audit.rwaBenchmark.topIssuers.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Issuers:
+                  </span>
+                  {audit.rwaBenchmark.topIssuers.map((issuer) => (
+                    <span
+                      key={issuer}
+                      className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600"
+                    >
+                      {issuer}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+
+              <div className="text-[10px] text-slate-500">
+                Cross-issuer tokenized benchmark via CoinGecko /rwas; not a live NYSE/Nasdaq feed.
+              </div>
+            </div>
+          ) : null}
+
           {audit.assetProfile?.assetClass === "tokenized_equity" &&
           audit.humanCount === 0 &&
           audit.totalTradersAnalyzed > 0 ? (
@@ -693,9 +783,15 @@ export function TokenAuditView({
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         Jupiter Route Hops
                       </div>
-                      <div className="mt-0.5 text-[11px] font-semibold text-slate-700 truncate">
-                        Buy: {quoteResult.buyRouteLabels.join(" -> ") || "Direct"} · Sell:{" "}
-                        {quoteResult.sellRouteLabels.join(" -> ") || "Direct"}
+                      <div className="mt-0.5 space-y-0.5 text-[11px] font-semibold leading-snug text-slate-700 break-words">
+                        <div>
+                          <span className="text-slate-500 font-bold">Buy:</span>{" "}
+                          {quoteResult.buyRouteLabels.join(" -> ") || "Direct"}
+                        </div>
+                        <div>
+                          <span className="text-slate-500 font-bold">Sell:</span>{" "}
+                          {quoteResult.sellRouteLabels.join(" -> ") || "Direct"}
+                        </div>
                       </div>
                     </div>
                   </div>

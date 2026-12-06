@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Download,
   HelpCircle,
   Loader2,
   RefreshCw,
@@ -28,6 +29,7 @@ import {
   buildGmgnWalletUrl,
   buildSolscanAccountUrl,
   derivePoolFlowSummary,
+  estimateSafeCopySizeUsd,
   evaluateCopySizeCapacity,
   formatCompactUsd,
   formatParticipationShare,
@@ -38,6 +40,11 @@ import {
   resolvePresetSideStats,
   summarizeUniqueTradeReplays,
 } from "@/lib/forensics";
+import {
+  buildCompareCsv,
+  buildCompareJson,
+  downloadTextFile,
+} from "@/lib/export-receipt";
 
 const LIVE_SHOWDOWN_WALLETS = [
   "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk",
@@ -776,6 +783,14 @@ export function CompareWalletsView({
   const winnerEntry = ranking.winnerAddress
     ? ranking.entries.find((e) => e.walletAddress === ranking.winnerAddress) ?? null
     : null;
+  const winnerPoolFlow = useMemo(
+    () => (winnerAudit ? derivePoolFlowSummary(winnerAudit) : null),
+    [winnerAudit]
+  );
+  const winnerSafeCopySizeUsd = useMemo(
+    () => estimateSafeCopySizeUsd(winnerPoolFlow?.medianCandleVolumeUsd),
+    [winnerPoolFlow]
+  );
 
   const minMeasuredDragBps = useMemo(() => {
     let minVal: number | null = null;
@@ -884,6 +899,28 @@ export function CompareWalletsView({
     void copyText(shareUrl, "share-link");
   }
 
+  function handleExportCompareCsv() {
+    if (okAudits.length === 0) return;
+    const csv = buildCompareCsv(
+      ranking,
+      auditByAddress,
+      selectedDelaySec,
+      copySizeUsd
+    );
+    downloadTextFile(csv, "parallax-compare-matrix.csv");
+  }
+
+  function handleCopyCompareJson() {
+    if (okAudits.length === 0) return;
+    const json = buildCompareJson(
+      ranking,
+      auditByAddress,
+      selectedDelaySec,
+      copySizeUsd
+    );
+    void copyText(json, "compare-json");
+  }
+
   return (
     <div className="space-y-5">
       {/* Input & Preset Bar */}
@@ -895,11 +932,12 @@ export function CompareWalletsView({
                 <Scale className="h-3 w-3" /> Head-to-Head Wallet Compare
               </span>
               {isShowingSnapshot && !demoMode ? (
-                <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                  Pre-verified Snapshot
+                <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                  Cached Demo Snapshot
                   {initialSnapshotAt
-                    ? ` · as of ${initialSnapshotAt.slice(0, 10)}${initialSnapshotAt.length >= 16 ? ` ${initialSnapshotAt.slice(11, 16)} UTC` : ""}`
+                    ? ` · ${initialSnapshotAt.slice(0, 10)}${initialSnapshotAt.length >= 16 ? ` ${initialSnapshotAt.slice(11, 16)} UTC` : ""}`
                     : ""}
+                  {" · click Refresh Live Data"}
                 </span>
               ) : null}
               {demoMode ? (
@@ -950,6 +988,32 @@ export function CompareWalletsView({
                 )}
                 {copiedKey === "share-link" ? "Copied Link" : "Copy Share Link"}
               </button>
+            ) : null}
+            {okAudits.length > 0 ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleExportCompareCsv}
+                  title="Download comparison matrix as CSV"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#181C2E] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyCompareJson}
+                  title="Copy structured comparison JSON"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#181C2E] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+                >
+                  {copiedKey === "compare-json" ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {copiedKey === "compare-json" ? "Copied" : "JSON"}
+                </button>
+              </>
             ) : null}
           </div>
         </div>
@@ -1021,8 +1085,8 @@ export function CompareWalletsView({
                     }}
                     placeholder={
                       demoMode
-                        ? `Paste Solana ${meta.label.toLowerCase()}...`
-                        : `Paste Solana ${meta.label.toLowerCase()} or .sol domain...`
+                        ? `Paste Solana ${meta.label} address...`
+                        : `Paste Solana ${meta.label} address or .sol domain...`
                     }
                     className="w-full bg-transparent font-mono text-xs text-[#181C2E] placeholder:text-slate-400 focus:outline-none"
                   />
@@ -1243,6 +1307,21 @@ export function CompareWalletsView({
                     {formatCompactUsd(winnerEntry.exTop1PnlUsd, true)}
                   </div>
                 </div>
+                {winnerSafeCopySizeUsd !== null ? (
+                  <div>
+                    <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                      Max Safe Size
+                    </div>
+                    <div className="text-2xl font-extrabold text-white">
+                      {winnerSafeCopySizeUsd >= 10
+                        ? `~${formatCompactUsd(winnerSafeCopySizeUsd)}`
+                        : "<$10"}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-400">
+                      &lt;10% of 1m vol
+                    </div>
+                  </div>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => onInspectWallet(winnerAudit.walletAddress)}
@@ -1350,11 +1429,17 @@ export function CompareWalletsView({
                 }
               });
 
+              const missingHorizons = DELAY_OPTIONS.filter((sec) => {
+                const preset = audit.latencyPresets.find((p) => p.delaySec === sec);
+                return !preset || (preset.medianDragPct ?? preset.dragPct ?? null) === null;
+              });
+
               return {
                 entry,
                 audit,
                 color,
                 points,
+                missingHorizons,
                 hasCurve: points.length >= 2 && entry.uniqueMeasuredTxCount > 0,
               };
             });
@@ -1419,6 +1504,11 @@ export function CompareWalletsView({
                         const polyPts = curve.points
                           .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
                           .join(" ");
+                        const lastPt = curve.points[curve.points.length - 1];
+                        const endedEarly =
+                          curve.missingHorizons.length > 0 &&
+                          lastPt &&
+                          lastPt.delaySec !== 180;
                         return (
                           <g key={curve.entry.walletAddress}>
                             <polyline
@@ -1432,6 +1522,16 @@ export function CompareWalletsView({
                               strokeLinejoin="round"
                               points={polyPts}
                             />
+                            {endedEarly ? (
+                              <text
+                                x={Math.min(566, lastPt.x + 10)}
+                                y={Math.max(18, lastPt.y - 8)}
+                                textAnchor="start"
+                                className="fill-slate-400 font-mono text-[9px] font-semibold"
+                              >
+                                {`Ends ${formatDelayLabel(lastPt.delaySec!)} (no ${curve.missingHorizons.map((h) => formatDelayLabel(h)).join("/")})`}
+                              </text>
+                            ) : null}
                             {curve.points.map((pt) => {
                               const isSelected = pt.delaySec === selectedDelaySec;
                               return (
@@ -1508,6 +1608,9 @@ export function CompareWalletsView({
                         className="h-2.5 w-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: c.color.stroke }}
                       />
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                        {c.color.label}
+                      </span>
                       <span className="font-mono font-bold text-[#181C2E]">
                         {shortAddr(c.entry.walletAddress)}
                       </span>
@@ -1519,7 +1622,11 @@ export function CompareWalletsView({
                           ? `n=${c.entry.uniqueMeasuredTxCount}/${c.entry.uniqueRecentTxCount} txs · ${
                               c.entry.selectedDelayDragPct !== null
                                 ? `-${c.entry.selectedDelayDragPct.toFixed(2)}%`
-                                : `No ${selectedDelayLabel} candle`
+                                : `${selectedDelayLabel} N/A`
+                            }${
+                              c.missingHorizons.length > 0
+                                ? ` · ${c.missingHorizons.map((h) => formatDelayLabel(h)).join("/")} N/A`
+                                : ""
                             }`
                           : "No 1m OHLCV candles"}
                       </span>
@@ -1574,8 +1681,12 @@ export function CompareWalletsView({
                               className="h-2.5 w-2.5 rounded-full shrink-0"
                               style={{ backgroundColor: slotColor.stroke }}
                             />
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                              {slotColor.label}
+                            </span>
                             {isWinner ? (
-                              <span className="rounded-full bg-emerald-100 border border-emerald-300 px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-800">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#181C2E] px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-300">
+                                <Trophy className="h-2.5 w-2.5" />
                                 #1 Pick
                               </span>
                             ) : !entry.eligibleWinner ? (
@@ -1806,8 +1917,8 @@ export function CompareWalletsView({
                                 title={capacity.headline}
                               >
                                 {capacity.medianCandleVolumeUsd === 0
-                                  ? "1m vol: $0/min (0 external flow)"
-                                  : `1m vol ${formatCompactUsd(capacity.medianCandleVolumeUsd)}/min · High participation (${formatParticipationShare(capacity.shareOf1mVolPct)})`}
+                                  ? "1m vol: $0/min · 0 external flow"
+                                  : `1m vol ${formatCompactUsd(capacity.medianCandleVolumeUsd)}/min · High participation: ${formatParticipationShare(capacity.shareOf1mVolPct)}`}
                               </div>
                             ) : capacity.status === "tight" ? (
                               <div
@@ -1825,6 +1936,24 @@ export function CompareWalletsView({
                                 1m vol: N/A
                               </div>
                             )}
+                            {(() => {
+                              const safeSz = estimateSafeCopySizeUsd(
+                                poolFlow.medianCandleVolumeUsd
+                              );
+                              if (safeSz !== null) {
+                                return (
+                                  <div className="font-mono text-[10px] text-slate-500">
+                                    Max safe (&lt;10% 1m):{" "}
+                                    <strong className="text-[#181C2E]">
+                                      {safeSz >= 10
+                                        ? `~${formatCompactUsd(safeSz)}`
+                                        : "<$10"}
+                                    </strong>
+                                  </div>
+                                );
+                              }
+                              return null;
+                            })()}
                           </div>
                         ) : (
                           <span className="text-xs text-slate-400">No 1m candle</span>

@@ -370,3 +370,39 @@ export interface ApiXrayTrace {
   note?: string;
 }
 
+export interface RwaTokenIssuerItem {
+  id?: string;
+  symbol?: string;
+  name?: string;
+  platforms?: Record<string, string>;
+  issuer_details?: {
+    id?: string;
+    name?: string;
+  };
+  perps_market_data?: {
+    volume_24h?: number | null;
+    open_interest_24h?: number | null;
+  };
+}
+
+export interface RwaAssetResponse {
+  id: string;
+  symbol?: string;
+  name?: string;
+  asset_type?: string;
+  web_slug?: string;
+  tokens?: RwaTokenIssuerItem[];
+  tokenized_market_data?: {
+    current_price?: number | null;
+    market_cap?: number | null;
+    total_volume?: number | null;
+    price_change_percentage_24h?: number | null;
+    last_updated?: string | null;
+  };
+  perps_market_data?: {
+    volume_24h?: number | null;
+    open_interest_24h?: number | null;
+  };
+  last_updated?: string | null;
+}
+

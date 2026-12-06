@@ -2,6 +2,8 @@ import type {
   MegafilterPoolItem,
   MegafilterResponse,
   PoolTradesResponse,
+  RwaAssetResponse,
+  RwaTokenIssuerItem,
   TokenInfoResponse,
   TokenOverviewResponse,
   TopHolderEntry,
@@ -348,5 +350,87 @@ export function validatePoolTradesPayload(
   return {
     data: validItems as unknown as PoolTradesResponse["data"],
     meta: { next_cursor: nextCursor },
+  };
+}
+
+export function validateRwaAssetPayload(raw: unknown): RwaAssetResponse | null {
+  if (!isPlainObject(raw) || typeof raw.id !== "string" || !raw.id.trim()) {
+    return null;
+  }
+
+  const sanitizedTokens: RwaTokenIssuerItem[] | undefined = Array.isArray(raw.tokens)
+    ? raw.tokens
+        .filter((t): t is Record<string, unknown> => isPlainObject(t))
+        .map((t) => {
+          const issuerRaw = isPlainObject(t.issuer_details)
+            ? t.issuer_details
+            : null;
+          const perpsRaw = isPlainObject(t.perps_market_data)
+            ? t.perps_market_data
+            : null;
+          return {
+            ...(typeof t.id === "string" ? { id: t.id } : {}),
+            ...(typeof t.symbol === "string" ? { symbol: t.symbol } : {}),
+            ...(typeof t.name === "string" ? { name: t.name } : {}),
+            ...(issuerRaw
+              ? {
+                  issuer_details: {
+                    ...(typeof issuerRaw.id === "string" ? { id: issuerRaw.id } : {}),
+                    ...(typeof issuerRaw.name === "string"
+                      ? { name: issuerRaw.name }
+                      : {}),
+                  },
+                }
+              : {}),
+            ...(perpsRaw
+              ? {
+                  perps_market_data: {
+                    volume_24h: parseOptionalNum(perpsRaw.volume_24h),
+                    open_interest_24h: parseOptionalNum(perpsRaw.open_interest_24h),
+                  },
+                }
+              : {}),
+          };
+        })
+    : undefined;
+
+  const tmd = isPlainObject(raw.tokenized_market_data)
+    ? {
+        current_price: parseOptionalNum(raw.tokenized_market_data.current_price),
+        market_cap: parseOptionalNum(raw.tokenized_market_data.market_cap),
+        total_volume: parseOptionalNum(raw.tokenized_market_data.total_volume),
+        price_change_percentage_24h: parseOptionalNum(
+          raw.tokenized_market_data.price_change_percentage_24h
+        ),
+        last_updated:
+          typeof raw.tokenized_market_data.last_updated === "string"
+            ? raw.tokenized_market_data.last_updated
+            : null,
+      }
+    : undefined;
+
+  const pmd = isPlainObject(raw.perps_market_data)
+    ? {
+        volume_24h: parseOptionalNum(raw.perps_market_data.volume_24h),
+        open_interest_24h: parseOptionalNum(raw.perps_market_data.open_interest_24h),
+      }
+    : undefined;
+
+  if (!tmd && !pmd && (!sanitizedTokens || sanitizedTokens.length === 0)) {
+    return null;
+  }
+
+  return {
+    id: raw.id.trim(),
+    ...(typeof raw.symbol === "string" ? { symbol: raw.symbol } : {}),
+    ...(typeof raw.name === "string" ? { name: raw.name } : {}),
+    ...(typeof raw.asset_type === "string" ? { asset_type: raw.asset_type } : {}),
+    ...(typeof raw.web_slug === "string" ? { web_slug: raw.web_slug } : {}),
+    ...(sanitizedTokens ? { tokens: sanitizedTokens } : {}),
+    ...(tmd ? { tokenized_market_data: tmd } : {}),
+    ...(pmd ? { perps_market_data: pmd } : {}),
+    ...(typeof raw.last_updated === "string"
+      ? { last_updated: raw.last_updated }
+      : {}),
   };
 }

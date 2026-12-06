@@ -6,6 +6,7 @@ import {
   RequestBudgetExceededError,
   UpstreamBudgetExceededError,
   getSolanaPoolTrades,
+  getRwaAssetData,
   getSolanaTokenInfo,
   getSolanaTokenOverview,
   getSolanaTopHolders,
@@ -14,7 +15,12 @@ import {
   searchSolanaPools,
   toXrayTrace,
 } from "@/lib/coingecko";
-import { type TokenAuditResult, summarizeTokenAudit } from "@/lib/forensics";
+import {
+  RWA_ID_BY_SOLANA_MINT,
+  type TokenAuditResult,
+  buildRwaBenchmarkSummary,
+  summarizeTokenAudit,
+} from "@/lib/forensics";
 import {
   CoalescedCache,
   acquireAuditSlot,
@@ -31,6 +37,7 @@ import { getDemoTokenAudit } from "@/lib/reality-index";
 import {
   validateMegafilterPayload,
   validatePoolTradesPayload,
+  validateRwaAssetPayload,
   validateTokenInfoPayload,
   validateTokenOverviewPayload,
   validateTopHoldersPayload,
@@ -62,7 +69,7 @@ function isValidSharedTokenPayload(value: unknown): value is CachedTokenPayload 
 }
 
 const tokenCache = new CoalescedCache<CachedTokenPayload>(150, {
-  sharedNamespace: "token:v8",
+  sharedNamespace: "token:v9",
   sharedTtlSec: 120,
   validateShared: isValidSharedTokenPayload,
 });
@@ -135,14 +142,18 @@ export async function GET(request: NextRequest) {
         const deadlineMs = Date.now() + 23_000;
         const rpcDeadline = Math.min(deadlineMs, Date.now() + 4_000);
         const encodedAddr = encodeURIComponent(address);
+        const rwaId = RWA_ID_BY_SOLANA_MINT[address] ?? null;
 
-        const [overviewRes, infoRes, holdersRes, tradersRes, rpcRes] =
+        const [overviewRes, infoRes, holdersRes, tradersRes, rpcRes, rwaRes] =
           await Promise.allSettled([
             getSolanaTokenOverview(address, { deadlineMs }),
             getSolanaTokenInfo(address, { deadlineMs }),
             getSolanaTopHolders(address, 20, { deadlineMs }),
             getSolanaTopTraders(address, 20, { deadlineMs }),
             inspectSolanaAccount(address, rpcDeadline),
+            rwaId
+              ? getRwaAssetData(rwaId, { deadlineMs, allowRetry: false })
+              : Promise.resolve(null),
           ]);
 
         const xray: ApiXrayTrace[] = [];
@@ -530,6 +541,47 @@ export async function GET(request: NextRequest) {
           searchPools,
         });
         audit.safety.tokenDecimals = mintDecimals;
+
+        if (rwaId) {
+          if (rwaRes.status === "fulfilled" && rwaRes.value) {
+            const validatedRwa = validateRwaAssetPayload(rwaRes.value.data);
+            if (validatedRwa) {
+              audit.rwaBenchmark = buildRwaBenchmarkSummary(
+                validatedRwa,
+                audit.priceUsd
+              );
+              xray.push(
+                toXrayTrace(
+                  "RWA Global Benchmark & Perps",
+                  "https://docs.coingecko.com/reference/rwa-id",
+                  rwaRes.value
+                )
+              );
+            } else {
+              audit.rwaBenchmark = null;
+              xray.push({
+                label: "RWA Global Benchmark & Perps",
+                endpoint: rwaRes.value.endpoint,
+                latencyMs: rwaRes.value.latencyMs,
+                fetchedAt: rwaRes.value.fetchedAt,
+                docsUrl: "https://docs.coingecko.com/reference/rwa-id",
+                ok: false,
+                note: "Optional RWA benchmark returned incomplete schema.",
+              });
+            }
+          } else {
+            audit.rwaBenchmark = null;
+            xray.push({
+              label: "RWA Global Benchmark & Perps",
+              endpoint: `/rwas/${encodeURIComponent(rwaId)}`,
+              latencyMs: 0,
+              fetchedAt: new Date().toISOString(),
+              docsUrl: "https://docs.coingecko.com/reference/rwa-id",
+              ok: false,
+              note: "Optional RWA benchmark temporarily unavailable (fail-open).",
+            });
+          }
+        }
 
         // Do not CDN-cache unverified mint/freeze authority when RPC fallback errored
         if (

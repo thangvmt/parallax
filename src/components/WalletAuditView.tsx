@@ -35,6 +35,7 @@ import {
   buildSolscanAccountUrl,
   buildSolscanTxUrl,
   derivePoolFlowSummary,
+  estimateSafeCopySizeUsd,
   evaluateCopySizeCapacity,
   formatCompactUsd,
   formatParticipationShare,
@@ -44,7 +45,12 @@ import {
   resolvePresetSideStats,
   summarizeUniqueTradeReplays,
 } from "@/lib/forensics";
-import { exportWalletReceiptPng } from "@/lib/export-receipt";
+import {
+  buildWalletJson,
+  buildWalletReplaysCsv,
+  downloadTextFile,
+  exportWalletReceiptPng,
+} from "@/lib/export-receipt";
 
 interface WalletAuditViewProps {
   audit: WalletAuditResult;
@@ -225,6 +231,7 @@ export function WalletAuditView({
   const [showAllRawLegs, setShowAllRawLegs] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [copiedJson, setCopiedJson] = useState(false);
 
   const [unmasking, setUnmasking] = useState(false);
   const [unmaskError, setUnmaskError] = useState<string | null>(null);
@@ -307,6 +314,11 @@ export function WalletAuditView({
     return audit.replays.filter((r) => r.kind === effectiveSideFilter);
   }, [audit.replays, effectiveSideFilter, replaySummary.uniqueReplays, showAllRawLegs]);
 
+  const displayedRawCount = useMemo(() => {
+    if (effectiveSideFilter === "all") return audit.replays.length;
+    return audit.replays.filter((r) => r.kind === effectiveSideFilter).length;
+  }, [audit.replays, effectiveSideFilter]);
+
   const activePreset =
     audit.latencyPresets.find((p) => p.delaySec === selectedDelaySec) ??
     audit.latencyPresets[1];
@@ -328,6 +340,10 @@ export function WalletAuditView({
         poolFlow.sampleCount
       ),
     [copySizeUsd, poolFlow.medianCandleVolumeUsd, poolFlow.sampleCount]
+  );
+  const safeCopySizeUsd = useMemo(
+    () => estimateSafeCopySizeUsd(poolFlow.medianCandleVolumeUsd),
+    [poolFlow.medianCandleVolumeUsd]
   );
 
   const activeDragBps =
@@ -371,12 +387,12 @@ export function WalletAuditView({
     selectedDelaySec,
   ]);
 
-  const curvePoints = useMemo(() => {
+  const curveColumns = useMemo(() => {
     const baseFeePct = BASE_EXECUTION_FEE_BPS / 100;
-    const pts: Array<{
+    const cols: Array<{
       delaySec: LatencyPresetSeconds | null;
       label: string;
-      dragPct: number;
+      dragPct: number | null;
     }> = [{ delaySec: null, label: "+0s (0.35% fee)", dragPct: baseFeePct }];
     for (const sec of DELAY_OPTIONS) {
       const p = audit.latencyPresets.find((x) => x.delaySec === sec);
@@ -386,25 +402,27 @@ export function WalletAuditView({
           : effectiveSideFilter === "sell"
             ? resolvePresetSideStats(audit, sec).sellMedianDragPct
             : p?.medianDragPct ?? p?.dragPct ?? null;
-      if (p && valPct !== null) {
-        pts.push({ delaySec: sec, label: p.label, dragPct: valPct });
-      }
+      cols.push({
+        delaySec: sec,
+        label: p?.label ?? (sec === 180 ? "+3m" : `+${sec}s`),
+        dragPct: valPct,
+      });
     }
-    return pts;
+    return cols;
   }, [audit, effectiveSideFilter]);
 
+  const curvePointsCount = useMemo(
+    () => curveColumns.filter((c) => c.dragPct !== null).length,
+    [curveColumns]
+  );
+
   const maxCurveDragPct = useMemo(() => {
-    const peak = curvePoints.reduce(
-      (acc, pt) => Math.max(acc, pt.dragPct),
+    const peak = curveColumns.reduce(
+      (acc, pt) => (pt.dragPct !== null ? Math.max(acc, pt.dragPct) : acc),
       0
     );
     return Math.max(0.5, peak * 1.28);
-  }, [curvePoints]);
-
-  const estimatedDragDollars =
-    activeDragBps !== null
-      ? Math.round((copySizeUsd * activeDragBps) / 10_000)
-      : null;
+  }, [curveColumns]);
 
   const toneColors =
     audit.verdictTone === "green"
@@ -439,6 +457,24 @@ export function WalletAuditView({
     } catch {
       // Ignore
     }
+  }
+
+  async function handleCopyWalletJson() {
+    try {
+      await navigator.clipboard.writeText(
+        buildWalletJson(audit, selectedDelaySec, copySizeUsd)
+      );
+      setCopiedJson(true);
+      setTimeout(() => setCopiedJson(false), 1800);
+    } catch {
+      // Ignore
+    }
+  }
+
+  function handleExportWalletCsv() {
+    const csv = buildWalletReplaysCsv(audit, selectedDelaySec, copySizeUsd);
+    const short = `${audit.walletAddress.slice(0, 6)}-${audit.walletAddress.slice(-4)}`;
+    downloadTextFile(csv, `parallax-wallet-${short}.csv`);
   }
 
   async function handleCopyShareLink() {
@@ -693,8 +729,8 @@ export function WalletAuditView({
       ) : null}
 
       {/* Top Verdict Card + Delay Controls */}
-      <section className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
-        <div className="navy-card rounded-[22px] p-6 text-white flex flex-col justify-between gap-5 tabular-nums">
+      <section className="grid gap-4 lg:grid-cols-[1.25fr_1fr] items-start">
+        <div className="navy-card rounded-[22px] p-6 text-white flex flex-col gap-5 tabular-nums">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="flex flex-wrap items-center gap-2">
@@ -822,6 +858,30 @@ export function WalletAuditView({
               >
                 <Download className="h-3.5 w-3.5" />
                 Export PNG
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportWalletCsv}
+                title="Download deduplicated replay table as CSV"
+                className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20 transition"
+              >
+                <Download className="h-3.5 w-3.5" />
+                CSV
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleCopyWalletJson()}
+                title="Copy structured wallet audit summary JSON"
+                className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20 transition"
+              >
+                {copiedJson ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-300" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                {copiedJson ? "Copied" : "JSON"}
               </button>
             </div>
           </div>
@@ -1360,7 +1420,7 @@ export function WalletAuditView({
         </div>
 
         {/* Modeled Latency Controls + Forensic Signals */}
-        <div className="ceramic-card rounded-[22px] p-6 flex flex-col justify-between gap-4">
+        <div className="ceramic-card rounded-[22px] p-6 flex flex-col gap-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -1401,8 +1461,8 @@ export function WalletAuditView({
             <div className="flex items-center justify-between pt-1">
               <span className="text-xs font-bold text-slate-500">
                 Reference Order Size{" "}
-                {estimatedDragDollars !== null
-                  ? `(Est. -$${estimatedDragDollars})`
+                {activeDragBps !== null
+                  ? `(Est. ${formatDragDollarCost(copySizeUsd, activeDragBps)})`
                   : ""}
               </span>
               <div className="flex gap-1.5">
@@ -1439,7 +1499,7 @@ export function WalletAuditView({
                 <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 font-bold text-rose-700">
                   {copyCapacity.medianCandleVolumeUsd === 0
                     ? "High participation · 0 external 1m vol"
-                    : `High participation (${formatParticipationShare(copyCapacity.shareOf1mVolPct)} of 1m vol) · linear drag understates impact`}
+                    : `High participation: ${formatParticipationShare(copyCapacity.shareOf1mVolPct)} of 1m vol · linear drag understates impact`}
                 </span>
               ) : copyCapacity.status === "tight" ? (
                 <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-bold text-amber-800">
@@ -1452,6 +1512,20 @@ export function WalletAuditView({
               ) : (
                 <span className="text-slate-400">Volume guard unavailable</span>
               )}
+              {safeCopySizeUsd !== null ? (
+                <span className="w-full text-[10px] font-semibold text-slate-500">
+                  Est. Max Safe Copy Size (&lt;10% 1m flow):{" "}
+                  <strong className="font-mono text-[#181C2E]">
+                    {safeCopySizeUsd >= 10
+                      ? `~${formatCompactUsd(safeCopySizeUsd)}/order`
+                      : "<$10/order"}
+                  </strong>
+                </span>
+              ) : poolFlow.medianCandleVolumeUsd === 0 && poolFlow.sampleCount > 0 ? (
+                <span className="w-full text-[10px] font-semibold text-rose-700">
+                  Est. Max Safe Copy Size: <strong className="font-mono">$0/order</strong> (no external 1m pool flow)
+                </span>
+              ) : null}
             </div>
           </div>
 
@@ -1684,7 +1758,7 @@ export function WalletAuditView({
               Copy-Delay Model Curve (Worst-Case 1m Candles)
             </h3>
             <p className="text-xs text-slate-500">
-              Modeled adverse entry/exit drag vs. wallet fill across discrete delay presets (+0s 0.35% fee floor to +3m, worst-case model · discrete presets, not linear time).
+              Higher curve = steeper worst-case adverse fill drag vs. wallet fill from 1m OHLCV candles (+0s 0.35% fee floor to +3m · discrete presets, not linear time).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1731,7 +1805,7 @@ export function WalletAuditView({
           </div>
         </div>
 
-        {audit.uniqueMeasuredTxCount === 0 || curvePoints.length < 2 ? (
+        {audit.uniqueMeasuredTxCount === 0 || curvePointsCount < 2 ? (
           <div className="rounded-2xl border border-slate-200 bg-slate-50 px-5 py-6 text-center text-xs font-medium text-slate-500">
             No aligned 1m OHLCV candles matched recent swaps. Parallax never fabricates slippage curves when candles are absent.
           </div>
@@ -1740,27 +1814,42 @@ export function WalletAuditView({
             <div className="rounded-2xl border border-slate-200/80 bg-[#FAFBFF] p-3 sm:p-4">
               {(() => {
                 const W = 580;
-                const H = 184;
-                const padL = 54;
-                const padR = 36;
-                const padT = 26;
-                const padB = 34;
+                const H = 198;
+                const padL = 56;
+                const padR = 32;
+                const topY = 30;
+                const bottomY = 158;
                 const innerW = W - padL - padR;
-                const innerH = H - padT - padB;
-                const coords = curvePoints.map((pt, idx) => {
+                const innerH = bottomY - topY;
+                const allCols = curveColumns.map((col, idx) => {
                   const x =
                     padL +
-                    (curvePoints.length > 1
-                      ? (idx / (curvePoints.length - 1)) * innerW
+                    (curveColumns.length > 1
+                      ? (idx / (curveColumns.length - 1)) * innerW
                       : innerW / 2);
-                  const y = padT + (pt.dragPct / maxCurveDragPct) * innerH;
-                  return { ...pt, x, y };
+                  const clamped =
+                    col.dragPct !== null
+                      ? Math.min(1, Math.max(0, col.dragPct / maxCurveDragPct))
+                      : null;
+                  const y =
+                    clamped !== null ? bottomY - clamped * innerH : null;
+                  return { ...col, x, y };
                 });
-                const linePath = coords
+                const measuredCoords = allCols.filter(
+                  (c): c is typeof c & { dragPct: number; y: number } =>
+                    c.dragPct !== null && c.y !== null
+                );
+                const linePath = measuredCoords
                   .map((c, idx) => `${idx === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
                   .join(" ");
-                const areaPath = `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${padT} L${coords[0].x.toFixed(1)},${padT} Z`;
+                const areaPath =
+                  measuredCoords.length >= 2
+                    ? `${linePath} L${measuredCoords[measuredCoords.length - 1].x.toFixed(1)},${bottomY} L${measuredCoords[0].x.toFixed(1)},${bottomY} Z`
+                    : "";
                 const gridSteps = [0, 0.5, 1];
+                const activeCol = allCols.find(
+                  (c) => c.delaySec === selectedDelaySec
+                );
 
                 return (
                   <svg
@@ -1771,27 +1860,27 @@ export function WalletAuditView({
                   >
                     <defs>
                       <linearGradient id="copyDragWash" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#E11D48" stopOpacity="0.06" />
-                        <stop offset="100%" stopColor="#E11D48" stopOpacity="0.22" />
+                        <stop offset="0%" stopColor="#E11D48" stopOpacity="0.20" />
+                        <stop offset="100%" stopColor="#E11D48" stopOpacity="0.03" />
                       </linearGradient>
                     </defs>
 
                     {gridSteps.map((ratio) => {
-                      const y = padT + ratio * innerH;
+                      const y = bottomY - ratio * innerH;
                       const val = ratio * maxCurveDragPct;
                       return (
                         <g key={ratio}>
                           <line
-                            x1={padL}
+                            x1={padL - 4}
                             y1={y}
-                            x2={W - padR}
+                            x2={W - padR + 8}
                             y2={y}
                             stroke="#E2E8F0"
                             strokeWidth="1"
                             strokeDasharray={ratio === 0 ? undefined : "4 4"}
                           />
                           <text
-                            x={padL - 8}
+                            x={padL - 10}
                             y={y + 4}
                             textAnchor="end"
                             className="fill-slate-400 font-mono text-[10px]"
@@ -1802,7 +1891,20 @@ export function WalletAuditView({
                       );
                     })}
 
-                    <path d={areaPath} fill="url(#copyDragWash)" />
+                    {activeCol ? (
+                      <line
+                        x1={activeCol.x}
+                        y1={topY - 6}
+                        x2={activeCol.x}
+                        y2={bottomY + 4}
+                        stroke="#4F5BFF"
+                        strokeOpacity="0.32"
+                        strokeWidth="1.5"
+                        strokeDasharray="4 4"
+                      />
+                    ) : null}
+
+                    {areaPath ? <path d={areaPath} fill="url(#copyDragWash)" /> : null}
                     <path
                       d={linePath}
                       fill="none"
@@ -1812,9 +1914,10 @@ export function WalletAuditView({
                       strokeLinejoin="round"
                     />
 
-                    {coords.map((pt) => {
+                    {allCols.map((pt) => {
                       const isActive = pt.delaySec === selectedDelaySec;
                       const isZero = pt.delaySec === null;
+                      const hasVal = pt.dragPct !== null && pt.y !== null;
                       return (
                         <g
                           key={pt.label}
@@ -1825,48 +1928,75 @@ export function WalletAuditView({
                             }
                           }}
                         >
-                          {isActive ? (
-                            <circle
-                              cx={pt.x}
-                              cy={pt.y}
-                              r="9"
-                              fill="#4F5BFF"
-                              fillOpacity="0.18"
-                            />
-                          ) : null}
-                          <circle
-                            cx={pt.x}
-                            cy={pt.y}
-                            r={isActive ? "5" : "4"}
-                            fill={isZero ? "#10B981" : isActive ? "#4F5BFF" : "#E11D48"}
-                            stroke="#FFFFFF"
-                            strokeWidth="2"
-                          />
+                          {hasVal ? (
+                            <>
+                              {isActive ? (
+                                <circle
+                                  cx={pt.x}
+                                  cy={pt.y!}
+                                  r="9"
+                                  fill="#4F5BFF"
+                                  fillOpacity="0.18"
+                                />
+                              ) : null}
+                              <circle
+                                cx={pt.x}
+                                cy={pt.y!}
+                                r={isActive ? "5" : "4"}
+                                fill={isZero ? "#10B981" : isActive ? "#4F5BFF" : "#E11D48"}
+                                stroke="#FFFFFF"
+                                strokeWidth="2"
+                              />
+                              <text
+                                x={isZero ? pt.x + 8 : pt.x}
+                                y={Math.max(14, pt.y! - 11)}
+                                textAnchor={isZero ? "start" : "middle"}
+                                className={`font-mono text-[10px] font-bold ${
+                                  isZero
+                                    ? "fill-emerald-600"
+                                    : isActive
+                                      ? "fill-[#4F5BFF]"
+                                      : "fill-rose-600"
+                                }`}
+                              >
+                                {isZero
+                                  ? `-${(BASE_EXECUTION_FEE_BPS / 100).toFixed(2)}%`
+                                  : `-${pt.dragPct!.toFixed(2)}%`}
+                              </text>
+                            </>
+                          ) : (
+                            <>
+                              <circle
+                                cx={pt.x}
+                                cy={bottomY}
+                                r="3.5"
+                                fill="#FFFFFF"
+                                stroke="#CBD5E1"
+                                strokeWidth="1.5"
+                              />
+                              <text
+                                x={pt.x}
+                                y={bottomY - 9}
+                                textAnchor="middle"
+                                className="fill-slate-400 font-mono text-[9px] font-semibold"
+                              >
+                                N/A
+                              </text>
+                            </>
+                          )}
                           <text
                             x={pt.x}
-                            y={isZero ? pt.y - 10 : Math.min(H - 18, pt.y + 17)}
-                            textAnchor="middle"
-                            className={`font-mono text-[10px] font-bold ${
-                              isZero
-                                ? "fill-emerald-600"
-                                : isActive
-                                  ? "fill-[#4F5BFF]"
-                                  : "fill-rose-600"
-                            }`}
-                          >
-                            {isZero
-                              ? `-${(BASE_EXECUTION_FEE_BPS / 100).toFixed(2)}%`
-                              : `-${pt.dragPct.toFixed(2)}%`}
-                          </text>
-                          <text
-                            x={pt.x}
-                            y={H - 4}
+                            y={H - 8}
                             textAnchor="middle"
                             className={`text-[10px] font-bold ${
-                              isActive ? "fill-[#4F5BFF]" : "fill-slate-500"
+                              !hasVal
+                                ? "fill-slate-400"
+                                : isActive
+                                  ? "fill-[#4F5BFF]"
+                                  : "fill-slate-500"
                             }`}
                           >
-                            {pt.label}
+                            {hasVal ? pt.label : `${pt.label} N/A`}
                           </text>
                         </g>
                       );
@@ -1969,7 +2099,11 @@ export function WalletAuditView({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
           <div>
             <h3 className="text-base font-extrabold text-[#181C2E]">
-              Trade-by-Trade Copy Replay · {activePreset.label} Est. ({audit.uniqueMeasuredTxCount} / {audit.uniqueRecentTxCount} unique txs)
+              Trade-by-Trade Copy Replay · {activePreset.label} Est. (
+              {effectiveSideFilter === "all"
+                ? `${audit.uniqueMeasuredTxCount} / ${audit.uniqueRecentTxCount} unique txs`
+                : `${effectiveSideFilter === "buy" ? "Buy Entry" : "Sell Exit"}: ${replaySummary.uniqueReplays.length} filtered txs`}
+              )
             </h3>
             <p className="text-xs text-slate-500">
               Wallet fill vs. simulated delayed copy price from CoinGecko 1m pool OHLCV ({audit.ohlcvMatchedTrades}/{audit.recentTradesCount} raw swap legs matched).
@@ -2001,7 +2135,7 @@ export function WalletAuditView({
                     : "text-slate-600 hover:text-[#181C2E]"
                 }`}
               >
-                All Raw Legs ({audit.replays.length})
+                All Raw Legs ({displayedRawCount})
               </button>
             </div>
           ) : null}
@@ -2140,7 +2274,7 @@ export function WalletAuditView({
                                 return (
                                   <span
                                     title="Used trade-minute candle close because +1m candle was absent"
-                                    className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-800"
+                                    className="inline-block whitespace-nowrap rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-800"
                                   >
                                     1m Carry
                                   </span>
@@ -2150,27 +2284,27 @@ export function WalletAuditView({
                                 return (
                                   <span
                                     title={`Future candle for ${activePreset.label} was missing`}
-                                    className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600"
+                                    className="inline-block whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600"
                                   >
                                     No {activePreset.label} candle
                                   </span>
                                 );
                               }
                               return (
-                                <span className="rounded-full bg-[#EEF0FF] px-2.5 py-0.5 text-[11px] font-bold text-[#4F5BFF]">
+                                <span className="inline-block whitespace-nowrap rounded-full bg-[#EEF0FF] px-2.5 py-0.5 text-[11px] font-bold text-[#4F5BFF]">
                                   1m Exact
                                 </span>
                               );
                             }
                             if (r.matchMode === "unmeasured") {
                               return (
-                                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-500">
+                                <span className="inline-block whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-500">
                                   No 1m candle
                                 </span>
                               );
                             }
                             return (
-                              <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700">
+                              <span className="inline-block whitespace-nowrap rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700">
                                 Unpriced
                               </span>
                             );

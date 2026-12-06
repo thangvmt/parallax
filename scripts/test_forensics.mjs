@@ -14,16 +14,17 @@ const compiled = ts.transpileModule(source, {
   },
 }).outputText;
 
-const forensics = await import(
-  `data:text/javascript;base64,${Buffer.from(compiled, "utf8").toString("base64")}`
-);
+const forensicsUrl = `data:text/javascript;base64,${Buffer.from(compiled, "utf8").toString("base64")}`;
+const forensics = await import(forensicsUrl);
 
 const {
+  buildRwaBenchmarkSummary,
   classifyTokenAssetProfile,
   classifyTopTrader,
   computeCrossPoolSpread,
   computeNonLpTop10Pct,
   derivePoolFlowSummary,
+  estimateSafeCopySizeUsd,
   evaluateCopySizeCapacity,
   getVerifiedAssetLabel,
   mergeOhlcvPoolData,
@@ -31,6 +32,7 @@ const {
   computeTickDelayReplay,
   rankComparedWallets,
   resolvePresetSideStats,
+  RWA_ID_BY_SOLANA_MINT,
   selectPrimaryOhlcvWindows,
   simulateWalletCopyLatency,
   summarizeTokenAudit,
@@ -3264,4 +3266,89 @@ test("computeTickDelayReplay handles same-side matches, any-side fallback, quiet
   assert.equal(caseAndPartialReplay.pagesFetched, 5);
   assert.equal(caseAndPartialReplay.horizons[2].refPriceUsd, 0.105);
   assert.equal(caseAndPartialReplay.horizons[10].matchType, "incomplete_tape");
+});
+
+test("estimateSafeCopySizeUsd, buildRwaBenchmarkSummary, validateRwaAssetPayload & escapeCsvCell", async () => {
+  assert.equal(estimateSafeCopySizeUsd(null), null);
+  assert.equal(estimateSafeCopySizeUsd(0), null);
+  assert.equal(estimateSafeCopySizeUsd(-100), null);
+  assert.equal(estimateSafeCopySizeUsd(Number.NaN), null);
+  assert.equal(estimateSafeCopySizeUsd(12_349), 1234);
+  assert.equal(estimateSafeCopySizeUsd(45), 4);
+
+  assert.equal(
+    RWA_ID_BY_SOLANA_MINT["Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh"],
+    "nvidia"
+  );
+  assert.equal(
+    RWA_ID_BY_SOLANA_MINT["Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8"],
+    "spacex"
+  );
+
+  const schemasSrc = fs
+    .readFileSync(path.join(ROOT_DIR, "src", "lib", "schemas.ts"), "utf8")
+    .replace(/from\s+"\.\/forensics"/g, `from ${JSON.stringify(forensicsUrl)}`);
+  const schemasCompiled = ts.transpileModule(schemasSrc, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const schemas = await import(
+    `data:text/javascript;base64,${Buffer.from(schemasCompiled, "utf8").toString("base64")}`
+  );
+
+  assert.equal(schemas.validateRwaAssetPayload(null), null);
+  assert.equal(schemas.validateRwaAssetPayload({ id: "nvidia" }), null);
+
+  const validRwa = schemas.validateRwaAssetPayload({
+    id: "nvidia",
+    symbol: "nvda",
+    name: "Nvidia",
+    asset_type: "stock",
+    tokenized_market_data: {
+      current_price: 134.0,
+      market_cap: 359000000,
+      total_volume: 95000000,
+      last_updated: "2026-12-06T08:00:00Z",
+    },
+    perps_market_data: {
+      volume_24h: 1900000000,
+      open_interest_24h: 840000000,
+    },
+    tokens: [
+      { id: "nvidia-xstock", issuer_details: { id: "xstocks", name: "xStocks" } },
+      { id: "nvidia-ondo", issuer_details: { id: "ondo", name: "Ondo Finance" } },
+      { id: "nvidia-dup", issuer_details: { id: "xstocks", name: "xStocks" } },
+    ],
+  });
+  assert.ok(validRwa);
+  const summary = buildRwaBenchmarkSummary(validRwa, 134.67);
+  assert.ok(summary);
+  assert.equal(summary.rwaId, "nvidia");
+  assert.equal(summary.premiumVsGlobalPct, 0.5);
+  assert.equal(summary.issuerCount, 3);
+  assert.deepEqual(summary.topIssuers, ["xStocks", "Ondo Finance"]);
+
+  assert.equal(
+    buildRwaBenchmarkSummary(
+      { id: "test", tokenized_market_data: { current_price: 0 }, tokens: [] },
+      10
+    ),
+    null
+  );
+
+  const exportSrc = fs
+    .readFileSync(path.join(ROOT_DIR, "src", "lib", "export-receipt.ts"), "utf8")
+    .replace(/from\s+"\.\/forensics"/g, `from ${JSON.stringify(forensicsUrl)}`);
+  const exportCompiled = ts.transpileModule(exportSrc, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exportLib = await import(
+    `data:text/javascript;base64,${Buffer.from(exportCompiled, "utf8").toString("base64")}`
+  );
+
+  assert.equal(exportLib.escapeCsvCell("=CMD()"), "'=CMD()");
+  assert.equal(exportLib.escapeCsvCell("+1+2"), "'+1+2");
+  assert.equal(exportLib.escapeCsvCell("-foo"), "'-foo");
+  assert.equal(exportLib.escapeCsvCell("@SUM(A1)"), "'@SUM(A1)");
+  assert.equal(exportLib.escapeCsvCell(-14.25), "-14.25");
+  assert.equal(exportLib.escapeCsvCell('hello, "world"'), '"hello, ""world"""');
 });

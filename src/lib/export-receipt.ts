@@ -2,9 +2,13 @@ import {
   type LatencyPresetSeconds,
   type TokenAuditResult,
   type WalletAuditResult,
+  type WalletCompareRanking,
+  derivePoolFlowSummary,
+  estimateSafeCopySizeUsd,
   formatCompactUsd,
   formatTicker,
   sanitizeDisplayText,
+  summarizeUniqueTradeReplays,
 } from "./forensics";
 import type { CohortId, RealityIndexSummary } from "./reality-index";
 
@@ -660,4 +664,223 @@ export async function exportRealityIndexPng(
   );
 
   triggerDownload(canvas, `parallax-scan-log-${activeCohortId}.png`);
+}
+
+/**
+ * Escapes a single CSV cell safely, neutralizing formula-injection prefixes
+ * (`=`, `+`, `-`, `@`, tab, CR) on non-numeric strings while keeping numbers intact.
+ */
+export function escapeCsvCell(
+  value: string | number | null | undefined
+): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? String(value) : "";
+  }
+  let text = String(value).replace(/\r\n|\r|\n/g, " ");
+  if (/^[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`;
+  }
+  if (/[",]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+export function downloadTextFile(
+  content: string,
+  filename: string,
+  mimeType = "text/csv;charset=utf-8"
+) {
+  if (typeof window === "undefined") return;
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function buildWalletReplaysCsv(
+  audit: WalletAuditResult,
+  selectedDelaySec: LatencyPresetSeconds,
+  copySizeUsd: number
+): string {
+  const uniqueReplays = summarizeUniqueTradeReplays(
+    audit.replays,
+    selectedDelaySec
+  ).uniqueReplays;
+  const headers = [
+    "wallet",
+    "delay_sec",
+    "copy_size_usd",
+    "timestamp_utc",
+    "token",
+    "side",
+    "dex",
+    "size_usd",
+    "wallet_price_usd",
+    "delayed_copy_price_usd",
+    "modeled_drag_bps",
+    "est_cost_usd",
+    "candle_status",
+    "tx_hash",
+  ];
+  const rows = uniqueReplays.map((r) => {
+    const dragBps = r.dragBpsBySec[selectedDelaySec] ?? null;
+    const delayedPrice = r.delayedPriceBySec[selectedDelaySec] ?? null;
+    const estCostUsd =
+      dragBps !== null ? Number(((-copySizeUsd * dragBps) / 10_000).toFixed(2)) : "";
+    const status =
+      r.candleResolutionBySec?.[selectedDelaySec] ?? r.matchMode ?? "";
+    return [
+      audit.walletAddress,
+      selectedDelaySec,
+      copySizeUsd,
+      r.timestamp ?? "",
+      r.tokenSymbol ?? "",
+      r.kind ?? "",
+      r.poolDex ?? "",
+      r.volumeUsd ?? "",
+      r.walletPriceUsd ?? "",
+      delayedPrice ?? "",
+      dragBps ?? "",
+      estCostUsd,
+      status,
+      r.txHash ?? "",
+    ].map(escapeCsvCell).join(",");
+  });
+  return [headers.map(escapeCsvCell).join(","), ...rows].join("\r\n");
+}
+
+export function buildWalletJson(
+  audit: WalletAuditResult,
+  selectedDelaySec: LatencyPresetSeconds,
+  copySizeUsd: number
+): string {
+  const poolFlow = derivePoolFlowSummary(audit);
+  const safeSizeUsd = estimateSafeCopySizeUsd(poolFlow.medianCandleVolumeUsd);
+  const preset = audit.latencyPresets.find((p) => p.delaySec === selectedDelaySec);
+  return JSON.stringify(
+    {
+      walletAddress: audit.walletAddress,
+      copyabilityScore: audit.copyabilityScore,
+      verdictLabel: audit.verdictLabel,
+      selectedDelaySec,
+      copySizeUsd,
+      medianModeledDragPct: preset?.medianDragPct ?? preset?.dragPct ?? null,
+      medianModeledDragBps: preset?.medianDragBps ?? null,
+      median1mExWalletPoolVolUsd: poolFlow.medianCandleVolumeUsd,
+      estMaxSafeCopySizeUsd: safeSizeUsd,
+      exTop1RealizedPnlUsd: audit.exTop1.realizedPnlExTop1Usd,
+      lifetimeRealizedPnlUsd: audit.lifetime.realizedPnlUsd,
+      winRatePct: audit.lifetime.winRatePct,
+      flags: audit.flags,
+      scoreBreakdown: audit.scoreBreakdown,
+      replaysSampled: audit.uniqueMeasuredTxCount,
+      uniqueRecentTxCount: audit.uniqueRecentTxCount,
+      fetchedAt: audit.fetchedAt,
+    },
+    null,
+    2
+  );
+}
+
+export function buildCompareCsv(
+  ranking: WalletCompareRanking,
+  auditByAddress: Map<string, WalletAuditResult>,
+  selectedDelaySec: LatencyPresetSeconds,
+  copySizeUsd: number
+): string {
+  const headers = [
+    "rank",
+    "wallet_address",
+    "eligible_winner",
+    "delay_adjusted_score",
+    "base_score",
+    "verdict",
+    "selected_delay_sec",
+    "median_drag_pct",
+    "est_drag_cost_usd",
+    "median_1m_pool_vol_usd",
+    "max_safe_copy_size_usd",
+    "ex_top1_pnl_usd",
+    "lifetime_realized_pnl_usd",
+    "win_rate_pct",
+    "measured_txs",
+    "unique_recent_txs",
+  ];
+  const rows = ranking.entries.map((entry) => {
+    const audit = auditByAddress.get(entry.walletAddress);
+    const poolFlow = audit ? derivePoolFlowSummary(audit) : null;
+    const safeSizeUsd = estimateSafeCopySizeUsd(
+      poolFlow?.medianCandleVolumeUsd
+    );
+    const estCostUsd =
+      entry.selectedDelayDragBps !== null
+        ? Number(((-copySizeUsd * entry.selectedDelayDragBps) / 10_000).toFixed(2))
+        : "";
+    return [
+      entry.rank,
+      entry.walletAddress,
+      entry.eligibleWinner ? "true" : "false",
+      entry.delayAdjustedScore ?? "",
+      entry.copyabilityScore ?? "",
+      entry.verdictLabel,
+      selectedDelaySec,
+      entry.selectedDelayDragPct ?? "",
+      estCostUsd,
+      poolFlow?.medianCandleVolumeUsd ?? "",
+      safeSizeUsd ?? "",
+      entry.exTop1PnlUsd ?? "",
+      entry.realizedPnlUsd ?? "",
+      audit?.lifetime.winRatePct ?? "",
+      entry.uniqueMeasuredTxCount,
+      entry.uniqueRecentTxCount,
+    ].map(escapeCsvCell).join(",");
+  });
+  return [headers.map(escapeCsvCell).join(","), ...rows].join("\r\n");
+}
+
+export function buildCompareJson(
+  ranking: WalletCompareRanking,
+  auditByAddress: Map<string, WalletAuditResult>,
+  selectedDelaySec: LatencyPresetSeconds,
+  copySizeUsd: number
+): string {
+  return JSON.stringify(
+    {
+      selectedDelaySec,
+      copySizeUsd,
+      winnerAddress: ranking.winnerAddress,
+      winnerReason: ranking.winnerReason,
+      entries: ranking.entries.map((entry) => {
+        const audit = auditByAddress.get(entry.walletAddress);
+        const poolFlow = audit ? derivePoolFlowSummary(audit) : null;
+        return {
+          rank: entry.rank,
+          walletAddress: entry.walletAddress,
+          eligibleWinner: entry.eligibleWinner,
+          delayAdjustedScore: entry.delayAdjustedScore,
+          baseScore: entry.copyabilityScore,
+          verdictLabel: entry.verdictLabel,
+          selectedDelayDragPct: entry.selectedDelayDragPct,
+          selectedDelayDragBps: entry.selectedDelayDragBps,
+          median1mExWalletPoolVolUsd: poolFlow?.medianCandleVolumeUsd ?? null,
+          estMaxSafeCopySizeUsd: estimateSafeCopySizeUsd(
+            poolFlow?.medianCandleVolumeUsd
+          ),
+          exTop1PnlUsd: entry.exTop1PnlUsd,
+          realizedPnlUsd: entry.realizedPnlUsd,
+          measuredTxs: entry.uniqueMeasuredTxCount,
+          uniqueRecentTxCount: entry.uniqueRecentTxCount,
+        };
+      }),
+    },
+    null,
+    2
+  );
 }

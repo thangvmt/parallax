@@ -5,6 +5,7 @@ import type {
   PoolOhlcvResponse,
   PoolTradeItem,
   PoolTradesResponse,
+  RwaAssetResponse,
   TokenInfoResponse,
   TokenOverviewResponse,
   TopHoldersResponse,
@@ -493,6 +494,21 @@ export async function searchSolanaPools(
       network: SOLANA_NETWORK,
       include: "base_token",
       page: 1,
+    },
+    { ...fetchOpts }
+  );
+}
+
+export async function getRwaAssetData(
+  rwaId: string,
+  fetchOpts?: ForwardedFetchOptions
+) {
+  return cgFetch<RwaAssetResponse>(
+    `/rwas/${encodeURIComponent(rwaId)}`,
+    {
+      tokens: "true",
+      tokenized_market_data: "true",
+      perps_market_data: "true",
     },
     { ...fetchOpts }
   );

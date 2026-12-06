@@ -187,6 +187,7 @@ async function main() {
           }),
         ]);
 
+      const snapshotDateTag = new Date().toISOString().slice(0, 10);
       const xray = [];
       let pnlStatus = "error";
       let walletPnl = null;
@@ -201,7 +202,7 @@ async function main() {
             fetchedAt: pnlRaw.value.fetchedAt,
             docsUrl: "https://docs.coingecko.com/reference/wallet-pnl",
             ok: true,
-            note: "Zero-key demo snapshot (2026-12-03)",
+            note: `Zero-key demo snapshot (${snapshotDateTag})`,
           });
         } else {
           pnlStatus = "invalid_schema";
@@ -223,7 +224,7 @@ async function main() {
             fetchedAt: tradesRaw.value.fetchedAt,
             docsUrl: "https://docs.coingecko.com/reference/wallet-trades",
             ok: true,
-            note: "Zero-key demo snapshot (2026-12-03)",
+            note: `Zero-key demo snapshot (${snapshotDateTag})`,
           });
         } else {
           tradesStatus = "invalid_schema";
@@ -246,7 +247,7 @@ async function main() {
             docsUrl:
               "https://docs.coingecko.com/reference/wallet-token-transfers",
             ok: true,
-            note: "Zero-key demo snapshot (2026-12-03)",
+            note: `Zero-key demo snapshot (${snapshotDateTag})`,
           });
         } else {
           transfersStatus = "invalid_schema";
@@ -269,7 +270,7 @@ async function main() {
             docsUrl:
               "https://docs.coingecko.com/reference/wallet-token-balances",
             ok: true,
-            note: "Zero-key demo snapshot (2026-12-03)",
+            note: `Zero-key demo snapshot (${snapshotDateTag})`,
           });
         } else {
           balancesStatus = "invalid_schema";

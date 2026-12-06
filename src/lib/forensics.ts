@@ -3,6 +3,7 @@ import type {
   OhlcvCandleTuple,
   PoolTradeItem,
   PoolTradesResponse,
+  RwaAssetResponse,
   TokenInfoResponse,
   TokenOverviewResponse,
   TopHoldersResponse,
@@ -226,8 +227,26 @@ export interface TokenAuditResult {
   missingSources: string[];
   assetProfile?: TokenAssetProfile;
   poolSpread?: CrossPoolSpreadSummary;
+  rwaBenchmark?: RwaBenchmarkSummary | null;
   preBuyChecks: TokenPreBuyChecks;
   traders: ClassifiedTrader[];
+}
+
+export interface RwaBenchmarkSummary {
+  rwaId: string;
+  rwaName: string;
+  rwaSymbol: string;
+  assetType: string;
+  tokenizedPriceUsd: number | null;
+  solanaSpotPriceUsd: number | null;
+  premiumVsGlobalPct: number | null;
+  tokenizedVolume24hUsd: number | null;
+  tokenizedMarketCapUsd: number | null;
+  perpsVolume24hUsd: number | null;
+  perpsOpenInterestUsd: number | null;
+  issuerCount: number;
+  topIssuers: string[];
+  lastUpdated: string | null;
 }
 
 /**
@@ -529,6 +548,99 @@ export const CANONICAL_VERIFIED_MINTS_BY_QUERY: Record<string, CanonicalMintRef[
   SPACEX: CANONICAL_EXACT_TICKER_MINTS.SPCXX,
   CIRCLE: CANONICAL_EXACT_TICKER_MINTS.CRCLX,
 };
+
+export const RWA_ID_BY_SOLANA_MINT: Record<string, string> = {
+  Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh: "nvidia",
+  XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB: "tesla",
+  XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp: "apple",
+  XspzcW1PRtgf6Wj92HCiZdjzKCyFekVD8P5Ueh3dRMX: "microsoft",
+  Xs3eBt7uRfJX8QUs4suhyU8p2M6DoUDrJyWBa8LLZsg: "amazon",
+  XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN: "alphabet-class-a",
+  Xsa62P5mvPszXL1krVUnU5ar38bBSVcWAB6fmPCo5Zu: "meta-platforms",
+  XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W: "spdr-s-p-500-etf-trust",
+  Xs8S1uUs1zvS2p7iwtsG3b6fkhpvmwz4GYU3gWAmWHZ: "invesco-qqq-etf",
+  Xs7ZdzSHLU9ftNJsii5fCeJhoRWSC32SQGzGQtePxNu: "coinbase",
+  XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1: "circle-internet-group",
+  XsP7xzNPvEHS1m6qfanPUGjNmdnmsLKEoNAnHjdxxyZ: "microstrategy",
+  Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8: "spacex",
+  ANTBTZQ1EUuTxUs3tfeampxdqTWPHmwyJmcWj4xoAyNe: "anthropic",
+};
+
+/**
+ * Summarizes CoinGecko `/rwas/{id}` cross-issuer tokenized market & perps context
+ * against the audited Solana spot price. Returns null if upstream lacked usable data.
+ */
+export function buildRwaBenchmarkSummary(
+  rwa: RwaAssetResponse | null | undefined,
+  solanaSpotPriceUsd: number | null | undefined
+): RwaBenchmarkSummary | null {
+  if (!rwa || !rwa.id) return null;
+
+  const tmd = rwa.tokenized_market_data;
+  const pmd = rwa.perps_market_data;
+  const rawTokenPrice = tmd?.current_price;
+  const tokenizedPriceUsd =
+    typeof rawTokenPrice === "number" &&
+    Number.isFinite(rawTokenPrice) &&
+    rawTokenPrice > 0
+      ? rawTokenPrice
+      : null;
+  const validSolPrice =
+    typeof solanaSpotPriceUsd === "number" &&
+    Number.isFinite(solanaSpotPriceUsd) &&
+    solanaSpotPriceUsd > 0
+      ? solanaSpotPriceUsd
+      : null;
+
+  const premiumVsGlobalPct =
+    tokenizedPriceUsd !== null && validSolPrice !== null
+      ? Math.round(((validSolPrice - tokenizedPriceUsd) / tokenizedPriceUsd) * 10_000) / 100
+      : null;
+
+  const tokens = Array.isArray(rwa.tokens) ? rwa.tokens : [];
+  const issuerSet = new Set<string>();
+  for (const t of tokens) {
+    const rawIssuer = t?.issuer_details?.name?.trim();
+    if (rawIssuer) {
+      issuerSet.add(sanitizeDisplayText(rawIssuer, "", 40));
+    }
+  }
+  const topIssuers = Array.from(issuerSet).slice(0, 6);
+
+  const validNum = (v: unknown): number | null =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
+
+  const tokenizedVolume24hUsd = validNum(tmd?.total_volume);
+  const tokenizedMarketCapUsd = validNum(tmd?.market_cap);
+  const perpsVolume24hUsd = validNum(pmd?.volume_24h);
+  const perpsOpenInterestUsd = validNum(pmd?.open_interest_24h);
+
+  if (
+    tokenizedPriceUsd === null &&
+    tokenizedVolume24hUsd === null &&
+    perpsVolume24hUsd === null &&
+    tokens.length === 0
+  ) {
+    return null;
+  }
+
+  return {
+    rwaId: rwa.id,
+    rwaName: sanitizeDisplayText(rwa.name, rwa.id, 60),
+    rwaSymbol: sanitizeDisplayText((rwa.symbol || "").toUpperCase(), "", 20),
+    assetType: sanitizeDisplayText(rwa.asset_type, "stock", 24),
+    tokenizedPriceUsd,
+    solanaSpotPriceUsd: validSolPrice,
+    premiumVsGlobalPct,
+    tokenizedVolume24hUsd,
+    tokenizedMarketCapUsd,
+    perpsVolume24hUsd,
+    perpsOpenInterestUsd,
+    issuerCount: tokens.length,
+    topIssuers,
+    lastUpdated: tmd?.last_updated ?? rwa.last_updated ?? null,
+  };
+}
 
 export function getVerifiedAssetLabel(tokenAddress: string): string | null {
   const managed = KNOWN_MANAGED_SOLANA_MINTS[tokenAddress];
@@ -3109,6 +3221,23 @@ export function evaluateCopySizeCapacity(
     medianCandleVolumeUsd,
     headline: `Within 1m vol ex-wallet (${formatCompactUsd(medianCandleVolumeUsd)}/min)`,
   };
+}
+
+/**
+ * Estimates max single-order copy size staying under the 10% (`tight`) threshold
+ * of median external 1m pool flow observed across the wallet's aligned swaps.
+ */
+export function estimateSafeCopySizeUsd(
+  medianCandleVolumeUsd: number | null | undefined
+): number | null {
+  if (
+    typeof medianCandleVolumeUsd !== "number" ||
+    !Number.isFinite(medianCandleVolumeUsd) ||
+    medianCandleVolumeUsd <= 0
+  ) {
+    return null;
+  }
+  return Math.floor(medianCandleVolumeUsd * 0.1);
 }
 
 export interface PresetSideSplitStats {

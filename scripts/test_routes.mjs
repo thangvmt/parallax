@@ -2428,10 +2428,15 @@ test("/actions.json & /api/actions/audit restrict Blink Memo tx strictly to veri
     assert.equal(getSnapRes.status, 200);
     assert.equal(getSnapRes.headers.get("x-action-version"), "2.4");
     assert.equal(cgCalls, 0);
+    const snapJson = JSON.parse(
+      fs.readFileSync(path.join(ROOT_DIR, "src", "data", "demo-wallets.json"), "utf8")
+    );
+    const expectedSnapDate = String(snapJson.snapshotAt || "").slice(0, 10);
+    assert.match(expectedSnapDate, /^\d{4}-\d{2}-\d{2}$/);
     const getSnapJson = await getSnapRes.json();
     assert.equal(getSnapJson.type, "action");
     assert.equal(getSnapJson.disabled, undefined);
-    assert.match(getSnapJson.description, /2026-12-04/);
+    assert.ok(getSnapJson.description.includes(expectedSnapDate));
     assert.equal(getSnapJson.links.actions[0].type, "transaction");
     assert.ok(getSnapJson.links.actions[0].href.startsWith("https://parallax.tatthang.io/"));
     assert.doesNotMatch(getSnapJson.icon, /evil\.vercel\.app/);
@@ -2480,7 +2485,9 @@ test("/actions.json & /api/actions/audit restrict Blink Memo tx strictly to veri
     const rawTxBuf = Buffer.from(postJson.transaction, "base64");
     assert.ok(rawTxBuf.length > 80);
     const memoStr = rawTxBuf.toString("latin1");
-    assert.match(memoStr, /PARALLAX\|v1\|src=snapshot\|asof=2026-12-04\|w=GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq/);
+    assert.ok(
+      memoStr.includes(`PARALLAX|v1|src=snapshot|asof=${expectedSnapDate}|w=GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq`)
+    );
     assert.doesNotMatch(memoStr, /ref=/);
   } finally {
     globalThis.fetch = prevFetch;

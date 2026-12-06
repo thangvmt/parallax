@@ -168,8 +168,9 @@ export default function MethodPage() {
               <code className="font-mono">buy</code> entries and{" "}
               <code className="font-mono">sell</code> exits (leaving either side{" "}
               <code className="font-mono">null</code> when 0 aligned swaps exist
-              on that side) and extracts each aligned candle&apos;s external
-              1-minute USD volume (<code className="font-mono">max(0, ohlcv_list[5] - replay.volumeUsd)</code>).
+              on that side), extracts each aligned candle&apos;s external
+              1-minute USD volume (<code className="font-mono">max(0, ohlcv_list[5] - replay.volumeUsd)</code>),
+              and surfaces an estimated <strong>Max Safe Copy Size</strong> (<code className="font-mono">floor(10% of median external 1m pool flow)</code>).
               When your chosen reference copy size reaches{" "}
               <code className="font-mono">&gt;= 10%</code> (<em>tight</em>) or{" "}
               <code className="font-mono">&gt;= 35%</code> (<em>high participation</em>)
@@ -351,7 +352,8 @@ export default function MethodPage() {
               • <strong>Indexed Pool Dispersion &amp; Tokenized Equities:</strong>{" "}
               Cross-pool dispersion compares indexed spot quotes across CoinGecko{" "}
               <code className="font-mono">top_pools</code> without order size,
-              DEX fees, price impact, or simultaneous freshness. Regulated{" "}
+              DEX fees, price impact, or simultaneous freshness. For the 14 verified Solana tokenized equities, optional CoinGecko{" "}
+              <code className="font-mono">/rwas/&#123;id&#125;</code> calls surface a cross-issuer tokenized equity &amp; perps benchmark (fail-open if unavailable; not a live NYSE/Nasdaq feed). Regulated{" "}
               <code className="font-mono">xStocks</code> Token-2022 wrappers carry
               issuer <code className="font-mono">permanentDelegate</code>,{" "}
               <code className="font-mono">pausableConfig</code>,{" "}
