@@ -763,6 +763,15 @@ export function WalletAuditView({
     },
   ];
 
+  const verdictSurfaceCls =
+    audit.verdictTone === "green"
+      ? "border-[#A7F3D0] border-t-[4px] border-t-[#059669] bg-gradient-to-br from-[#ECFDF5] via-[#F7FEFB] to-white shadow-[0_6px_22px_rgba(5,150,105,0.09)]"
+      : audit.verdictTone === "amber"
+        ? "border-[#FDE68A] border-t-[4px] border-t-[#D97706] bg-gradient-to-br from-[#FFFBEB] via-[#FFFDF5] to-white shadow-[0_6px_22px_rgba(217,119,6,0.10)]"
+        : audit.verdictTone === "red"
+          ? "border-[#FECDD3] border-t-[4px] border-t-[#E11D48] bg-gradient-to-br from-[#FFF1F2] via-[#FFF8F9] to-white shadow-[0_6px_22px_rgba(225,29,72,0.10)]"
+          : "border-[#CFD6FF] border-t-[4px] border-t-[#4F5BFF] bg-gradient-to-br from-[#F4F6FF] via-[#FAFBFD] to-white shadow-[0_4px_18px_rgba(79,91,255,0.07)]";
+
   return (
     <div className="space-y-5">
       {audit.coverage.degraded && audit.verdictTone !== "red" ? (
@@ -777,14 +786,14 @@ export function WalletAuditView({
 
       {/* Top Verdict Card + Delay Controls */}
       <section className="grid gap-4 lg:grid-cols-[1.25fr_1fr] items-start">
-        <div className="rounded-xl border border-[#D5D9E6] bg-white p-6 text-[#111526] flex flex-col gap-5 tabular-nums">
+        <div className={`rounded-xl border p-6 text-[#111526] flex flex-col gap-5 tabular-nums ${verdictSurfaceCls}`}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C647D]">
                 <span className="font-semibold text-[#474F66]">
                   Pre-Copy Verdict
                 </span>
-                <span className="rounded-md border border-[#E4E7F0] bg-[#F8F9FB] px-2 py-0.5 font-mono text-xs text-[#5C647D]">
+                <span className="rounded-md border border-[#E4E7F0] bg-white/90 px-2 py-0.5 font-mono text-xs text-[#5C647D]">
                   {audit.fetchedAt
                     ? demoMode || isSnapshot
                       ? `Snapshot ${audit.fetchedAt.slice(0, 10)}`
@@ -827,7 +836,7 @@ export function WalletAuditView({
                   <button
                     type="button"
                     onClick={() => void handleCopyWallet()}
-                    className="inline-flex items-center gap-1 rounded-md border border-[#E4E7F0] bg-[#F8F9FB] px-2 py-0.5 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF]"
+                    className="inline-flex items-center gap-1 rounded-md border border-[#E4E7F0] bg-white/90 px-2 py-0.5 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF]"
                   >
                     {copiedAddr ? (
                       <Check className="h-3 w-3 text-[#059669]" />
@@ -841,7 +850,7 @@ export function WalletAuditView({
                       href={gmgnWalletUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="rounded-md border border-[#E4E7F0] bg-[#F8F9FB] px-2 py-0.5 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF]"
+                      className="rounded-md border border-[#E4E7F0] bg-white/90 px-2 py-0.5 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF]"
                     >
                       GMGN
                     </a>
@@ -1087,7 +1096,7 @@ export function WalletAuditView({
 
           {/* Relayer Unmask Action */}
           {audit.knownOperator?.canUnmaskRelayer && relayerTxHashes.length > 0 ? (
-            <div className="rounded-xl bg-[#F8F9FB] border border-[#E4E7F0] p-3.5 space-y-2.5">
+            <div className="rounded-xl bg-white/90 border border-[#E4E7F0] p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-[#92400E] flex items-center gap-1.5">
                   <UserSearch className="h-4 w-4 text-[#B45309]" />
@@ -1244,7 +1253,7 @@ export function WalletAuditView({
 
           {/* On-Demand Solana Execution Fingerprint (Jito, Priority Fee, DEX Program) */}
           {relayerTxHashes.length > 0 ? (
-            <div className="rounded-xl bg-[#F8F9FB] border border-[#E4E7F0] p-3.5 space-y-2.5">
+            <div className="rounded-xl bg-white/90 border border-[#E4E7F0] p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-[#111526] flex items-center gap-1.5">
                   <Cpu className="h-4 w-4 text-[#4F5BFF]" />

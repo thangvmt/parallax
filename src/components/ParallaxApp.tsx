@@ -1906,7 +1906,7 @@ export function ParallaxApp({
           ) : tab === "overview" ? (
             <div className="space-y-6">
               {/* Single Clean Hero (Above the fold with 3 Showdown cards) */}
-              <section className="rounded-xl border border-[#E4E7F0] bg-white p-5 sm:p-6 space-y-4">
+              <section className="rounded-xl border border-[#CFD6FF] border-t-[3px] border-t-[#4F5BFF] bg-gradient-to-br from-[#EEF1FF] via-[#F7F8FF] to-white p-5 sm:p-6 space-y-4 shadow-[0_4px_20px_rgba(79,91,255,0.08)]">
                 <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
                   <div className="space-y-2 max-w-3xl">
                     <h1 className="text-2xl sm:text-[28px] font-bold tracking-[-0.025em] leading-[1.2] text-[#111526]">
@@ -1941,7 +1941,7 @@ export function ParallaxApp({
                     onSubmit={handleSearchSubmit}
                     className="flex flex-col sm:flex-row gap-2"
                   >
-                    <div className="relative flex-1 flex items-center rounded-lg border border-[#D5D9E6] bg-[#F8F9FB] focus-within:border-[#4F5BFF] focus-within:bg-white transition">
+                    <div className="relative flex-1 flex items-center rounded-lg border border-[#CFD6FF] bg-white shadow-[0_1px_3px_rgba(17,21,38,0.04)] focus-within:border-[#4F5BFF] transition">
                       {searchLoading ? (
                         <Loader2 className="h-4 w-4 text-[#4F5BFF] ml-3 shrink-0 animate-spin" />
                       ) : (
@@ -1994,7 +1994,7 @@ export function ParallaxApp({
                     <button
                       type="button"
                       onClick={() => void executeAudit("token", FEATURED_STONK_TOKEN)}
-                      className="rounded-md border border-[#E4E7F0] bg-[#F8F9FB] px-2.5 py-1 font-medium text-[#111526] hover:border-[#4F5BFF] transition"
+                      className="rounded-md border border-[#D9DFEE] bg-white px-2.5 py-1 font-medium text-[#111526] hover:border-[#4F5BFF] transition"
                     >
                       $STONK Pool
                     </button>
@@ -2008,14 +2008,14 @@ export function ParallaxApp({
                             : FEATURED_LIVE_EQUITY_TOKEN
                         )
                       }
-                      className="rounded-md border border-[#E4E7F0] bg-[#F8F9FB] px-2.5 py-1 font-medium text-[#111526] hover:border-[#4F5BFF] transition"
+                      className="rounded-md border border-[#D9DFEE] bg-white px-2.5 py-1 font-medium text-[#111526] hover:border-[#4F5BFF] transition"
                     >
                       {demoMode ? "$SPCXx Stock" : "$NVDAx Stock"}
                     </button>
                     <button
                       type="button"
                       onClick={() => switchTab("watchlist")}
-                      className="rounded-md border border-[#E4E7F0] bg-[#F8F9FB] px-2.5 py-1 font-medium text-[#111526] hover:border-[#4F5BFF] transition"
+                      className="rounded-md border border-[#D9DFEE] bg-white px-2.5 py-1 font-medium text-[#111526] hover:border-[#4F5BFF] transition"
                     >
                       Watchlist ({initialIndex.cleanHumanWallets.length})
                     </button>
