@@ -93,7 +93,8 @@
   },
   "nvdaxToken2022Fixture": {
     "mint": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
-    "fixtureTimestamp": "2026-12-06T09:15:00Z",
+    "syntheticCodePathFixture": true,
+    "inputsHandWritten": true,
     "scope": "wrapper_vs_coingecko_tokenized_composite",
     "scaledUiAmountMultiplier": 1.00282,
     "rawPremiumVsGlobalPct": 0.28,

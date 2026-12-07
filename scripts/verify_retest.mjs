@@ -366,7 +366,6 @@ class NextResponse {
     assert.equal(nvdaxMintInspect.tokenExtensions?.scaledUiAmount, true);
     assert.equal(nvdaxMintInspect.tokenExtensions?.scaledUiAmountMultiplier, 1.00282);
 
-    const nvdaxFixtureTimestamp = "2026-12-06T09:15:00Z";
     const nvdaxRwaSummary = forensics.buildRwaBenchmarkSummary(
       {
         id: "nvidia",
@@ -377,7 +376,6 @@ class NextResponse {
           current_price: 134.2116,
           market_cap: 350000000,
           total_volume: 95000000,
-          last_updated: nvdaxFixtureTimestamp,
         },
         perps_market_data: { volume_24h: 1900000000, open_interest_24h: 840000000 },
         tokens: [
@@ -464,7 +462,8 @@ class NextResponse {
       },
       nvdaxToken2022Fixture: {
         mint: NVDAX_MINT,
-        fixtureTimestamp: nvdaxFixtureTimestamp,
+        syntheticCodePathFixture: true,
+        inputsHandWritten: true,
         scope: "wrapper_vs_coingecko_tokenized_composite",
         scaledUiAmountMultiplier: nvdaxRwaSummary.scaledUiAmountMultiplier,
         rawPremiumVsGlobalPct: nvdaxRwaSummary.rawPremiumVsGlobalPct,
@@ -498,7 +497,7 @@ class NextResponse {
 
 | Run | Memecoins (17) Uncopyable PnL | Memecoins Uncopyable Slots | Median Pool (Slots) | Ex-\`$TRUMP\` (16) PnL | All 30 Pools Uncopyable PnL |
 |---|---:|---:|---:|---:|---:|
-| **Dec 3 Pinned Baseline (Upper Bound)** | **${baselineSummary.memes17.uncopyablePnlPct}%** | **${baselineSummary.memes17.uncopyableSlotPct}%** | **${baselineSummary.memes17.medianPoolUncopyableSlotPct}%** | **${baselineSummary.memes17.exTrumpUncopyablePnlPct}%** | ${baselineSummary.all30.uncopyablePnlPct}% (${baselineSummary.all30.bridgedStableEquityDenominatorSharePct}% bridged/stable/xStocks control group) |
+| **Dec 3 Pinned Baseline (Conservative)** | **${baselineSummary.memes17.uncopyablePnlPct}%** | **${baselineSummary.memes17.uncopyableSlotPct}%** | **${baselineSummary.memes17.medianPoolUncopyableSlotPct}%** | **${baselineSummary.memes17.exTrumpUncopyablePnlPct}%** | ${baselineSummary.all30.uncopyablePnlPct}% (${baselineSummary.all30.bridgedStableEquityDenominatorSharePct}% bridged/stable/xStocks control group) |
 | **Current Classifier Re-Run (\`classifyTopTrader\`)** | **${currentSummary.memes17.uncopyablePnlPct}%** | **${currentSummary.memes17.uncopyableSlotPct}%** (${currentSummary.memes17.uncopyableSlots}/${currentSummary.memes17.slots}) | **${currentSummary.memes17.medianPoolUncopyableSlotPct}%** | **${currentSummary.memes17.exTrumpUncopyablePnlPct}%** | ${currentSummary.all30.uncopyablePnlPct}% |
 
 ## 2. Showdown Flow Buckets & Guard Invariants
@@ -513,9 +512,9 @@ class NextResponse {
 - **#3 Relayer (\`${HERO_RELAYER}\`):** **${relayerAudit.copyabilityScore}/100** (\`${relayerAudit.verdictLabel}\`)
 - **Legacy Metadata Fail-Closed Guard:** Omitting optional \`exactCandleCount\` / \`carryForwardCount\` exports \`null\` JSON and empty CSV cells instead of \`0\` or \`Verified\`.
 
-## 3. Token-2022 \`$NVDAx\` Rebasing Multiplier Fixture
+## 3. Token-2022 \`$NVDAx\` Rebasing Multiplier: Synthetic Code-Path Fixture (Inputs Hand-Written, Not Market Data)
 
-- **Mint:** \`${NVDAX_MINT}\` (fixture timestamp \`${nvdaxFixtureTimestamp}\`)
+- **Mint:** \`${NVDAX_MINT}\` (hand-written synthetic test inputs verifying code-path math, not live market quotes)
 - **Scope:** Solana \`xStocks\` wrapper price vs. CoinGecko \`tokenized_market_data\` composite
 - **Parsed \`scaledUiAmountConfig\` Multiplier:** \`${nvdaxRwaSummary.scaledUiAmountMultiplier}x\`
 - **Raw Dispersion vs. Composite:** \`+${nvdaxRwaSummary.rawPremiumVsGlobalPct}%\` -> **Normalized Dispersion:** \`${nvdaxRwaSummary.premiumVsGlobalPct}%\` (${nvdaxRwaSummary.issuerCount} deduplicated issuers across ${nvdaxRwaSummary.tokenListingsCount} listings)

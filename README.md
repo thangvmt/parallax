@@ -6,15 +6,15 @@
 
 **Parallax** is a non-custodial pre-trade and pre-copy risk desk for Solana crypto tokens and tokenized US equities (`xStocks`). Built 100% from scratch for the **CoinGecko x Superteam "Long Tail" Solana Hackathon** (`Dec 1–15, 2026`, **Trading & Financial Markets** track), it answers one question in 5 seconds: **how much Solana Top-20 PnL survives basic copyability?**
 
-> **Headline Finding (17 Pure Solana Memecoins · 340 Top-20 Slots):** **89.3%** of headline profit (**73.2%** of trader slots · median pool **75%** · **88.8%** excluding `$TRUMP`) comes from automated bots, app relayers, or unbought transfer-funded sellers in our Dec 3 snapshot — tightening to **89.7%** by profit (**79.7%** of slots · **90%** excluding `$TRUMP`) when re-classified with the current multi-token bot registry (`0` unexplained drift across `600` slots). Even the **#1 human survivor (`90/100`)** hits **283.6%** of sampled 1m pool flow at **$1,000** (ceiling **~$35/order** at 10% flow; drops to **7.1%** at **$25**).
+> **Headline Finding (17 Pure Solana Memecoins · 340 Top-20 Slots):** **89.3%** of Top-20 PnL in the Dec 3 sample (**73.2%** of trader slots · median pool **75%** · **88.8%** excluding `$TRUMP`) fell outside Parallax's human-copyable heuristic (for example automated bot cadence, shared app relayers, unbought DEX sell-vs-buy gaps, or price/frequency anomalies) — tightening to **89.7%** by profit (**79.7%** of slots · **90%** excluding `$TRUMP`) when re-classified with the current multi-token bot registry (`0` unexplained drift across `600` slots). Even the **#1 human survivor (`90/100`)** hits **283.6%** of sampled 1m pool flow at **$1,000** (ceiling **~$35/order** at 10% flow; drops to **7.1%** at **$25**).
 
 ### 3-Wallet Snapshot Showdown (`0` CoinGecko Calls on Overview)
 
-| Role | Address | Score &amp; Verdict | +30s Median Drag | 10%-Flow Order Reality |
+| Role | Address | Score & Verdict | +30s Median Drag | 10%-Flow Order Reality & Key Flags |
 |---|---|---|---|---|
-| **#1 Survivor** | `3WxibuvN...PxJS` | **90/100** · `Copyable Cadence` | **-0.69%** | **Max ~$35/order** (`$1,000 = 283.6%` exceeds · `$25 = 7.1%` ok; `1/10` buckets `$0` ext flow) |
-| **#2 Caution** | `GZetT3...J2vq` | **45/100** · `Transfer-Funded Sells` | **-0.08%** | Non-DEX inbound token supply dominates sells |
-| **#3 Trap** | `AgmLJB...zN51` | **12/100** · `Do Not Copy · App Relayer` | **-0.96%** | Shared FOMO app relayer across `10/30` pools (`2.11M+` swaps) |
+| **#1 Survivor** | `3WxibuvN...PxJS` | **90/100** · `Copyable Cadence` | **-0.69%** (`10/10 exact`) | **Max ~$35/order** (`$1,000 = 283.6%` exceeds · `$25 = 7.1%` ok; `1/10` buckets `$0` ext flow) |
+| **#2 Caution** | `GZetT3...J2vq` | **45/100** · `Transfer-Funded Sells` | **-0.48%** (`4/8 exact`) | Sold tokens that arrived by transfer, not DEX buys (`ZEC`, `TTWO`, `ANT`); 74% of profit from one token |
+| **#3 Trap** | `AgmLJB...zN51` | **12/100** · `Do Not Copy · App Relayer` | **-1.57%** (`0/8 exact`) | Shared FOMO app relayer across `10/30` pools (`2.11M+` swaps) |
 
 ### Can You Trust These Numbers? (`0`-Key Deterministic Retest)
 
@@ -24,27 +24,27 @@ Run the offline verifier directly against the pinned raw snapshots (`0` CoinGeck
 npm run verify:retest
 ```
 
-- **Full Audit Ledger:** [retest/RESULTS.md](./retest/RESULTS.md) · **Machine-Readable Proof:** [retest/results.json](./retest/results.json) (SHA-256 input hashes, `600`-slot `classifyTopTrader` reconciliation, `10`-bucket `poolFlow1m` recomputation, fail-closed metadata checks, and `$NVDAx` `1.00282x` Token-2022 normalization).
+- **Full Audit Ledger:** [retest/RESULTS.md](./retest/RESULTS.md) · **Machine-Readable Proof:** [retest/results.json](./retest/results.json) (SHA-256 input hashes, `600`-slot `classifyTopTrader` reconciliation, `10`-bucket `poolFlow1m` recomputation, fail-closed metadata checks, and synthetic `$NVDAx` Token-2022 `scaledUiAmount` code-path fixture — hand-written test inputs, not market data).
 
 ### Core Modules
 
-- **Copy-Trade Decision Engine (`Compare` &amp; `Wallet Audit`):** Compares 2–3 wallets head-to-head across `+10s`, `+30s`, `+60s`, and `+3m` 1m OHLCV delay curves, runs on-demand **second-level `+2s / +5s / +10s` tick tape verification** (`/pools/{pool}/trades/range` with Solana slot gap), checks `1m` ex-wallet pool flow participation (`$25 / $500 / $1,000 / $5,000`) with **Max Order (`<=10%` of 1m pool flow)** + expandable **Source &amp; Math** bucket provenance, separates Buy Entry vs. Sell Exit drag, disqualifies shared app relayers and HFT/maker bots, exports PNG/CSV/JSON, and verifies individual swaps on Solana RPC on demand.
-- **Executable Pre-Trade Desk (`Token &amp; xStocks Audit`):** Audits memecoins and **14 verified Solana tokenized US equities** (`$NVDAx`, `$TSLAx`, `$SPYx`, `$AAPLx`, `$COINx`, `$METAx`, `$AMZNx`, `$GOOGLx`, `$MSFTx`, `$MSTRx`, `$QQQx`, `$SPCXx`, `$CRCLx`, `$ANT`) with anti-clone mint checks, `Token-2022` extension inspection, cross-pool price dispersion, optional **CoinGecko `/rwas/{id}` Global RWA Benchmark &amp; Perps comparison**, and on-demand **Jupiter Swap v1 two-quote round-trip estimates** (`$500 / $1,000 / $5,000` USDC cost in bps &amp; `$`).
-- **Zero Web Signing &amp; Shareable Solana Blinks:** Connects read-only to Phantom, Solflare, or Backpack (`0` web transaction signing), generates dynamic per-wallet share cards (`/w/&lt;address&gt;` + `/api/og`), and exposes an optional Solana Action / Blink (`/actions.json`, `/api/actions/audit`) where an external Blink wallet may optionally sign a public SPL Memo receipt (network fee only) strictly for verified snapshot verdicts.
+- **Copy-Trade Decision Engine (`Compare` & `Wallet Audit`):** Compares 2–3 wallets head-to-head across `+10s`, `+30s`, `+60s`, and `+3m` 1m OHLCV delay curves, runs on-demand **second-level `+2s / +5s / +10s` tick tape verification** (`/pools/{pool}/trades/range` with Solana slot gap), checks `1m` ex-wallet pool flow participation (`$25 / $500 / $1,000 / $5,000`) with **Max Order (`<=10%` of 1m pool flow)** + expandable **Source & Math** bucket provenance, separates Buy Entry vs. Sell Exit drag, disqualifies shared app relayers and HFT/maker bots, exports PNG/CSV/JSON, and verifies individual swaps on Solana RPC on demand.
+- **Executable Pre-Trade Desk (`Token & xStocks Audit`):** Audits memecoins and **14 verified Solana tokenized US equities** (`$NVDAx`, `$TSLAx`, `$SPYx`, `$AAPLx`, `$COINx`, `$METAx`, `$AMZNx`, `$GOOGLx`, `$MSFTx`, `$MSTRx`, `$QQQx`, `$SPCXx`, `$CRCLx`, `$ANT`) with anti-clone mint checks, `Token-2022` extension inspection, cross-pool price dispersion, optional **CoinGecko `/rwas/{id}` Global RWA Benchmark & Perps comparison**, and on-demand **Jupiter Swap v1 two-quote round-trip estimates** (`$500 / $1,000 / $5,000` USDC cost in bps & `$`).
+- **Zero Web Signing & Shareable Solana Blinks:** Connects read-only to Phantom, Solflare, or Backpack (`0` web transaction signing), generates dynamic per-wallet share cards (`/w/<address>` + `/api/og`), and exposes an optional Solana Action / Blink (`/actions.json`, `/api/actions/audit`) where an external Blink wallet may optionally sign a public SPL Memo receipt (network fee only) strictly for verified snapshot verdicts.
 
 - **Live Production App:** https://parallax.tatthang.io
-- **Methodology &amp; Exclusions (Footer &amp; Inline Links):** https://parallax.tatthang.io/method
+- **Methodology & Exclusions (Footer & Inline Links):** https://parallax.tatthang.io/method
 - **MIT Licensed:** See [LICENSE](./LICENSE)
 
 ---
 
 ## Screenshots
 
-| Clean Overview Landing (`0` CoinGecko Calls on Load) | Head-to-Head Compare (`Max Order 10% Flow` &amp; Upward Curve) |
+| Clean Overview Landing (`0` CoinGecko Calls on Load) | Head-to-Head Compare (`Max Order 10% Flow` & Upward Curve) |
 |---|---|
 | ![Parallax Overview Landing](./docs/screenshots/overview-landing.png) | ![Compare Showdown and Delay Curve](./docs/screenshots/compare-showdown.png) |
 
-| Deep Wallet Audit (RPC Fingerprint, Max Order 10% Flow &amp; CSV/JSON) | Token &amp; xStocks Desk (Global RWA Benchmark &amp; Jupiter v1 Quote) |
+| Deep Wallet Audit (RPC Fingerprint, Max Order 10% Flow & CSV/JSON) | Token & xStocks Desk (Global RWA Benchmark & Jupiter v1 Quote) |
 |---|---|
 | ![Wallet Audit Verdict and Execution Fingerprint](./docs/screenshots/wallet-audit.png) | ![NVDAx Token Audit with CoinGecko RWA Benchmark](./docs/screenshots/xstocks-rwa.png) |
 

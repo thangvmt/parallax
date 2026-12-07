@@ -396,13 +396,6 @@ export function ParallaxApp({
     [applyModeFromResponse, syncUrlQuery]
   );
 
-  const handleInspectWallet = useCallback(
-    (addr: string) => {
-      void executeAudit("wallet", addr);
-    },
-    [executeAudit]
-  );
-
   const openWalletFromOverview = useCallback(
     (addr: string) => {
       const cached = walletCacheRef.current.get(addr);
@@ -1704,14 +1697,14 @@ export function ParallaxApp({
                       <span className="text-rose-400">
                         {overviewStats.memesUncopyablePnlPct.toFixed(1)}%
                       </span>{" "}
-                      of Top-20 memecoin PnL fails basic copyability
+                      of Top-20 memecoin PnL falls outside the copyable heuristic
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                      Across {overviewStats.memesCount} pure Solana memecoins,{" "}
+                      Across {overviewStats.memesCount} pure Solana memecoins in the Dec 3 sample,{" "}
                       <strong className="text-white">
                         {overviewStats.memesUncopyablePnlPct.toFixed(1)}%
                       </strong>{" "}
-                      by profit ({" "}
+                      of Top-20 PnL (
                       <strong className="text-white">
                         {overviewStats.memesUncopyableSlotPct.toFixed(1)}%
                       </strong>{" "}
@@ -1723,7 +1716,7 @@ export function ParallaxApp({
                       <strong className="text-white">
                         {overviewStats.exTrumpPct.toFixed(1)}%
                       </strong>{" "}
-                      excluding $TRUMP) comes from automated bots, app relayers, or unbought transfer-funded sellers. Full {initialIndex.meta.tokensAnalyzed}-pool index sits in Scan Log (excludes {overviewStats.majorsSharePct.toFixed(1)}% bridged/stable denominator here so long-tail numbers stay honest).
+                      excluding $TRUMP) fell outside Parallax&apos;s human-copyable heuristic (for example automated bot cadence, shared app relayers, unbought DEX sell-vs-buy gaps, or price/frequency anomalies). Full {initialIndex.meta.tokensAnalyzed}-pool index sits in Scan Log (excludes {overviewStats.majorsSharePct.toFixed(1)}% bridged/stable/xStocks control denominator here).
                     </p>
                   </div>
 
@@ -1754,13 +1747,13 @@ export function ParallaxApp({
                 <div className="grid gap-3 md:grid-cols-3 border-t border-white/10 pt-4">
                   <div className="rounded-xl border border-white/10 bg-white/5 p-3.5 space-y-1">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-rose-300">
-                      1. Who · Bot &amp; Relayer Share
+                      1. Who · Non-Copyable Heuristic Share
                     </div>
                     <div className="text-lg font-extrabold text-white">
                       {overviewStats.memesUncopyablePnlPct.toFixed(1)}% non-copyable PnL
                     </div>
                     <p className="text-[11px] text-slate-300 leading-relaxed">
-                      Bots, shared FOMO relayers, and zero-DEX-buy sellers crowd Top-20 leaderboards across {overviewStats.memesCount} memecoins.
+                      Flags automated bots, shared FOMO relayers, unbought DEX sellers, and price/frequency anomalies across {overviewStats.memesCount} memecoins.
                     </p>
                   </div>
                   <div className="rounded-xl border border-white/10 bg-white/5 p-3.5 space-y-1">
@@ -1834,7 +1827,7 @@ export function ParallaxApp({
                               "border-amber-200 bg-amber-50 text-amber-800",
                             scoreCls: "text-amber-700",
                             reason:
-                              "45/100 due to transfer-funded sell volume exceeding DEX buys",
+                              "Sold tokens that arrived by transfer, not DEX buys (ZEC, TTWO, ANT); 74% of profit from one token",
                             cta: "Inspect Caution Wallet",
                             ctaCls:
                               "bg-[#181C2E] text-white hover:bg-[#4F5BFF]",
@@ -1890,6 +1883,12 @@ export function ParallaxApp({
                                 ? `-${(preset30!.medianDragPct ?? preset30!.dragPct)!.toFixed(2)}%`
                                 : "N/A"}
                             </div>
+                            {typeof preset30?.exactCandleCount === "number" &&
+                            typeof preset30?.modeledCount === "number" ? (
+                              <div className="text-[10px] font-mono text-slate-400">
+                                {preset30.exactCandleCount}/{preset30.modeledCount} exact
+                              </div>
+                            ) : null}
                           </div>
                         </div>
 
@@ -1971,7 +1970,7 @@ export function ParallaxApp({
               onCacheWallet={cacheWalletResult}
               onSyncCompareUrl={handleSyncCompareUrl}
               onUpdateXray={handleUpdateXray}
-              onInspectWallet={handleInspectWallet}
+              onInspectWallet={openWalletFromOverview}
               onSyncQueue={handleSyncQueue}
             />
           ) : tab === "watchlist" ? (

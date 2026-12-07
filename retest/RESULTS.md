@@ -13,7 +13,7 @@
 
 | Run | Memecoins (17) Uncopyable PnL | Memecoins Uncopyable Slots | Median Pool (Slots) | Ex-`$TRUMP` (16) PnL | All 30 Pools Uncopyable PnL |
 |---|---:|---:|---:|---:|---:|
-| **Dec 3 Pinned Baseline (Upper Bound)** | **89.3%** | **73.2%** | **75%** | **88.8%** | 95.1% (49.5% bridged/stable/xStocks control group) |
+| **Dec 3 Pinned Baseline (Conservative)** | **89.3%** | **73.2%** | **75%** | **88.8%** | 95.1% (49.5% bridged/stable/xStocks control group) |
 | **Current Classifier Re-Run (`classifyTopTrader`)** | **89.7%** | **79.7%** (271/340) | **80%** | **90%** | 95.3% |
 
 ## 2. Showdown Flow Buckets & Guard Invariants
@@ -28,9 +28,9 @@
 - **#3 Relayer (`AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51`):** **12/100** (`Do Not Copy · App Relayer`)
 - **Legacy Metadata Fail-Closed Guard:** Omitting optional `exactCandleCount` / `carryForwardCount` exports `null` JSON and empty CSV cells instead of `0` or `Verified`.
 
-## 3. Token-2022 `$NVDAx` Rebasing Multiplier Fixture
+## 3. Token-2022 `$NVDAx` Rebasing Multiplier: Synthetic Code-Path Fixture (Inputs Hand-Written, Not Market Data)
 
-- **Mint:** `Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh` (fixture timestamp `2026-12-06T09:15:00Z`)
+- **Mint:** `Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh` (hand-written synthetic test inputs verifying code-path math, not live market quotes)
 - **Scope:** Solana `xStocks` wrapper price vs. CoinGecko `tokenized_market_data` composite
 - **Parsed `scaledUiAmountConfig` Multiplier:** `1.00282x`
 - **Raw Dispersion vs. Composite:** `+0.28%` -> **Normalized Dispersion:** `0%` (2 deduplicated issuers across 3 listings)
