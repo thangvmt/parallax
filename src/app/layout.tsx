@@ -29,7 +29,7 @@ export const metadata: Metadata = {
     type: "website",
     images: [
       {
-        url: "/og-card.png?v=2",
+        url: "/og-card.png?v=3",
         width: 1200,
         height: 630,
         type: "image/png",
@@ -44,7 +44,7 @@ export const metadata: Metadata = {
       "Compare copy-trade wallets, check Jupiter v1 executable size quotes, verify +2s/+5s/+10s tick fills & audit 14 tokenized xStocks.",
     images: [
       {
-        url: "/og-card.png?v=2",
+        url: "/og-card.png?v=3",
         alt: "Parallax · Solana Pre-Trade & Pre-Copy Risk Desk",
       },
     ],
