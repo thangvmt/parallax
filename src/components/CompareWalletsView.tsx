@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -1334,8 +1335,14 @@ export function CompareWalletsView({
                       </span>
                     ) : null}
                   </div>
-                  <div className="text-[11px] font-mono text-slate-400">
-                    n={winnerEntry.uniqueMeasuredTxCount} measured swaps
+                  <div className="text-[11px] font-mono text-slate-400 flex flex-wrap items-center gap-x-2">
+                    <span>n={winnerEntry.uniqueMeasuredTxCount} measured swaps</span>
+                    <Link
+                      href="/method"
+                      className="font-sans font-semibold text-[#9AA3FF] hover:text-white underline underline-offset-2"
+                    >
+                      How score works
+                    </Link>
                   </div>
                 </div>
                 <div>

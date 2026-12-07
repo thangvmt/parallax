@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -937,8 +938,14 @@ export function WalletAuditView({
                   Based on {audit.uniqueMeasuredTxCount} measured swaps
                 </div>
               ) : null}
-              <div className="text-[10px] text-slate-400 mt-0.5">
-                70+ Copyable · 45-69 Caution · &lt;45 Do Not Copy
+              <div className="text-[10px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span>70+ Copyable · 45-69 Caution · &lt;45 Do Not Copy</span>
+                <Link
+                  href="/method"
+                  className="font-semibold text-[#9AA3FF] hover:text-white underline underline-offset-2"
+                >
+                  How score works
+                </Link>
               </div>
             </div>
 

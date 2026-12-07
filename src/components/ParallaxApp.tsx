@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   ArrowRight,
-  BookOpen,
   Flame,
   Layers,
   LayoutGrid,
@@ -23,6 +22,9 @@ import {
   type SearchTokenItem,
   type TokenAuditResult,
   type WalletAuditResult,
+  derivePoolFlowSummary,
+  estimateSafeCopySizeUsd,
+  evaluateCopySizeCapacity,
   formatCompactUsd,
   formatTicker,
   isBase58String,
@@ -400,6 +402,76 @@ export function ParallaxApp({
     },
     [executeAudit]
   );
+
+  const openWalletFromOverview = useCallback(
+    (addr: string) => {
+      const cached = walletCacheRef.current.get(addr);
+      if (cached) {
+        activeAbortRef.current?.abort();
+        setLoading(false);
+        setError(null);
+        setInputAddress(addr);
+        walletXrayRef.current = cached.xray;
+        setWalletAudit(cached.audit);
+        setWalletIsSnapshot(false);
+        setXrayTraces(cached.xray);
+        setTab("wallet");
+        syncUrlQuery("wallet", addr);
+        return;
+      }
+      const snap = initialCompareSnapshots?.[addr];
+      if (snap) {
+        activeAbortRef.current?.abort();
+        setLoading(false);
+        setError(null);
+        setInputAddress(addr);
+        walletXrayRef.current = snap.xray;
+        setWalletAudit(snap.audit);
+        setWalletIsSnapshot(true);
+        setXrayTraces(snap.xray);
+        setTab("wallet");
+        syncUrlQuery("wallet", addr);
+        return;
+      }
+      void executeAudit("wallet", addr);
+    },
+    [executeAudit, initialCompareSnapshots, syncUrlQuery]
+  );
+
+  const overviewStats = useMemo(() => {
+    const memes = initialIndex.tokens.filter((t) => t.cohort === "memecoin");
+    const pcts = memes.map((t) => t.uncopyablePct).sort((a, b) => a - b);
+    const mid = Math.floor(pcts.length / 2);
+    const medianPoolPct =
+      pcts.length === 0
+        ? 0
+        : pcts.length % 2 === 1
+          ? pcts[mid]
+          : Math.round(((pcts[mid - 1] + pcts[mid]) / 2) * 10) / 10;
+    const exTrump = memes.filter((t) => t.symbol !== "TRUMP");
+    const exTrumpHeadline = exTrump.reduce((s, t) => s + t.headlinePnlUsd, 0);
+    const exTrumpUncopyable = exTrump.reduce((s, t) => s + t.uncopyablePnlUsd, 0);
+    const exTrumpPct =
+      exTrumpHeadline > 0
+        ? Math.round((exTrumpUncopyable / exTrumpHeadline) * 1000) / 10
+        : 0;
+    const majorsStableHeadline =
+      initialIndex.cohorts.majors_equities_8.headlinePnlUsd;
+    const allHeadline = initialIndex.cohorts.all_30.headlinePnlUsd;
+    const majorsSharePct =
+      allHeadline > 0
+        ? Math.round((majorsStableHeadline / allHeadline) * 1000) / 10
+        : 0;
+
+    return {
+      memesCount: memes.length,
+      memesUncopyablePnlPct: initialIndex.cohorts.memes_17.uncopyablePnlPct,
+      memesUncopyableSlotPct: initialIndex.cohorts.memes_17.uncopyableSlotPct,
+      memesMedianPoolPct: medianPoolPct,
+      exTrumpPct,
+      majorsSharePct,
+    };
+  }, [initialIndex]);
 
   const switchTab = useCallback(
     (nextTab: ActiveTab) => {
@@ -1011,15 +1083,6 @@ export function ParallaxApp({
 
             <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
               <nav className="flex items-center gap-1 text-xs font-semibold text-[#C7CEEC]">
-                <Link
-                  href="/method"
-                  aria-label="Methodology"
-                  title="Methodology & Limitations"
-                  className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-xl px-2 sm:px-2.5 py-1.5 hover:bg-white/10 hover:text-white transition-colors"
-                >
-                  <BookOpen className="h-3.5 w-3.5 text-[#9AA3FF]" />
-                  <span className="hidden md:inline">Methodology</span>
-                </Link>
                 <button
                   type="button"
                   onClick={() => setXrayOpen(true)}
@@ -1625,28 +1688,46 @@ export function ParallaxApp({
             </div>
           ) : tab === "overview" ? (
             <div className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-3">
-                <div className="ceramic-card rounded-[22px] p-5 flex flex-col justify-between gap-4 border border-slate-200/80">
-                  <div className="space-y-2.5">
-                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#EEF0FF] text-[#4F5BFF]">
-                      <Scale className="h-4.5 w-4.5" />
-                    </span>
-                    <h2 className="text-base font-extrabold text-[#181C2E]">
-                      Compare Copyability
+              {/* 5-Second Knockout Headline: Who / When / How Much */}
+              <section className="rounded-[22px] bg-[#0D111F] text-white p-6 space-y-5 shadow-sm tabular-nums">
+                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                  <div className="space-y-2 max-w-3xl">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#4F5BFF]/40 bg-[#4F5BFF]/15 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#9AA3FF]">
+                        Solana Reality Index · {overviewStats.memesCount} Memecoins
+                      </span>
+                      <span className="text-[11px] font-mono text-slate-400">
+                        Snapshot {initialIndex.meta.snapshotAt.slice(0, 10)} · 0 live calls
+                      </span>
+                    </div>
+                    <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight text-white">
+                      <span className="text-rose-400">
+                        {overviewStats.memesUncopyablePnlPct.toFixed(1)}%
+                      </span>{" "}
+                      of Top-20 memecoin PnL fails basic copyability
                     </h2>
-                    <p className="text-xs leading-relaxed text-slate-600">
-                      Paste 2 or 3 Solana wallets or .sol domains to simulate +10s to +3m 1m-OHLCV fill drag, check max safe copy size, and rank human survivability.
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      Across {overviewStats.memesCount} pure Solana memecoins,{" "}
+                      <strong className="text-white">
+                        {overviewStats.memesUncopyablePnlPct.toFixed(1)}%
+                      </strong>{" "}
+                      by profit ({" "}
+                      <strong className="text-white">
+                        {overviewStats.memesUncopyableSlotPct.toFixed(1)}%
+                      </strong>{" "}
+                      of trader slots · median pool{" "}
+                      <strong className="text-white">
+                        {overviewStats.memesMedianPoolPct}%
+                      </strong>{" "}
+                      ·{" "}
+                      <strong className="text-white">
+                        {overviewStats.exTrumpPct.toFixed(1)}%
+                      </strong>{" "}
+                      excluding $TRUMP) comes from automated bots, app relayers, or unbought transfer-funded sellers. Full {initialIndex.meta.tokensAnalyzed}-pool index sits in Scan Log (excludes {overviewStats.majorsSharePct.toFixed(1)}% bridged/stable denominator here so long-tail numbers stay honest).
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => switchTab("compare")}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#3E4AE8] transition"
-                    >
-                      Open Compare
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() =>
@@ -1654,140 +1735,227 @@ export function ParallaxApp({
                           preferSnapshot: true,
                         })
                       }
-                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#3E4AE8] transition shadow-xs"
                     >
-                      Load Sample
-                    </button>
-                  </div>
-                </div>
-
-                <div className="ceramic-card rounded-[22px] p-5 flex flex-col justify-between gap-4 border border-slate-200/80">
-                  <div className="space-y-2.5">
-                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-                      <Wallet className="h-4.5 w-4.5" />
-                    </span>
-                    <h2 className="text-base font-extrabold text-[#181C2E]">
-                      Audit Wallet &amp; Relayers
-                    </h2>
-                    <p className="text-xs leading-relaxed text-slate-600">
-                      Verify +2s/+5s/+10s tick fills, inspect priority fees &amp; Jito tips on Solana RPC, and unmask shared FOMO relayers before copying.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void executeAudit("wallet", FEATURED_HUMAN_WALLET)
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#181C2E] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#4F5BFF] transition"
-                    >
-                      Inspect Human Whale
+                      Open Snapshot Showdown
                       <ArrowRight className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        void executeAudit("wallet", FEATURED_RELAYER_WALLET)
-                      }
-                      className="rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 transition"
+                      onClick={() => switchTab("watchlist")}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/8 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-white/15 transition"
                     >
-                      Inspect Relayer
+                      <Users className="h-3.5 w-3.5" />
+                      Watchlist ({initialIndex.cleanHumanWallets.length})
                     </button>
                   </div>
                 </div>
 
-                <div className="ceramic-card rounded-[22px] p-5 flex flex-col justify-between gap-4 border border-slate-200/80">
-                  <div className="space-y-2.5">
-                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-                      <ShieldCheck className="h-4.5 w-4.5" />
-                    </span>
-                    <h2 className="text-base font-extrabold text-[#181C2E]">
-                      Token &amp; xStocks Desk
-                    </h2>
-                    <p className="text-xs leading-relaxed text-slate-600">
-                      Screen Top-20 PnL copyability, cross-pool &amp; global RWA dispersion, live Jupiter v1 quote impact at $500 to $5k, and issuer controls on tokenized US stocks.
+                <div className="grid gap-3 md:grid-cols-3 border-t border-white/10 pt-4">
+                  <div className="rounded-xl border border-white/10 bg-white/5 p-3.5 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                      1. Who · Bot &amp; Relayer Share
+                    </div>
+                    <div className="text-lg font-extrabold text-white">
+                      {overviewStats.memesUncopyablePnlPct.toFixed(1)}% non-copyable PnL
+                    </div>
+                    <p className="text-[11px] text-slate-300 leading-relaxed">
+                      Bots, shared FOMO relayers, and zero-DEX-buy sellers crowd Top-20 leaderboards across {overviewStats.memesCount} memecoins.
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void executeAudit("token", FEATURED_STONK_TOKEN)
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#181C2E] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#4F5BFF] transition"
-                    >
-                      Audit $STONK Pool
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void executeAudit(
-                          "token",
-                          demoMode
-                            ? FEATURED_DEMO_EQUITY_TOKEN
-                            : FEATURED_LIVE_EQUITY_TOKEN
-                        )
-                      }
-                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
-                    >
-                      {demoMode ? "Audit $SPCXx" : "Audit $NVDAx"}
-                    </button>
+                  <div className="rounded-xl border border-white/10 bg-white/5 p-3.5 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                      2. When · 1m Fill Delay Drag
+                    </div>
+                    <div className="text-lg font-extrabold text-white">
+                      +10s to +3m 1m-OHLCV
+                    </div>
+                    <p className="text-[11px] text-slate-300 leading-relaxed">
+                      Every swap is replayed on CoinGecko 1m candles across Buy Entry and Sell Exit so late follower bleed is visible before copying.
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-white/5 p-3.5 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                      3. How Much · 10% Flow Guard
+                    </div>
+                    <div className="text-lg font-extrabold text-white">
+                      Max ~$35/order (#1 pick)
+                    </div>
+                    <p className="text-[11px] text-slate-300 leading-relaxed">
+                      Even the #1 human survivor (90/100) hits 283.6% of sampled 1m pool flow at $1,000, vs 7.1% at $25.
+                    </p>
                   </div>
                 </div>
+              </section>
+
+              {/* 3-Wallet Snapshot Showdown Cards (0 CoinGecko calls) */}
+              <div className="grid gap-4 md:grid-cols-3">
+                {defaultShowdownAddrs.map((addr, idx) => {
+                  const snapAudit = initialCompareSnapshots?.[addr]?.audit;
+                  const score = snapAudit?.copyabilityScore ?? null;
+                  const preset30 = snapAudit?.latencyPresets.find(
+                    (p) => p.delaySec === 30
+                  );
+                  const flow = snapAudit ? derivePoolFlowSummary(snapAudit) : null;
+                  const maxOrder10 = estimateSafeCopySizeUsd(
+                    flow?.medianCandleVolumeUsd
+                  );
+                  const cap1000 = evaluateCopySizeCapacity(
+                    1000,
+                    flow?.medianCandleVolumeUsd,
+                    flow?.sampleCount
+                  );
+                  const cap25 = evaluateCopySizeCapacity(
+                    25,
+                    flow?.medianCandleVolumeUsd,
+                    flow?.sampleCount
+                  );
+
+                  const cardConfig =
+                    idx === 0
+                      ? {
+                          badge: "Top Quality Survivor",
+                          badgeCls:
+                            "border-emerald-200 bg-emerald-50 text-emerald-800",
+                          scoreCls: "text-emerald-700",
+                          reason:
+                            cap1000.status === "exceeds" &&
+                            cap1000.shareOf1mVolPct !== null
+                              ? `$1,000 = ${cap1000.shareOf1mVolPct.toFixed(1)}% of 1m flow (exceeds); $25 = ${cap25.shareOf1mVolPct ?? 7.1}%`
+                              : "Balanced human DEX cadence with positive Ex-Top1 PnL",
+                          cta: "Inspect #1 Survivor",
+                          ctaCls:
+                            "bg-[#4F5BFF] text-white hover:bg-[#3E4AE8]",
+                        }
+                      : idx === 1
+                        ? {
+                            badge: "Transfer-Funded Caution",
+                            badgeCls:
+                              "border-amber-200 bg-amber-50 text-amber-800",
+                            scoreCls: "text-amber-700",
+                            reason:
+                              "45/100 due to transfer-funded sell volume exceeding DEX buys",
+                            cta: "Inspect Caution Wallet",
+                            ctaCls:
+                              "bg-[#181C2E] text-white hover:bg-[#4F5BFF]",
+                          }
+                        : {
+                            badge: "Shared Relayer Trap",
+                            badgeCls:
+                              "border-rose-200 bg-rose-50 text-rose-700",
+                            scoreCls: "text-rose-700",
+                            reason:
+                              "12/100 shared app relayer routing high-frequency trades across pools",
+                            cta: "Inspect Relayer Trap",
+                            ctaCls:
+                              "border border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100",
+                          };
+
+                  return (
+                    <div
+                      key={addr}
+                      className="ceramic-card rounded-[22px] p-5 flex flex-col justify-between gap-4 border border-slate-200/80 tabular-nums"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${cardConfig.badgeCls}`}
+                          >
+                            {cardConfig.badge}
+                          </span>
+                          <span className="font-mono text-[11px] font-semibold text-slate-400">
+                            {addr.slice(0, 6)}...{addr.slice(-4)}
+                          </span>
+                        </div>
+
+                        <div className="flex items-baseline justify-between gap-3">
+                          <div>
+                            <div className={`text-3xl font-extrabold ${cardConfig.scoreCls}`}>
+                              {score !== null ? score : "N/A"}
+                              <span className="text-sm font-semibold text-slate-400">
+                                /100
+                              </span>
+                            </div>
+                            <div className="text-xs font-bold text-[#181C2E] mt-0.5">
+                              {snapAudit?.verdictLabel ?? "Snapshot Ready"}
+                            </div>
+                          </div>
+
+                          <div className="text-right">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              +30s Median Drag
+                            </div>
+                            <div className="text-sm font-extrabold text-rose-600">
+                              {typeof (preset30?.medianDragPct ?? preset30?.dragPct) === "number"
+                                ? `-${(preset30!.medianDragPct ?? preset30!.dragPct)!.toFixed(2)}%`
+                                : "N/A"}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 py-2 text-[11px] space-y-1">
+                          {idx === 0 && maxOrder10 !== null ? (
+                            <div className="font-bold text-[#181C2E]">
+                              Max ~${maxOrder10}/order at 10% of 1m flow
+                            </div>
+                          ) : null}
+                          <p className="text-slate-600 leading-snug">
+                            {cardConfig.reason}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => openWalletFromOverview(addr)}
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${cardConfig.ctaCls}`}
+                      >
+                        {cardConfig.cta}
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
 
-              <section className="rounded-[22px] bg-[#0D111F] text-white p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-sm">
-                <div className="space-y-1 max-w-2xl">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#9AA3FF]">
-                    Solana Reality Index
-                  </p>
-                  <p className="text-sm font-semibold text-white">
-                    Across {initialIndex.meta.tokensAnalyzed} audited Solana pools (Dec 3 snapshot),{" "}
-                    <span className="text-amber-300 font-extrabold">
-                      {initialIndex.cohorts.all_30.uncopyablePnlPct.toFixed(1)}%
-                    </span>{" "}
-                    of Top-20 wallet PnL falls outside Parallax&apos;s human-copyable heuristic (bots, relayers, arb, or non-DEX/unbought flows;{" "}
-                    {initialIndex.cohorts.memes_17.uncopyablePnlPct.toFixed(1)}% across{" "}
-                    {initialIndex.cohorts.memes_17.tokenCount} pure memecoins).
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  <div className="rounded-xl border border-white/15 bg-white/8 px-3 py-2 text-center tabular-nums">
-                    <div className="text-sm font-extrabold text-white">
-                      {initialIndex.meta.tokensAnalyzed}
-                    </div>
-                    <div className="text-[10px] font-semibold text-slate-300">
-                      Pools Audited
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-white/15 bg-white/8 px-3 py-2 text-center tabular-nums">
-                    <div className="text-sm font-extrabold text-emerald-300">
-                      {initialIndex.cleanHumanWallets.length}
-                    </div>
-                    <div className="text-[10px] font-semibold text-slate-300">
-                      Watchlist Candidates
-                    </div>
-                  </div>
+              {/* Quick Desks Strip */}
+              <div className="ceramic-card rounded-[20px] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border border-slate-200/80">
+                <span className="text-xs font-semibold text-slate-600">
+                  Full Solana Desks: inspect all {initialIndex.meta.tokensAnalyzed} audited pools, tokenized US stocks (xStocks Token-2022), or compare any 3 wallets.
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => switchTab("watchlist")}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2.5 text-xs font-bold text-[#181C2E] hover:bg-[#EEF0FF] hover:text-[#4F5BFF] transition"
+                    onClick={() =>
+                      void executeAudit(
+                        "token",
+                        demoMode
+                          ? FEATURED_DEMO_EQUITY_TOKEN
+                          : FEATURED_LIVE_EQUITY_TOKEN
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
                   >
-                    <Users className="h-3.5 w-3.5" />
-                    Browse Watchlist ({initialIndex.cleanHumanWallets.length})
+                    <ShieldCheck className="h-3.5 w-3.5 text-amber-600" />
+                    {demoMode ? "Audit $SPCXx" : "Audit $NVDAx"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void executeAudit("token", FEATURED_STONK_TOKEN)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+                  >
+                    Audit $STONK Pool
                   </button>
                   <button
                     type="button"
                     onClick={() => switchTab("log")}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/8 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-white/15 transition"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#181C2E] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#4F5BFF] transition"
                   >
                     <Layers className="h-3.5 w-3.5" />
-                    Scan Log
+                    Scan Log ({initialIndex.meta.tokensAnalyzed} Pools)
                   </button>
                 </div>
-              </section>
+              </div>
             </div>
           ) : tab === "compare" ? (
             <CompareWalletsView
