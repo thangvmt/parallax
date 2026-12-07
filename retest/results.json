@@ -1,0 +1,105 @@
+{
+  "verifierVersion": "3.0.0",
+  "mode": "offline_recomputation",
+  "coingeckoCallsMade": 0,
+  "inputs": {
+    "realityIndexSnapshot": {
+      "path": "src/data/reality-index-snapshot.json",
+      "snapshotAt": "2026-12-03T11:18:31.565Z",
+      "sha256": "74f0740acee44cab92752b85681f09066fd8b82effb194f4c37cca59665b69e8"
+    },
+    "demoWalletsSnapshot": {
+      "path": "src/data/demo-wallets.json",
+      "snapshotAt": "2026-12-06T10:10:16.799Z",
+      "sha256": "9a52314f9fee226aab5f04b9d6eb6bcfbc15514c1c087b42bffb3fa7e186954d"
+    }
+  },
+  "reclassification600": {
+    "totalPools": 30,
+    "totalSlots": 600,
+    "unexplainedDriftCount": 0,
+    "registryReclassifiedCount": 23,
+    "knownBotsCaughtCount": 22,
+    "knownRelayerRelabeledCount": 1,
+    "dec3PinnedBaseline": {
+      "memes17": {
+        "pools": 17,
+        "slots": 340,
+        "uncopyableSlots": 249,
+        "uncopyablePnlPct": 89.3,
+        "uncopyableSlotPct": 73.2,
+        "medianPoolUncopyableSlotPct": 75,
+        "exTrumpPools": 16,
+        "exTrumpUncopyablePnlPct": 88.8
+      },
+      "all30": {
+        "pools": 30,
+        "slots": 600,
+        "uncopyablePnlPct": 95.1,
+        "bridgedStableEquityDenominatorSharePct": 49.5
+      }
+    },
+    "currentClassifierReRun": {
+      "memes17": {
+        "pools": 17,
+        "slots": 340,
+        "uncopyableSlots": 271,
+        "uncopyablePnlPct": 89.7,
+        "uncopyableSlotPct": 79.7,
+        "medianPoolUncopyableSlotPct": 80,
+        "exTrumpPools": 16,
+        "exTrumpUncopyablePnlPct": 90
+      },
+      "all30": {
+        "pools": 30,
+        "slots": 600,
+        "uncopyablePnlPct": 95.3,
+        "bridgedStableEquityDenominatorSharePct": 49.5
+      }
+    }
+  },
+  "showdownVerification": {
+    "heroSurvivor": {
+      "address": "3WxibuvNHxSfMY5mBXfzqmbA3svtKpWBUtCqan33PxJS",
+      "copyabilityScore": 90,
+      "verdictLabel": "Copyable Cadence",
+      "bucketCount": 10,
+      "medianExternalVolUsd": 352.56,
+      "zeroExternalFlowBuckets": 1,
+      "maxOrder10PctUsd": 35,
+      "at25Usd": {
+        "status": "ok",
+        "shareOf1mVolPct": 7.1
+      },
+      "at1000Usd": {
+        "status": "exceeds",
+        "shareOf1mVolPct": 283.6
+      }
+    },
+    "cautionWallet": {
+      "address": "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
+      "copyabilityScore": 45,
+      "verdictLabel": "Transfer-Funded Sells · Verify Before Copying"
+    },
+    "relayerWallet": {
+      "address": "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51",
+      "copyabilityScore": 12,
+      "verdictLabel": "Do Not Copy · App Relayer"
+    },
+    "legacyOmittedMetaFailClosed": {
+      "horizonExactTxsJson": null,
+      "horizonCarryFwdTxsJson": null
+    }
+  },
+  "nvdaxToken2022Fixture": {
+    "mint": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
+    "fixtureTimestamp": "2026-12-06T09:15:00Z",
+    "scope": "wrapper_vs_coingecko_tokenized_composite",
+    "scaledUiAmountMultiplier": 1.00282,
+    "rawPremiumVsGlobalPct": 0.28,
+    "adjustedPremiumVsGlobalPct": 0,
+    "issuerCount": 2,
+    "tokenListingsCount": 3
+  },
+  "allChecksPassed": true
+}

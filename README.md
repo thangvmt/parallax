@@ -4,24 +4,47 @@
 
 # Parallax — Solana Pre-Trade & Pre-Copy Risk Desk
 
-**Parallax** is a non-custodial pre-trade and pre-copy risk desk for Solana crypto tokens and tokenized US equities (`xStocks`). Built 100% from scratch for the **CoinGecko x Superteam "Long Tail" Solana Hackathon** (`Dec 1–15, 2026`, **Trading & Financial Markets** track), it combines:
-- **Copy-Trade Decision Engine (`Compare` & `Wallet Audit`):** Compares 2–3 wallets head-to-head across `+10s`, `+30s`, `+60s`, and `+3m` 1m OHLCV delay curves, runs on-demand **second-level `+2s / +5s / +10s` tick tape verification** (`/pools/{pool}/trades/range` with Solana slot gap), warns via `1m` ex-wallet pool flow participation guards (`$500 / $1,000 / $5,000`) with estimated **Max Safe Copy Size (`<=10%` of 1m pool flow)**, separates Buy Entry vs. Sell Exit drag, disqualifies shared app relayers and HFT/maker bots, exports PNG/CSV/JSON, and verifies individual swaps on Solana RPC on demand.
-- **Executable Pre-Trade Desk (`Token & xStocks Audit`):** Audits memecoins and **14 verified Solana tokenized US equities** (`$NVDAx`, `$TSLAx`, `$SPYx`, `$AAPLx`, `$COINx`, `$METAx`, `$AMZNx`, `$GOOGLx`, `$MSFTx`, `$MSTRx`, `$QQQx`, `$SPCXx`, `$CRCLx`, `$ANT`) with anti-clone mint checks, `Token-2022` extension inspection, cross-pool price dispersion, optional **CoinGecko `/rwas/{id}` Global RWA Benchmark & Perps comparison**, and on-demand **Jupiter Swap v1 two-quote round-trip estimates** (`$500 / $1,000 / $5,000` USDC cost in bps & $).
-- **Zero Web Signing & Shareable Solana Blinks:** Connects read-only to Phantom, Solflare, or Backpack (`0` web transaction signing), generates dynamic per-wallet share cards (`/w/<address>` + `/api/og`), and exposes an optional Solana Action / Blink (`/actions.json`, `/api/actions/audit`) where an external Blink wallet may optionally sign a public SPL Memo receipt (network fee only) strictly for verified snapshot verdicts.
+**Parallax** is a non-custodial pre-trade and pre-copy risk desk for Solana crypto tokens and tokenized US equities (`xStocks`). Built 100% from scratch for the **CoinGecko x Superteam "Long Tail" Solana Hackathon** (`Dec 1–15, 2026`, **Trading & Financial Markets** track), it answers one question in 5 seconds: **how much Solana Top-20 PnL survives basic copyability?**
+
+> **Headline Finding (17 Pure Solana Memecoins · 340 Top-20 Slots):** **89.3%** of headline profit (**73.2%** of trader slots · median pool **75%** · **88.8%** excluding `$TRUMP`) comes from automated bots, app relayers, or unbought transfer-funded sellers in our Dec 3 snapshot — tightening to **89.7%** by profit (**79.7%** of slots · **90%** excluding `$TRUMP`) when re-classified with the current multi-token bot registry (`0` unexplained drift across `600` slots). Even the **#1 human survivor (`90/100`)** hits **283.6%** of sampled 1m pool flow at **$1,000** (ceiling **~$35/order** at 10% flow; drops to **7.1%** at **$25**).
+
+### 3-Wallet Snapshot Showdown (`0` CoinGecko Calls on Overview)
+
+| Role | Address | Score &amp; Verdict | +30s Median Drag | 10%-Flow Order Reality |
+|---|---|---|---|---|
+| **#1 Survivor** | `3WxibuvN...PxJS` | **90/100** · `Copyable Cadence` | **-0.69%** | **Max ~$35/order** (`$1,000 = 283.6%` exceeds · `$25 = 7.1%` ok; `1/10` buckets `$0` ext flow) |
+| **#2 Caution** | `GZetT3...J2vq` | **45/100** · `Transfer-Funded Sells` | **-0.08%** | Non-DEX inbound token supply dominates sells |
+| **#3 Trap** | `AgmLJB...zN51` | **12/100** · `Do Not Copy · App Relayer` | **-0.96%** | Shared FOMO app relayer across `10/30` pools (`2.11M+` swaps) |
+
+### Can You Trust These Numbers? (`0`-Key Deterministic Retest)
+
+Run the offline verifier directly against the pinned raw snapshots (`0` CoinGecko calls, `0` unexplained drift):
+
+```bash
+npm run verify:retest
+```
+
+- **Full Audit Ledger:** [retest/RESULTS.md](./retest/RESULTS.md) · **Machine-Readable Proof:** [retest/results.json](./retest/results.json) (SHA-256 input hashes, `600`-slot `classifyTopTrader` reconciliation, `10`-bucket `poolFlow1m` recomputation, fail-closed metadata checks, and `$NVDAx` `1.00282x` Token-2022 normalization).
+
+### Core Modules
+
+- **Copy-Trade Decision Engine (`Compare` &amp; `Wallet Audit`):** Compares 2–3 wallets head-to-head across `+10s`, `+30s`, `+60s`, and `+3m` 1m OHLCV delay curves, runs on-demand **second-level `+2s / +5s / +10s` tick tape verification** (`/pools/{pool}/trades/range` with Solana slot gap), checks `1m` ex-wallet pool flow participation (`$25 / $500 / $1,000 / $5,000`) with **Max Order (`<=10%` of 1m pool flow)** + expandable **Source &amp; Math** bucket provenance, separates Buy Entry vs. Sell Exit drag, disqualifies shared app relayers and HFT/maker bots, exports PNG/CSV/JSON, and verifies individual swaps on Solana RPC on demand.
+- **Executable Pre-Trade Desk (`Token &amp; xStocks Audit`):** Audits memecoins and **14 verified Solana tokenized US equities** (`$NVDAx`, `$TSLAx`, `$SPYx`, `$AAPLx`, `$COINx`, `$METAx`, `$AMZNx`, `$GOOGLx`, `$MSFTx`, `$MSTRx`, `$QQQx`, `$SPCXx`, `$CRCLx`, `$ANT`) with anti-clone mint checks, `Token-2022` extension inspection, cross-pool price dispersion, optional **CoinGecko `/rwas/{id}` Global RWA Benchmark &amp; Perps comparison**, and on-demand **Jupiter Swap v1 two-quote round-trip estimates** (`$500 / $1,000 / $5,000` USDC cost in bps &amp; `$`).
+- **Zero Web Signing &amp; Shareable Solana Blinks:** Connects read-only to Phantom, Solflare, or Backpack (`0` web transaction signing), generates dynamic per-wallet share cards (`/w/&lt;address&gt;` + `/api/og`), and exposes an optional Solana Action / Blink (`/actions.json`, `/api/actions/audit`) where an external Blink wallet may optionally sign a public SPL Memo receipt (network fee only) strictly for verified snapshot verdicts.
 
 - **Live Production App:** https://parallax.tatthang.io
-- **Methodology & Exclusions:** https://parallax.tatthang.io/method
+- **Methodology &amp; Exclusions (Footer &amp; Inline Links):** https://parallax.tatthang.io/method
 - **MIT Licensed:** See [LICENSE](./LICENSE)
 
 ---
 
 ## Screenshots
 
-| Clean Overview Landing (`0` CoinGecko Calls on Load) | Head-to-Head Compare (`Max Safe Size` & Upward Curve) |
+| Clean Overview Landing (`0` CoinGecko Calls on Load) | Head-to-Head Compare (`Max Order 10% Flow` &amp; Upward Curve) |
 |---|---|
 | ![Parallax Overview Landing](./docs/screenshots/overview-landing.png) | ![Compare Showdown and Delay Curve](./docs/screenshots/compare-showdown.png) |
 
-| Deep Wallet Audit (RPC Fingerprint, Max Safe Size & CSV/JSON) | Token & xStocks Desk (Global RWA Benchmark & Jupiter v1 Quote) |
+| Deep Wallet Audit (RPC Fingerprint, Max Order 10% Flow &amp; CSV/JSON) | Token &amp; xStocks Desk (Global RWA Benchmark &amp; Jupiter v1 Quote) |
 |---|---|
 | ![Wallet Audit Verdict and Execution Fingerprint](./docs/screenshots/wallet-audit.png) | ![NVDAx Token Audit with CoinGecko RWA Benchmark](./docs/screenshots/xstocks-rwa.png) |
 
@@ -46,7 +69,7 @@ Parallax is a **100% greenfield build created during the December 1–15, 2026 h
 - **Deterministic Scoring & Latency Engine (`src/lib/forensics.ts`):** Implemented CoinGecko 1m OHLCV swap-window replay (`limit=1000`, multi-hop transaction deduplication), worst-case slippage drag curves (`+10s`/`+30s`/`+60s`/`+3m`), transfer-dumper cross-checks, clone-token warnings, and head-to-head wallet ranking.
 - **Full-Stack Next.js App (`src/components/*`, `src/app/api/*`):** Shipped Clean `Overview` landing, Head-to-Head Compare, Deep Wallet Audit + PNG/CSV/JSON exporters, Token Top-20 Risk Inspector + Global RWA Benchmark, Pre-Screened Watchlist (`Still Holding` first, `Ex-$TRUMP Outliers` default), `30-Pool Scan Log`, Methodology page (`/method`), and an in-app `API Trace` drawer showing live endpoints and latencies.
 - **Read-Only Wallet Connect (`src/lib/wallet-connect.ts`, `src/components/WalletConnectButton.tsx`):** Authored a strictly read-only Wallet Standard + injected Phantom/Solflare/Backpack fallback module portaled cleanly outside sticky blur containers, enforcing Solana chain filtering and manual Base58 fallback.
-- **Security Hardening & Quota Protection (`src/lib/rate-limit.ts`):** Added server-only API key isolation, host/RPC/Jupiter SSRF egress validation, Same-Origin request guards (`403 no-store` on direct external API scrapes across all 10 protected API routes), Upstash Redis SHA-256 L2 response caching + atomic minute budgets, `0`-call Overview & snapshot hydration (`Refresh Live Data` on demand), keyed-HMAC anonymized route telemetry on admitted API requests (`USAGE_METRIC_SALT`, zero writes on pre-handler Same-Origin `403` / per-IP `429` blocks and zero search queries persisted), and a `58`-case automated Node test suite (`npm test`).
+- **Security Hardening & Quota Protection (`src/lib/rate-limit.ts`):** Added server-only API key isolation, host/RPC/Jupiter SSRF egress validation, Same-Origin request guards (`403 no-store` on direct external API scrapes across all 10 protected API routes), Upstash Redis SHA-256 L2 response caching + atomic minute budgets, `0`-call Overview & snapshot hydration (`Refresh Live Data` on demand), keyed-HMAC anonymized route telemetry on admitted API requests (`USAGE_METRIC_SALT`, zero writes on pre-handler Same-Origin `403` / per-IP `429` blocks and zero search queries persisted), and a `59`-case automated Node test suite (`npm test`) plus offline `600`-slot deterministic verifier (`npm run verify:retest`).
 
 ---
 
@@ -61,6 +84,7 @@ Captured live on **December 3, 2026** (`methodologyVersion 1.0.0`, reproducible 
 | **5 Protocol & Ecosystem Alts** | 5 | 100 | **99 (99.0%)** | **$187.78M** | **$0.77M** | **99.6%** |
 | **8 Bridged Majors, Stables & Equities** | 8 | 160 | **160 (100.0%)** | **$1,891.30M** | **$0.00M** | **100.0%** |
 
+- **Live Cohort Benchmark:** Leading headline focuses on the **17 Pure Solana Memecoins (`89.3%` uncopyable PnL · `73.2%` slots · `88.8%` ex-`$TRUMP`)**, while **All 30 Qualifying Pools** (`95.1%`) is preserved as full control context (`49.5%` of its headline denominator is bridged majors, stables, and tokenized equities).
 - **Repeat Cross-Token Non-Human Wallets:** **73 repeat addresses** (`>= 2` tokens) occupy **224 / 600 slots (37.3%)** and **$2,294.77M (60.0%)** of total headline PnL.
 - **Top Multi-Pool Operator:** `AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51` (*FOMO App Relayer Co-Signer*) appears in **10 of 30 pools** with **2,114,655 sampled swaps**.
 - **Watchlist Screening (`22` Meme & Protocol Pools):** Removed `348` flagged slots (`265` unique addresses) plus `21` hidden automated/burst/transfer-seeded wallets (`91` raw candidates -> **70 watchlist candidates** verified against on-chain RPC holdings).
@@ -83,7 +107,8 @@ Parallax runs out of the box with **no API keys required**, and behaves **fail-c
 
 ```bash
 npm install
-npm test          # 58 automated unit & route tests (forensics, hardening, API routes)
+npm test            # 59 automated unit & route tests (forensics, hardening, API routes)
+npm run verify:retest  # Deterministic 0-key recomputation of 600 slots, buckets & RWA fixture
 npm run lint
 npm run dev
 ```
