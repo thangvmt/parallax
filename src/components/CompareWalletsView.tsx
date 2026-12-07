@@ -7,6 +7,8 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   Download,
@@ -39,6 +41,7 @@ import {
   isValidSolDomain,
   rankComparedWallets,
   resolvePresetSideStats,
+  summarizePoolFlowBuckets,
   summarizeUniqueTradeReplays,
 } from "@/lib/forensics";
 import {
@@ -81,7 +84,7 @@ const SLOT_COLORS = [
 ] as const;
 
 const DELAY_OPTIONS: LatencyPresetSeconds[] = [10, 30, 60, 180];
-const COPY_SIZE_OPTIONS = [500, 1000, 5000];
+const COPY_SIZE_OPTIONS = [25, 500, 1000, 5000];
 const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/i;
 
 interface CompareSlotResult {
@@ -503,6 +506,7 @@ export function CompareWalletsView({
       : []
   );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [showWinnerProvenance, setShowWinnerProvenance] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const callbacksRef = useRef({
@@ -1272,7 +1276,7 @@ export function CompareWalletsView({
                   {winnerCapacity?.status === "exceeds" ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
                       <AlertTriangle className="h-3.5 w-3.5" />
-                      Top Quality Candidate · Copyable up to{" "}
+                      Exceeds 10% Flow · Max{" "}
                       {winnerSafeCopySizeUsd !== null
                         ? `${formatSafeSizeApprox(winnerSafeCopySizeUsd)}/order`
                         : "<$10/order"}
@@ -1384,7 +1388,7 @@ export function CompareWalletsView({
                 {winnerSafeCopySizeUsd !== null ? (
                   <div>
                     <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                      Max Safe Size
+                      Max Order (10% Flow)
                     </div>
                     <div className="text-2xl font-extrabold text-white">
                       {formatSafeSizeApprox(winnerSafeCopySizeUsd)}
@@ -1394,14 +1398,71 @@ export function CompareWalletsView({
                     </div>
                   </div>
                 ) : null}
-                <button
-                  type="button"
-                  onClick={() => onInspectWallet(winnerAudit.walletAddress)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#3E4AE8] transition"
-                >
-                  Inspect Full Wallet <ArrowRight className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowWinnerProvenance((prev) => !prev)}
+                    aria-expanded={showWinnerProvenance}
+                    className="inline-flex items-center gap-1 rounded-xl border border-white/20 bg-white/10 px-3 py-2.5 text-xs font-bold text-slate-100 hover:bg-white/20 transition"
+                  >
+                    <span>Source &amp; Math</span>
+                    {showWinnerProvenance ? (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onInspectWallet(winnerAudit.walletAddress)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#3E4AE8] transition"
+                  >
+                    Inspect Full Wallet <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
+              {showWinnerProvenance ? (() => {
+                const buckets = summarizePoolFlowBuckets(winnerAudit.replays);
+                const activePreset = winnerAudit.latencyPresets.find(
+                  (p) => p.delaySec === selectedDelaySec
+                );
+                const hasRes =
+                  typeof activePreset?.exactCandleCount === "number" &&
+                  typeof activePreset?.carryForwardCount === "number";
+                return (
+                  <div className="w-full basis-full border-t border-white/10 pt-3 mt-1 text-[11px] text-slate-300 space-y-1 font-normal">
+                    <div>
+                      <strong className="text-white">Flow Provenance:</strong>{" "}
+                      {buckets.bucketCount} sampled minute buckets · median external flow{" "}
+                      <span className="font-mono font-bold text-white">
+                        {winnerPoolFlow?.medianCandleVolumeUsd !== null &&
+                        winnerPoolFlow?.medianCandleVolumeUsd !== undefined
+                          ? `$${winnerPoolFlow.medianCandleVolumeUsd.toFixed(2)}/min`
+                          : "N/A"}
+                      </span>
+                      {buckets.zeroExternalFlowBuckets > 0
+                        ? ` (${buckets.zeroExternalFlowBuckets} of ${buckets.bucketCount} buckets had $0 external flow, so median can mask thin minutes)`
+                        : ""}
+                      . Threshold <code className="font-mono text-slate-200">floor(10% * median)</code>.
+                    </div>
+                    <div>
+                      <strong className="text-white">Order Size (${copySizeUsd.toLocaleString("en-US")}):</strong>{" "}
+                      {winnerCapacity?.shareOf1mVolPct !== null &&
+                      winnerCapacity?.shareOf1mVolPct !== undefined
+                        ? `${winnerCapacity.shareOf1mVolPct.toFixed(1)}% of median 1m flow (${winnerCapacity.status})`
+                        : "N/A"}{" "}
+                      · Score ({winnerEntry.copyabilityScore ?? "N/A"}/100) measures wallet quality independently of order size.
+                    </div>
+                    <div>
+                      <strong className="text-white">Horizon &amp; Verification:</strong>{" "}
+                      {hasRes
+                        ? `${selectedDelayLabel} uses ${activePreset!.exactCandleCount}/${activePreset!.modeledCount} exact 1m candles (${activePreset!.carryForwardCount} carry-fwd)`
+                        : `${selectedDelayLabel}: Resolution Unverified (legacy counts omitted)`}
+                      . Fills &amp; drag are modeled from CoinGecko 1m OHLCV; Solana RPC verifies tx &amp; signer role on demand.
+                    </div>
+                  </div>
+                );
+              })() : null}
             </div>
           ) : (
             <div className="space-y-2">
@@ -2043,7 +2104,7 @@ export function CompareWalletsView({
                               if (safeSz !== null) {
                                 return (
                                   <div className="font-mono text-[10px] text-slate-500">
-                                    Max safe (&lt;=10% 1m):{" "}
+                                    Max order (&lt;=10% 1m):{" "}
                                     <strong className="text-[#181C2E]">
                                       {formatSafeSizeApprox(safeSz)}
                                     </strong>

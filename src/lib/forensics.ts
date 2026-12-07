@@ -3091,9 +3091,16 @@ export function summarizeUniqueTradeReplays(
   };
 }
 
-function summarizePoolFlowFromReplays(
+export interface PoolFlowBucketBreakdown {
+  bucketCount: number;
+  medianExternalVolUsd: number | null;
+  minExternalVolUsd: number | null;
+  zeroExternalFlowBuckets: number;
+}
+
+function collectPoolFlowBucketVolumes(
   uniqueReplays: TradeLatencyReplay[]
-): PoolFlowSummary {
+): number[] {
   const buckets = new Map<string, { candleVol: number; ownVolSum: number }>();
 
   for (const r of uniqueReplays) {
@@ -3130,9 +3137,47 @@ function summarizePoolFlowFromReplays(
     }
   }
 
-  const volumes = Array.from(buckets.values())
+  return Array.from(buckets.values())
     .map((bucket) => Math.max(0, bucket.candleVol - bucket.ownVolSum))
     .sort((a, b) => a - b);
+}
+
+/**
+ * Re-computes per-minute external pool flow buckets from raw or deduplicated replays,
+ * surfacing how many sampled minutes had $0 external flow after subtracting the wallet's swap.
+ */
+export function summarizePoolFlowBuckets(
+  replays: TradeLatencyReplay[]
+): PoolFlowBucketBreakdown {
+  const uniqueReplays = deduplicateReplaysByTx(replays);
+  const volumes = collectPoolFlowBucketVolumes(uniqueReplays);
+  if (volumes.length === 0) {
+    return {
+      bucketCount: 0,
+      medianExternalVolUsd: null,
+      minExternalVolUsd: null,
+      zeroExternalFlowBuckets: 0,
+    };
+  }
+  const mid = Math.floor(volumes.length / 2);
+  const rawMedian =
+    volumes.length % 2 === 1
+      ? volumes[mid]
+      : (volumes[mid - 1] + volumes[mid]) / 2;
+  const zeroExternalFlowBuckets = volumes.filter((v) => v <= 0).length;
+
+  return {
+    bucketCount: volumes.length,
+    medianExternalVolUsd: Math.round(rawMedian * 100) / 100,
+    minExternalVolUsd: Math.round(volumes[0] * 100) / 100,
+    zeroExternalFlowBuckets,
+  };
+}
+
+function summarizePoolFlowFromReplays(
+  uniqueReplays: TradeLatencyReplay[]
+): PoolFlowSummary {
+  const volumes = collectPoolFlowBucketVolumes(uniqueReplays);
 
   if (volumes.length === 0) {
     return {

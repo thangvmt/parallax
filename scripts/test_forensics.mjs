@@ -3624,3 +3624,25 @@ test("estimateSafeCopySizeUsd, buildRwaBenchmarkSummary, validateRwaAssetPayload
   assert.equal(legacyJson.entries[0].horizonExactTxs, null);
   assert.equal(legacyJson.entries[0].horizonCarryFwdTxs, null);
 });
+
+test("V3.0 P3: $25 vs $1,000 sizing shares and summarizePoolFlowBuckets $0 external flow guard", () => {
+  const cap25 = evaluateCopySizeCapacity(25, 352.56, 10);
+  assert.equal(cap25.status, "ok");
+  assert.equal(cap25.shareOf1mVolPct, 7.1);
+
+  const cap1000 = evaluateCopySizeCapacity(1000, 352.56, 10);
+  assert.equal(cap1000.status, "exceeds");
+  assert.equal(cap1000.shareOf1mVolPct, 283.6);
+
+  assert.equal(estimateSafeCopySizeUsd(352.56), 35);
+
+  const demoWallets = JSON.parse(
+    fs.readFileSync(path.join(ROOT_DIR, "src", "data", "demo-wallets.json"), "utf8")
+  );
+  const heroAudit = demoWallets.wallets["3WxibuvNHxSfMY5mBXfzqmbA3svtKpWBUtCqan33PxJS"]?.audit;
+  assert.ok(heroAudit, "Hero snapshot wallet should exist");
+  const buckets = forensics.summarizePoolFlowBuckets(heroAudit.replays);
+  assert.equal(buckets.bucketCount, 10);
+  assert.equal(buckets.medianExternalVolUsd, 352.56);
+  assert.equal(buckets.zeroExternalFlowBuckets, 1);
+});

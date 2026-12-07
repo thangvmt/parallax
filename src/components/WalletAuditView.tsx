@@ -7,6 +7,8 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   Cpu,
@@ -45,6 +47,7 @@ import {
   formatTokenPriceUsd,
   isBase58String,
   resolvePresetSideStats,
+  summarizePoolFlowBuckets,
   summarizeUniqueTradeReplays,
 } from "@/lib/forensics";
 import {
@@ -174,7 +177,7 @@ interface SolanaTxVerificationSummary {
 }
 
 const DELAY_OPTIONS: LatencyPresetSeconds[] = [10, 30, 60, 180];
-const COPY_SIZE_OPTIONS = [500, 1000, 5000];
+const COPY_SIZE_OPTIONS = [25, 500, 1000, 5000];
 
 function formatDragDollarCost(copySizeUsd: number, dragBps: number | null): string {
   if (dragBps === null || !Number.isFinite(dragBps)) return "-";
@@ -241,6 +244,7 @@ export function WalletAuditView({
   const [copySizeUsd, setCopySizeUsd] = useState<number>(1000);
   const [sideFilter, setSideFilter] = useState<"all" | "buy" | "sell">("all");
   const [showAllRawLegs, setShowAllRawLegs] = useState(false);
+  const [showFlowProvenance, setShowFlowProvenance] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
@@ -344,6 +348,10 @@ export function WalletAuditView({
     [audit]
   );
   const poolFlow = useMemo(() => derivePoolFlowSummary(audit), [audit]);
+  const flowBuckets = useMemo(
+    () => summarizePoolFlowBuckets(audit.replays),
+    [audit.replays]
+  );
   const copyCapacity = useMemo(
     () =>
       evaluateCopySizeCapacity(
@@ -1554,18 +1562,81 @@ export function WalletAuditView({
                 <span className="text-slate-400">Volume guard unavailable</span>
               )}
               {safeCopySizeUsd !== null ? (
-                <span className="w-full text-[10px] font-semibold text-slate-500">
-                  Est. Max Safe Copy Size (&lt;=10% 1m flow):{" "}
-                  <strong className="font-mono text-[#181C2E]">
-                    {safeCopySizeUsd >= 10
-                      ? `${formatSafeSizeApprox(safeCopySizeUsd)}/order`
-                      : "<$10/order"}
-                  </strong>
-                </span>
+                <div className="w-full flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold text-slate-500">
+                  <span>
+                    Est. Max Order (&lt;=10% 1m flow):{" "}
+                    <strong className="font-mono text-[#181C2E]">
+                      {safeCopySizeUsd >= 10
+                        ? `${formatSafeSizeApprox(safeCopySizeUsd)}/order`
+                        : "<$10/order"}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowFlowProvenance((prev) => !prev)}
+                    aria-expanded={showFlowProvenance}
+                    className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 font-bold text-[#4F5BFF] hover:border-[#4F5BFF] transition"
+                  >
+                    <span>Source &amp; Math</span>
+                    {showFlowProvenance ? (
+                      <ChevronUp className="h-3 w-3" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3" />
+                    )}
+                  </button>
+                </div>
               ) : poolFlow.medianCandleVolumeUsd === 0 && poolFlow.sampleCount > 0 ? (
-                <span className="w-full text-[10px] font-semibold text-rose-700">
-                  Est. Max Safe Copy Size: <strong className="font-mono">$0/order</strong> (no external 1m pool flow)
-                </span>
+                <div className="w-full flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold text-rose-700">
+                  <span>
+                    Est. Max Order (&lt;=10% 1m flow):{" "}
+                    <strong className="font-mono">$0/order</strong> (no external 1m pool flow)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowFlowProvenance((prev) => !prev)}
+                    aria-expanded={showFlowProvenance}
+                    className="inline-flex items-center gap-1 rounded border border-rose-200 bg-white px-2 py-0.5 font-bold text-rose-700 hover:bg-rose-50 transition"
+                  >
+                    <span>Source &amp; Math</span>
+                    {showFlowProvenance ? (
+                      <ChevronUp className="h-3 w-3" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3" />
+                    )}
+                  </button>
+                </div>
+              ) : null}
+              {showFlowProvenance ? (
+                <div className="w-full border-t border-slate-200 pt-2 text-[10px] leading-relaxed text-slate-600 space-y-1 font-normal">
+                  <div>
+                    <strong className="text-[#181C2E]">Flow math:</strong>{" "}
+                    {flowBuckets.bucketCount} minute buckets (median{" "}
+                    <span className="font-mono font-bold text-[#181C2E]">
+                      {poolFlow.medianCandleVolumeUsd !== null
+                        ? `$${poolFlow.medianCandleVolumeUsd.toFixed(2)}/min`
+                        : "N/A"}
+                    </span>
+                    {flowBuckets.zeroExternalFlowBuckets > 0
+                      ? `; ${flowBuckets.zeroExternalFlowBuckets} of ${flowBuckets.bucketCount} buckets had $0 external flow, so median can mask thin minutes`
+                      : ""}
+                    ). Ceiling = <code className="font-mono">floor(10% * median)</code>.
+                  </div>
+                  <div>
+                    <strong className="text-[#181C2E]">Selected size (${copySizeUsd.toLocaleString("en-US")}):</strong>{" "}
+                    {copyCapacity.shareOf1mVolPct !== null
+                      ? `${copyCapacity.shareOf1mVolPct.toFixed(1)}% of median 1m flow (${copyCapacity.status})`
+                      : "N/A"}{" "}
+                    · Score stays invariant across sizes (quality vs order sizing answer separate questions).
+                  </div>
+                  <div>
+                    <strong className="text-[#181C2E]">Provenance:</strong>{" "}
+                    {typeof activePreset.exactCandleCount === "number" &&
+                    typeof activePreset.carryForwardCount === "number"
+                      ? `${activePreset.label} resolution: ${activePreset.exactCandleCount}/${activePreset.modeledCount} exact, ${activePreset.carryForwardCount} carry-fwd`
+                      : `${activePreset.label} resolution: Resolution Unverified (legacy counts omitted)`}
+                    . Delayed fills &amp; drag are modeled from CoinGecko 1m OHLCV; Solana RPC confirms original tx &amp; signer role.
+                  </div>
+                </div>
               ) : null}
             </div>
           </div>
