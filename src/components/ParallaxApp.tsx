@@ -651,6 +651,9 @@ export function ParallaxApp({
         activeAbortRef.current?.abort();
         setLoading(false);
         setError(null);
+        setInputAddress("");
+        setSearchOpen(false);
+        setSearchHint(null);
         syncUrlQuery(null);
         setTab("overview");
         return;
@@ -1059,6 +1062,8 @@ export function ParallaxApp({
         return;
       }
 
+      setInputAddress("");
+      setSearchHint(null);
       setTab("overview");
     }
 
@@ -1960,6 +1965,21 @@ export function ParallaxApp({
                         }
                         className="w-full bg-transparent px-3 py-2.5 font-mono text-base sm:text-sm text-[#111526] placeholder:text-[#5C647D]/70 focus:outline-none"
                       />
+                      {inputAddress ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInputAddress("");
+                            setSearchOpen(false);
+                            setSearchHint(null);
+                            searchInputRef.current?.focus();
+                          }}
+                          aria-label="Clear search input"
+                          className="mr-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#5C647D] hover:bg-[#F1F3F8] hover:text-[#111526] transition"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      ) : null}
                     </div>
                     <button
                       type="submit"
