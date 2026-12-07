@@ -94,15 +94,17 @@ export default function MethodPage() {
             </Link>
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D5D9E6] bg-white px-3 py-1.5 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#D5D9E6] bg-white px-3 py-1.5 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Back to App
             </Link>
           </div>
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5C647D]">
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-[#5C647D]">
             <BookOpen className="h-3.5 w-3.5 text-[#4F5BFF]" />
-            Methodology &amp; Limitations
+            <span>
+              Methodology<span className="hidden sm:inline"> &amp; Limitations</span>
+            </span>
           </span>
         </div>
       </header>

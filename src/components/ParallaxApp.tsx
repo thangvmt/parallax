@@ -1958,7 +1958,7 @@ export function ParallaxApp({
                             ? "Paste a Solana wallet/mint, or search BONK, SPCXx..."
                             : "Paste a Solana wallet, .sol domain, mint, or search BONK, NVDAx..."
                         }
-                        className="w-full bg-transparent px-3 py-2.5 font-mono text-xs sm:text-sm text-[#111526] placeholder:text-[#5C647D]/70 focus:outline-none"
+                        className="w-full bg-transparent px-3 py-2.5 font-mono text-base sm:text-sm text-[#111526] placeholder:text-[#5C647D]/70 focus:outline-none"
                       />
                     </div>
                     <button

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   CheckCircle2,
+  ExternalLink,
   Loader2,
   LogOut,
   Scale,
@@ -237,7 +238,7 @@ export function WalletConnectButton({
                     type="button"
                     onClick={closeModal}
                     aria-label="Close wallet connect modal"
-                    className="rounded-lg p-1.5 text-[#5C647D] hover:bg-[#F1F3F8] hover:text-[#111526]"
+                    className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg p-1.5 text-[#5C647D] hover:bg-[#F1F3F8] hover:text-[#111526]"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -298,6 +299,45 @@ export function WalletConnectButton({
                       );
                     })}
                   </div>
+                ) : typeof window !== "undefined" &&
+                  typeof navigator !== "undefined" &&
+                  /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? (
+                  <div className="space-y-2.5">
+                    <div className="text-xs font-semibold text-[#5C647D]">
+                      Open in Mobile Wallet App
+                    </div>
+                    <a
+                      href={`https://phantom.app/ul/browse/${encodeURIComponent(window.location.href)}?ref=${encodeURIComponent(window.location.origin)}`}
+                      className="w-full min-h-[48px] flex items-center justify-between gap-3 rounded-xl border border-[#E4E7F0] bg-[#F8F9FB] px-4 py-3 text-left hover:border-[#4F5BFF] hover:bg-[#EEF0FF] transition"
+                    >
+                      <div>
+                        <div className="text-sm font-bold text-[#111526]">
+                          Open in Phantom App
+                        </div>
+                        <div className="text-xs text-[#5C647D]">
+                          Opens Parallax inside Phantom browser (read-only)
+                        </div>
+                      </div>
+                      <ExternalLink className="h-4 w-4 shrink-0 text-[#4F5BFF]" />
+                    </a>
+                    <a
+                      href={`https://solflare.com/ul/v1/browse/${encodeURIComponent(window.location.href)}?ref=${encodeURIComponent(window.location.origin)}`}
+                      className="w-full min-h-[48px] flex items-center justify-between gap-3 rounded-xl border border-[#E4E7F0] bg-[#F8F9FB] px-4 py-3 text-left hover:border-[#4F5BFF] hover:bg-[#EEF0FF] transition"
+                    >
+                      <div>
+                        <div className="text-sm font-bold text-[#111526]">
+                          Open in Solflare App
+                        </div>
+                        <div className="text-xs text-[#5C647D]">
+                          Opens Parallax inside Solflare browser (read-only)
+                        </div>
+                      </div>
+                      <ExternalLink className="h-4 w-4 shrink-0 text-[#4F5BFF]" />
+                    </a>
+                    <p className="rounded-xl border border-[#E4E7F0] bg-[#F8F9FB] px-3.5 py-2.5 text-xs text-[#5C647D]">
+                      Using Backpack or another mobile wallet? Open parallax.tatthang.io inside its built-in browser, or paste your public address below.
+                    </p>
+                  </div>
                 ) : (
                   <div className="rounded-xl border border-[#E4E7F0] bg-[#F8F9FB] px-4 py-3 text-xs text-[#5C647D]">
                     No browser wallet extension detected (Phantom, Solflare, or
@@ -326,12 +366,12 @@ export function WalletConnectButton({
                         setConnectError(null);
                       }}
                       placeholder="Paste Solana public key..."
-                      className="flex-1 rounded-lg border border-[#D5D9E6] bg-[#F8F9FB] px-3 py-2 font-mono text-xs text-[#111526] placeholder:text-[#5C647D]/70 focus:border-[#4F5BFF] focus:bg-white focus:outline-none"
+                      className="min-w-0 flex-1 rounded-lg border border-[#D5D9E6] bg-[#F8F9FB] px-3 py-2 font-mono text-base sm:text-xs text-[#111526] placeholder:text-[#5C647D]/70 focus:border-[#4F5BFF] focus:bg-white focus:outline-none"
                     />
                     <button
                       type="submit"
                       disabled={!manualAddress.trim()}
-                      className="rounded-lg bg-[#4F5BFF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3E4AE8] disabled:opacity-50 transition"
+                      className="shrink-0 rounded-lg bg-[#4F5BFF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3E4AE8] disabled:opacity-50 transition"
                     >
                       Link &amp; Audit
                     </button>

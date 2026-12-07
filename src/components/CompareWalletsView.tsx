@@ -1178,7 +1178,7 @@ export function CompareWalletsView({
                         ? `Paste Solana ${meta.label} address...`
                         : `Paste Solana ${meta.label} address or .sol domain...`
                     }
-                    className="w-full bg-transparent font-mono text-xs text-[#111526] placeholder:text-slate-400 focus:outline-none"
+                    className="w-full bg-transparent font-mono text-base sm:text-xs py-1 sm:py-0 text-[#111526] placeholder:text-slate-400 focus:outline-none"
                   />
                 </div>
               );
@@ -1876,7 +1876,7 @@ export function CompareWalletsView({
             <table className="w-full min-w-[640px] text-left border-collapse text-xs sm:text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80">
-                  <th className="sticky left-0 z-10 bg-slate-50/95 backdrop-blur-xs py-3.5 pl-6 pr-3 text-[11px] font-bold uppercase tracking-wider text-slate-500 w-44 sm:w-52 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)]">
+                  <th className="sticky left-0 z-10 bg-slate-50/95 backdrop-blur-xs py-3.5 pl-3 sm:pl-6 pr-2 sm:pr-3 text-[11px] font-bold uppercase tracking-wider text-slate-500 w-28 sm:w-52 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)]">
                     Metric
                   </th>
                   {ranking.entries.map((entry) => {
@@ -1964,7 +1964,7 @@ export function CompareWalletsView({
               <tbody className="divide-y divide-slate-100">
                 {/* Row 1: Copyability Score & Verdict */}
                 <tr>
-                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-3 sm:pl-6 pr-2 sm:pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Copyability &amp; Verdict
                   </td>
                   {ranking.entries.map((entry) => {
@@ -2014,7 +2014,7 @@ export function CompareWalletsView({
 
                 {/* Row 2: Human vs Bot / Relayer */}
                 <tr>
-                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-3 sm:pl-6 pr-2 sm:pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Human vs Bot / Relayer
                   </td>
                   {ranking.entries.map((entry) => {
@@ -2045,7 +2045,7 @@ export function CompareWalletsView({
 
                 {/* Row 3: Selected Delay Modeled Fill Drag (Median) */}
                 <tr>
-                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-3 sm:pl-6 pr-2 sm:pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     {selectedDelayLabel} Modeled Fill Drag (Median)
                   </td>
                   {ranking.entries.map((entry) => {
@@ -2204,7 +2204,7 @@ export function CompareWalletsView({
 
                 {/* Row 4: Worst Single-Trade Hit */}
                 <tr>
-                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-3 sm:pl-6 pr-2 sm:pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Worst Single-Trade Hit ({selectedDelayLabel})
                   </td>
                   {ranking.entries.map((entry) => {
@@ -2238,7 +2238,7 @@ export function CompareWalletsView({
 
                 {/* Row 5: 1m OHLCV Fill Coverage (Active Horizon) */}
                 <tr>
-                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-3 sm:pl-6 pr-2 sm:pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     1m OHLCV Fill Coverage ({selectedDelayLabel})
                   </td>
                   {ranking.entries.map((entry) => {
@@ -2322,7 +2322,7 @@ export function CompareWalletsView({
 
                 {/* Row 6: Recent Sample & Mix */}
                 <tr>
-                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-3 sm:pl-6 pr-2 sm:pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Recent Sample &amp; Mix
                   </td>
                   {ranking.entries.map((entry) => {
@@ -2362,7 +2362,7 @@ export function CompareWalletsView({
 
                 {/* Row 7: Lifetime Realized PnL */}
                 <tr>
-                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-3 sm:pl-6 pr-2 sm:pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Lifetime Realized PnL
                   </td>
                   {ranking.entries.map((entry) => {
@@ -2384,7 +2384,7 @@ export function CompareWalletsView({
 
                 {/* Row 7: Ex-Top1 PnL & Concentration */}
                 <tr>
-                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-3 sm:pl-6 pr-2 sm:pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Ex-Top1 PnL &amp; Concentration
                   </td>
                   {ranking.entries.map((entry) => {
@@ -2415,7 +2415,7 @@ export function CompareWalletsView({
 
                 {/* Row 8: Win Rate (Top 30) */}
                 <tr>
-                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-3 sm:pl-6 pr-2 sm:pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Win Rate (Top 30)
                   </td>
                   {ranking.entries.map((entry) => {
@@ -2438,7 +2438,7 @@ export function CompareWalletsView({
 
                 {/* Row 9: Cadence & Burst Check */}
                 <tr>
-                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-3 sm:pl-6 pr-2 sm:pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Cadence &amp; Burst Check
                   </td>
                   {ranking.entries.map((entry) => {
@@ -2459,7 +2459,7 @@ export function CompareWalletsView({
 
                 {/* Row 10: Inbound Transfer Dump Check */}
                 <tr>
-                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-3 sm:pl-6 pr-2 sm:pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Inbound Transfer Dump Check
                   </td>
                   {ranking.entries.map((entry) => {
@@ -2492,7 +2492,7 @@ export function CompareWalletsView({
 
                 {/* Row 11: Current Holdings */}
                 <tr>
-                  <td className="sticky left-0 z-10 bg-white py-3 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                  <td className="sticky left-0 z-10 bg-white py-3 pl-3 sm:pl-6 pr-2 sm:pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Current Holdings
                   </td>
                   {ranking.entries.map((entry) => {
@@ -2518,7 +2518,7 @@ export function CompareWalletsView({
 
                 {/* Row 12: Quick Actions */}
                 <tr>
-                  <td className="sticky left-0 z-10 bg-white py-3.5 pl-6 pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                  <td className="sticky left-0 z-10 bg-white py-3.5 pl-3 sm:pl-6 pr-2 sm:pr-3 font-bold text-slate-600 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
                     Quick Actions
                   </td>
                   {ranking.entries.map((entry) => {

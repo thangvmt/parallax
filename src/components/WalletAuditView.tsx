@@ -1041,7 +1041,7 @@ export function WalletAuditView({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 border-t border-[#E4E7F0] pt-3.5 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 border-t border-[#E4E7F0] pt-3.5 text-xs">
             <div>
               <span className="text-[#5C647D] block">Lifetime Realized</span>
               <span className={`text-sm font-bold ${realizedColor}`}>
@@ -1550,14 +1550,14 @@ export function WalletAuditView({
               })}
             </div>
 
-            <div className="flex items-center justify-between pt-1">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-1">
               <span className="text-xs font-bold text-slate-500">
                 Reference Order Size{" "}
                 {activeDragBps !== null
                   ? `(Est. ${formatDragDollarCost(copySizeUsd, activeDragBps)})`
                   : ""}
               </span>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 {COPY_SIZE_OPTIONS.map((sz) => (
                   <button
                     key={sz}
