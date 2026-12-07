@@ -300,8 +300,9 @@ export function WalletConnectButton({
                     })}
                   </div>
                 ) : typeof window !== "undefined" &&
-                  typeof navigator !== "undefined" &&
-                  /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? (
+                  (window.innerWidth < 768 ||
+                    (typeof navigator !== "undefined" &&
+                      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent))) ? (
                   <div className="space-y-2.5">
                     <div className="text-xs font-semibold text-[#5C647D]">
                       Open in Mobile Wallet App
