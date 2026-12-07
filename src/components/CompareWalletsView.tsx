@@ -1270,7 +1270,8 @@ export function CompareWalletsView({
               </p>
             </div>
           ) : winnerAudit && winnerEntry ? (
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="space-y-4">
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   {winnerCapacity?.status === "exceeds" ? (
@@ -1374,7 +1375,10 @@ export function CompareWalletsView({
                       ? ` (exceeds 1m flow · ${formatParticipationShare(winnerCapacity.shareOf1mVolPct)})`
                       : winnerCapacity?.status === "tight"
                         ? ` (~${Math.round(winnerCapacity.shareOf1mVolPct ?? 0)}% of 1m flow)`
-                        : ""}
+                        : winnerCapacity?.status === "ok" &&
+                            typeof winnerCapacity.shareOf1mVolPct === "number"
+                          ? ` (${winnerCapacity.shareOf1mVolPct.toFixed(1)}% of 1m flow)`
+                          : ""}
                   </div>
                 </div>
                 <div>
@@ -1421,6 +1425,7 @@ export function CompareWalletsView({
                   </button>
                 </div>
               </div>
+              </div>
               {showWinnerProvenance ? (() => {
                 const buckets = summarizePoolFlowBuckets(winnerAudit.replays);
                 const activePreset = winnerAudit.latencyPresets.find(
@@ -1430,7 +1435,7 @@ export function CompareWalletsView({
                   typeof activePreset?.exactCandleCount === "number" &&
                   typeof activePreset?.carryForwardCount === "number";
                 return (
-                  <div className="w-full basis-full border-t border-white/10 pt-3 mt-1 text-[11px] text-slate-300 space-y-1 font-normal">
+                  <div className="w-full border-t border-white/10 pt-3 text-[11px] text-slate-300 space-y-1 font-normal">
                     <div>
                       <strong className="text-white">Flow Provenance:</strong>{" "}
                       {buckets.bucketCount} sampled minute buckets · median external flow{" "}
