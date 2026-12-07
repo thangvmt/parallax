@@ -89,6 +89,7 @@ export function ParallaxApp({
   const initialWallet =
     initialWalletOverride?.trim() || searchParams.get("wallet")?.trim() || "";
   const initialSourceParam = searchParams.get("source")?.trim() || "";
+  const initialTabParam = searchParams.get("tab")?.trim() || "";
   const initialToken = searchParams.get("token")?.trim() || "";
   const initialWalletSnap =
     !initialWalletOverride &&
@@ -123,7 +124,11 @@ export function ParallaxApp({
         ? "wallet"
         : initialToken
           ? "token"
-          : "overview"
+          : initialTabParam === "watchlist" ||
+              initialTabParam === "log" ||
+              initialTabParam === "compare"
+            ? initialTabParam
+            : "overview"
   );
   const [inputAddress, setInputAddress] = useState<string>(
     initialWallet || initialToken || ""
@@ -170,7 +175,7 @@ export function ParallaxApp({
   const [compareRequested, setCompareRequested] =
     useState<string[]>(initialCompareToLoad);
   const [comparePreferSnapshot, setComparePreferSnapshot] = useState<boolean>(
-    false
+    Boolean(initialCompareAddrs.length > 0 && initialSourceParam === "snapshot")
   );
   const [compareRunNonce, setCompareRunNonce] = useState<number>(
     initialCompareToLoad.length > 0 ? 1 : 0
@@ -209,6 +214,25 @@ export function ParallaxApp({
   const walletCacheRef = useRef(
     new Map<string, { audit: WalletAuditResult; xray: ApiXrayTrace[] }>()
   );
+  const tokenCacheRef = useRef(
+    new Map<
+      string,
+      { audit: TokenAuditResult; xray: ApiXrayTrace[]; isSnapshot: boolean }
+    >(
+      initialTokenAudit
+        ? [
+            [
+              initialTokenAudit.audit.tokenAddress,
+              {
+                audit: initialTokenAudit.audit,
+                xray: initialTokenAudit.xray,
+                isSnapshot: true,
+              },
+            ],
+          ]
+        : []
+    )
+  );
 
   const getCachedWallet = useCallback(
     (address: string) => walletCacheRef.current.get(address),
@@ -240,20 +264,22 @@ export function ParallaxApp({
 
   const syncUrlQuery = useCallback(
     (
-      kind: "token" | "wallet" | "compare" | null,
+      kind: "token" | "wallet" | "compare" | "tab" | null,
       value?: string,
-      opts?: { sourceSnapshot?: boolean }
+      opts?: { sourceSnapshot?: boolean; replace?: boolean }
     ) => {
       if (typeof window === "undefined") return;
+      const currentPath = `${window.location.pathname}${window.location.search}`;
       const url = new URL(window.location.href);
       if (url.pathname.startsWith("/w/")) {
         if (kind === "wallet" && value) {
           const qs = opts?.sourceSnapshot ? "?source=snapshot" : "";
-          window.history.replaceState(
-            null,
-            "",
-            `/w/${encodeURIComponent(value)}${qs}`
-          );
+          const targetPath = `/w/${encodeURIComponent(value)}${qs}`;
+          if (opts?.replace || targetPath === currentPath) {
+            window.history.replaceState(null, "", targetPath);
+          } else {
+            window.history.pushState(null, "", targetPath);
+          }
           return;
         }
         url.pathname = "/";
@@ -261,14 +287,23 @@ export function ParallaxApp({
       url.searchParams.delete("token");
       url.searchParams.delete("wallet");
       url.searchParams.delete("compare");
+      url.searchParams.delete("tab");
       url.searchParams.delete("source");
       if (kind && value) {
         url.searchParams.set(kind, value);
-        if (kind === "wallet" && opts?.sourceSnapshot) {
+        if (
+          (kind === "wallet" || kind === "compare") &&
+          opts?.sourceSnapshot
+        ) {
           url.searchParams.set("source", "snapshot");
         }
       }
-      window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+      const nextPath = `${url.pathname}${url.search}`;
+      if (opts?.replace || nextPath === currentPath) {
+        window.history.replaceState(null, "", nextPath);
+      } else {
+        window.history.pushState(null, "", nextPath);
+      }
     },
     []
   );
@@ -276,9 +311,9 @@ export function ParallaxApp({
   const handleSyncCompareUrl = useCallback(
     (addrs: string[]) => {
       if (addrs.length >= 2) {
-        syncUrlQuery("compare", addrs.join(","));
+        syncUrlQuery("compare", addrs.join(","), { replace: true });
       } else {
-        syncUrlQuery(null);
+        syncUrlQuery("tab", "compare", { replace: true });
       }
     },
     [syncUrlQuery]
@@ -324,13 +359,17 @@ export function ParallaxApp({
         setXrayTraces(
           clean.flatMap((addr) => initialCompareSnapshots[addr]?.xray ?? [])
         );
-        syncUrlQuery(null);
+        if (clean.length >= 2) {
+          syncUrlQuery("compare", clean.join(","), { sourceSnapshot: true });
+        } else {
+          syncUrlQuery("tab", "compare");
+        }
         return;
       }
       if (clean.length >= 2) {
         syncUrlQuery("compare", clean.join(","));
       } else {
-        syncUrlQuery(null);
+        syncUrlQuery("tab", "compare");
       }
     },
     [initialCompareSnapshots, syncUrlQuery]
@@ -370,6 +409,19 @@ export function ParallaxApp({
           setXrayTraces(cached.xray);
           if (pushUrl) {
             syncUrlQuery("wallet", address);
+          }
+          return;
+        }
+      } else {
+        const cachedToken = tokenCacheRef.current.get(address);
+        if (cachedToken) {
+          setLoading(false);
+          tokenXrayRef.current = cachedToken.xray;
+          setTokenAudit(cachedToken.audit);
+          setTokenIsSnapshot(cachedToken.isSnapshot);
+          setXrayTraces(cachedToken.xray);
+          if (pushUrl) {
+            syncUrlQuery("token", address);
           }
           return;
         }
@@ -422,8 +474,18 @@ export function ParallaxApp({
           setWalletAudit(wAudit);
           setWalletIsSnapshot(Boolean(json.demoMode || json.mode === "demo"));
         } else {
+          const tAudit = json.audit as TokenAuditResult;
+          const tSnap = Boolean(json.demoMode || json.mode === "demo");
           tokenXrayRef.current = nextXray;
-          setTokenAudit(json.audit as TokenAuditResult);
+          if (!tAudit.degraded) {
+            tokenCacheRef.current.set(address, {
+              audit: tAudit,
+              xray: nextXray,
+              isSnapshot: tSnap,
+            });
+          }
+          setTokenAudit(tAudit);
+          setTokenIsSnapshot(tSnap);
         }
         setXrayTraces(nextXray);
       } catch (err) {
@@ -528,11 +590,19 @@ export function ParallaxApp({
 
   const switchTab = useCallback(
     (nextTab: ActiveTab) => {
-      if (nextTab === "overview" || nextTab === "watchlist" || nextTab === "log") {
+      if (nextTab === "overview") {
         activeAbortRef.current?.abort();
         setLoading(false);
         setError(null);
         syncUrlQuery(null);
+        setTab("overview");
+        return;
+      }
+      if (nextTab === "watchlist" || nextTab === "log") {
+        activeAbortRef.current?.abort();
+        setLoading(false);
+        setError(null);
+        syncUrlQuery("tab", nextTab);
         setTab(nextTab);
         return;
       }
@@ -788,9 +858,18 @@ export function ParallaxApp({
           setWalletAudit(wAudit);
           setWalletIsSnapshot(Boolean(json.demoMode || json.mode === "demo"));
         } else {
+          const tAudit = json.audit as TokenAuditResult;
+          const tSnap = Boolean(json.demoMode || json.mode === "demo");
           tokenXrayRef.current = nextXray;
-          setTokenAudit(json.audit as TokenAuditResult);
-          setTokenIsSnapshot(Boolean(json.demoMode || json.mode === "demo"));
+          if (!tAudit.degraded) {
+            tokenCacheRef.current.set(resolvedTarget, {
+              audit: tAudit,
+              xray: nextXray,
+              isSnapshot: tSnap,
+            });
+          }
+          setTokenAudit(tAudit);
+          setTokenIsSnapshot(tSnap);
         }
         setXrayTraces(nextXray);
       } catch (err) {
@@ -802,7 +881,7 @@ export function ParallaxApp({
         if (!cancelled && !controller.signal.aborted) {
           finished = true;
           if (didResolveDomain) {
-            syncUrlQuery(urlKind, urlTarget);
+            syncUrlQuery(urlKind, urlTarget, { replace: true });
             setInputAddress(urlTarget);
           }
           setLoading(false);
@@ -827,6 +906,110 @@ export function ParallaxApp({
     initialWalletSnap,
     syncUrlQuery,
   ]);
+
+  useEffect(() => {
+    function handlePopState() {
+      activeAbortRef.current?.abort();
+      setLoading(false);
+      setError(null);
+      setSearchOpen(false);
+      setMobileNavOpen(false);
+
+      const url = new URL(window.location.href);
+      const sourceParam = url.searchParams.get("source")?.trim() || "";
+      const pathWallet = url.pathname.startsWith("/w/")
+        ? decodeURIComponent(url.pathname.slice(3).split("/")[0] || "").trim()
+        : "";
+      const walletParam =
+        pathWallet || url.searchParams.get("wallet")?.trim() || "";
+      const compareParam = url.searchParams.get("compare");
+      const compareAddrs = parseCompareAddressesParam(compareParam);
+      const tokenParam = url.searchParams.get("token")?.trim() || "";
+      const tabParam = url.searchParams.get("tab")?.trim() || "";
+
+      if (walletParam) {
+        setInputAddress(walletParam);
+        const snap = initialCompareSnapshots?.[walletParam];
+        if (sourceParam === "snapshot" && snap) {
+          walletXrayRef.current = snap.xray;
+          setWalletAudit(snap.audit);
+          setWalletIsSnapshot(true);
+          setXrayTraces(snap.xray);
+          setTab("wallet");
+          return;
+        }
+        const cached = walletCacheRef.current.get(walletParam);
+        if (cached) {
+          walletXrayRef.current = cached.xray;
+          setWalletAudit(cached.audit);
+          setWalletIsSnapshot(false);
+          setXrayTraces(cached.xray);
+          setTab("wallet");
+          return;
+        }
+        if (snap) {
+          walletXrayRef.current = snap.xray;
+          setWalletAudit(snap.audit);
+          setWalletIsSnapshot(true);
+          setXrayTraces(snap.xray);
+          setTab("wallet");
+          return;
+        }
+        void executeAudit("wallet", walletParam, false);
+        return;
+      }
+
+      if (compareAddrs.length > 0) {
+        const useSnap = sourceParam === "snapshot";
+        setCompareQueue(
+          compareAddrs.filter((a) => isBase58String(a, 32, 44)).slice(0, 3)
+        );
+        setComparePreferSnapshot(useSnap);
+        setCompareRequested(compareAddrs);
+        setCompareRunNonce((n) => n + 1);
+        setTab("compare");
+        if (useSnap && initialCompareSnapshots) {
+          setXrayTraces(
+            compareAddrs.flatMap(
+              (addr) => initialCompareSnapshots[addr]?.xray ?? []
+            )
+          );
+        }
+        return;
+      }
+
+      if (tokenParam) {
+        setInputAddress(tokenParam);
+        const cachedToken = tokenCacheRef.current.get(tokenParam);
+        if (cachedToken) {
+          tokenXrayRef.current = cachedToken.xray;
+          setTokenAudit(cachedToken.audit);
+          setTokenIsSnapshot(cachedToken.isSnapshot);
+          setXrayTraces(cachedToken.xray);
+          setTab("token");
+          return;
+        }
+        void executeAudit("token", tokenParam, false);
+        return;
+      }
+
+      if (
+        tabParam === "watchlist" ||
+        tabParam === "log" ||
+        tabParam === "compare"
+      ) {
+        setTab(tabParam);
+        return;
+      }
+
+      setTab("overview");
+    }
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [executeAudit, initialCompareSnapshots]);
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
@@ -1882,7 +2065,7 @@ export function ParallaxApp({
                                 "Prior inbound transfers matched sold tokens (ZEC, TTWO, ANT). STONK accounts for 74% of positive PnL in the sampled top 30.",
                               cta: "Inspect Caution Wallet",
                               ctaCls:
-                                "border border-[#D5D9E6] bg-white text-[#111526] hover:border-[#4F5BFF] hover:text-[#4F5BFF]",
+                                "border border-[#FDE68A] bg-[#FFFBEB] text-[#92400E] hover:bg-[#FEF3C7]",
                             }
                           : {
                               badge: "Shared Relayer Trap",
