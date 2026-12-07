@@ -11,6 +11,7 @@ import {
   Users,
 } from "lucide-react";
 import {
+  type WalletAuditResult,
   buildGmgnWalletUrl,
   buildSolscanAccountUrl,
   formatCompactUsd,
@@ -21,6 +22,7 @@ import type { CleanHumanWalletRow, RealityIndexSummary } from "@/lib/reality-ind
 interface CleanWalletsViewProps {
   summary: RealityIndexSummary;
   demoMode: boolean;
+  storedAudits?: Record<string, { audit: WalletAuditResult }>;
   onSelectToken: (tokenAddress: string) => void;
   onSelectWallet: (walletAddress: string) => void;
   onOpenScanLog: () => void;
@@ -31,6 +33,7 @@ interface CleanWalletsViewProps {
 export function CleanWalletsView({
   summary,
   demoMode,
+  storedAudits,
   onSelectToken,
   onSelectWallet,
   onOpenScanLog,
@@ -89,13 +92,30 @@ export function CleanWalletsView({
     }
   }
 
+  const getLowStoredAudit = (address: string) => {
+    const audit = storedAudits?.[address]?.audit;
+    if (
+      audit &&
+      typeof audit.copyabilityScore === "number" &&
+      audit.copyabilityScore < 70
+    ) {
+      return audit;
+    }
+    return null;
+  };
+
+  const exportableWallets = filteredWallets.filter(
+    (w) => !getLowStoredAudit(w.address)
+  );
+  const excludedCautionCount = filteredWallets.length - exportableWallets.length;
+
   function handleCopyAddresses() {
-    const text = filteredWallets.map((w) => w.address).join("\n");
+    const text = exportableWallets.map((w) => w.address).join("\n");
     void copyText(text, "addresses");
   }
 
   function handleCopyGmgnJson() {
-    const payload = filteredWallets.slice(0, 50).map((w) => ({
+    const payload = exportableWallets.slice(0, 50).map((w) => ({
       address: w.address,
       name: `${formatTicker(w.bestSymbol)} (${w.stillHolding ? "Holding" : "Realized"} ${formatCompactUsd(w.totalRealizedPnlUsd)})`,
     }));
@@ -105,39 +125,39 @@ export function CleanWalletsView({
   return (
     <div className="space-y-4">
       {/* Compact Proof Banner + Action Export Strip */}
-      <section className="ceramic-card rounded-[22px] p-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      <section className="rounded-xl border border-[#E6E3DC] bg-white p-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B665E]">
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 font-semibold text-[#065F46]">
               <Users className="h-3 w-3" />
-              Snapshot Watchlist Candidates
+              Watchlist Candidates
             </span>
-            <span className="text-[11px] font-medium text-slate-400">
+            <span>
               Snapshot {summary.meta.snapshotAt.slice(0, 10)}
               {stats.rpcVerifiedAt
                 ? ` · RPC holdings verified ${stats.rpcVerifiedAt.slice(0, 10)}`
                 : ""}
             </span>
           </div>
-          <h2 className="text-lg sm:text-xl font-extrabold text-[#181C2E] leading-snug">
-            Filtered out{" "}
-            <span className="text-rose-600">
-              {stats.memesFlaggedSlots} flagged slots ({stats.memesUniqueFlaggedAddresses} unique addresses)
+          <h2 className="text-lg sm:text-xl font-bold text-[#1C1917] leading-snug">
+            Filtered{" "}
+            <span className="text-[#BE123C]">
+              {stats.memesFlaggedSlots} flagged slots
             </span>{" "}
-            across {stats.watchlistPoolCount} meme &amp; protocol pools &rarr;{" "}
-            <span className="text-emerald-700">
-              {summary.cleanHumanWallets.length} watchlist candidates
+            across {stats.watchlistPoolCount} pools &rarr;{" "}
+            <span className="text-[#0F766E]">
+              {summary.cleanHumanWallets.length} candidates
             </span>
             .
           </h2>
-          <p className="text-xs text-slate-500">
-            Pre-screened across {stats.watchlistPoolCount} meme &amp; protocol pools (removed {stats.excludedBotCount} hidden automated, burst &amp; inbound-funded sellers). Run Pre-Copy Check on any wallet before copying.{" "}
+          <p className="text-xs text-[#6B665E]">
+            Run Pre-Copy Check on any candidate before copying; stored wallet audits under 70/100 are badged and omitted from export.{" "}
             <button
               type="button"
               onClick={onOpenScanLog}
-              className="inline-flex items-center gap-1 font-bold text-[#4F5BFF] hover:underline"
+              className="inline-flex items-center gap-1 font-semibold text-[#0F766E] hover:underline"
             >
-              <Layers className="h-3 w-3" /> See 30-Pool Scan Log
+              <Layers className="h-3 w-3" /> Scan Log
             </button>
           </p>
         </div>
@@ -145,25 +165,25 @@ export function CleanWalletsView({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            disabled={filteredWallets.length === 0}
+            disabled={exportableWallets.length === 0}
             onClick={handleCopyAddresses}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#181C2E] hover:border-[#4F5BFF] hover:text-[#4F5BFF] disabled:opacity-40 transition"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D3CB] bg-white px-3.5 py-2 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E] disabled:opacity-40 transition"
           >
             {copiedType === "addresses" ? (
-              <Check className="h-3.5 w-3.5 text-emerald-600" />
+              <Check className="h-3.5 w-3.5 text-[#0F766E]" />
             ) : (
               <Copy className="h-3.5 w-3.5" />
             )}
             {copiedType === "addresses"
-              ? `Copied ${filteredWallets.length}`
-              : `Copy Addresses (${filteredWallets.length})`}
+              ? `Copied ${exportableWallets.length}`
+              : `Copy Addresses (${exportableWallets.length})`}
           </button>
 
           <button
             type="button"
-            disabled={filteredWallets.length === 0}
+            disabled={exportableWallets.length === 0}
             onClick={handleCopyGmgnJson}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#3E4AE8] disabled:opacity-40 transition"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0D655E] disabled:opacity-40 transition"
           >
             {copiedType === "gmgn" ? (
               <Check className="h-3.5 w-3.5" />
@@ -172,16 +192,16 @@ export function CleanWalletsView({
             )}
             {copiedType === "gmgn"
               ? "Copied GMGN JSON"
-              : "Copy GMGN / Axiom JSON"}
+              : `Copy GMGN / Axiom JSON (${exportableWallets.length})`}
           </button>
         </div>
       </section>
 
       {/* Filter Bar + Table */}
-      <section className="ceramic-card rounded-[22px] overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5 bg-slate-50/60">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-            <span className="inline-flex items-center gap-1 text-[11px] uppercase tracking-wider text-slate-400 mr-1">
+      <section className="rounded-xl border border-[#E6E3DC] bg-white overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E3DC] px-5 py-3.5 bg-[#FAF9F6]">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+            <span className="inline-flex items-center gap-1 text-xs text-[#6B665E] mr-1">
               <Filter className="h-3 w-3" /> Filters:
             </span>
             <button
@@ -189,8 +209,8 @@ export function CleanWalletsView({
               onClick={() => setOnlyHolding((v) => !v)}
               className={`rounded-lg border px-3 py-1.5 transition ${
                 onlyHolding
-                  ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                  ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                  : "border-[#D6D3CB] bg-white text-[#57534E] hover:border-[#1C1917]"
               }`}
             >
               Still Holding
@@ -200,8 +220,8 @@ export function CleanWalletsView({
               onClick={() => setHideTrump((v) => !v)}
               className={`rounded-lg border px-3 py-1.5 transition ${
                 hideTrump
-                  ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                  ? "border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]"
+                  : "border-[#D6D3CB] bg-white text-[#57534E] hover:border-[#1C1917]"
               }`}
             >
               Ex-$TRUMP Outliers
@@ -212,8 +232,8 @@ export function CleanWalletsView({
                 onClick={() => setOnlyMultiCoin((v) => !v)}
                 className={`rounded-lg border px-3 py-1.5 transition ${
                   onlyMultiCoin
-                    ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
-                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                    ? "border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]"
+                    : "border-[#D6D3CB] bg-white text-[#57534E] hover:border-[#1C1917]"
                 }`}
               >
                 Multi-Coin (2+)
@@ -224,8 +244,8 @@ export function CleanWalletsView({
               onClick={() => setOnlyMidSize((v) => !v)}
               className={`rounded-lg border px-3 py-1.5 transition ${
                 onlyMidSize
-                  ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                  ? "border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]"
+                  : "border-[#D6D3CB] bg-white text-[#57534E] hover:border-[#1C1917]"
               }`}
             >
               Realized PnL &lt; $50K
@@ -238,32 +258,33 @@ export function CleanWalletsView({
               title="Toggle sort between Holding First and Highest Realized PnL"
               className={`rounded-lg border px-3 py-1.5 transition ${
                 sortMode === "holding_first"
-                  ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                  ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                  : "border-[#D6D3CB] bg-white text-[#57534E] hover:border-[#1C1917]"
               }`}
             >
               Sort: {sortMode === "holding_first" ? "Holding First" : "Highest PnL"}
             </button>
           </div>
 
-          <span className="text-xs font-semibold text-slate-500 tabular-nums">
-            Showing {filteredWallets.length} / {summary.cleanHumanWallets.length} candidates
+          <span className="text-xs font-medium text-[#6B665E] tabular-nums">
+            Showing {filteredWallets.length} / {summary.cleanHumanWallets.length}
+            {excludedCautionCount > 0 ? ` (${excludedCautionCount} caution omitted from export)` : ""}
           </span>
         </div>
 
-        <p className="px-5 py-2 border-b border-slate-100 bg-slate-50/40 text-[11px] font-semibold text-[#4F5BFF] sm:hidden">
+        <p className="px-5 py-2 border-b border-[#E6E3DC] bg-[#FAF9F6] text-xs font-medium text-[#0F766E] sm:hidden">
           Swipe horizontally to view Holding, Buys/Sells &amp; Pre-Copy Check &rarr;
         </p>
 
         {filteredWallets.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">
+          <div className="p-8 text-center text-sm text-[#6B665E]">
             No wallets match these active filters. Try clearing one toggle above.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[660px] text-left border-collapse tabular-nums">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-[#E6E3DC] bg-[#FAF9F6] text-xs font-semibold text-[#6B665E]">
                   <th className="py-3 pl-5 pr-3">Wallet</th>
                   <th className="py-3 px-3">Found in Pool</th>
                   <th className="py-3 px-3 text-right">Realized PnL</th>
@@ -272,27 +293,28 @@ export function CleanWalletsView({
                   <th className="py-3 pl-3 pr-5 text-right whitespace-nowrap">Pre-Copy Check</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
+              <tbody className="divide-y divide-[#E6E3DC] text-xs sm:text-sm">
                 {filteredWallets.map((w: CleanHumanWalletRow) => {
                   const solscanUrl = buildSolscanAccountUrl(w.address);
                   const gmgnUrl = buildGmgnWalletUrl(w.address);
                   const canCheckInCurrentMode = !demoMode || w.hasDemoReplay;
+                  const lowAudit = getLowStoredAudit(w.address);
 
                   return (
-                    <tr key={w.address} className="hover:bg-slate-50/90 transition">
+                    <tr key={w.address} className="hover:bg-[#FAF9F6] transition">
                       <td className="py-3 pl-5 pr-3">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-xs font-bold text-[#181C2E]">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-xs font-bold text-[#1C1917]">
                             {w.address.slice(0, 5)}...{w.address.slice(-4)}
                           </span>
                           <button
                             type="button"
                             onClick={() => void copyText(w.address, w.address)}
                             title="Copy wallet address"
-                            className="text-slate-400 hover:text-[#4F5BFF]"
+                            className="text-[#6B665E] hover:text-[#0F766E]"
                           >
                             {copiedType === w.address ? (
-                              <Check className="h-3 w-3 text-emerald-600" />
+                              <Check className="h-3 w-3 text-[#0F766E]" />
                             ) : (
                               <Copy className="h-3 w-3" />
                             )}
@@ -302,7 +324,7 @@ export function CleanWalletsView({
                               href={gmgnUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-[#EEF0FF] hover:text-[#4F5BFF]"
+                              className="rounded bg-[#F3F1EC] px-1.5 py-0.5 text-xs font-semibold text-[#57534E] hover:bg-[#F0FDFA] hover:text-[#0F766E]"
                             >
                               GMGN
                             </a>
@@ -312,11 +334,19 @@ export function CleanWalletsView({
                               href={solscanUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-slate-400 hover:text-[#4F5BFF]"
+                              className="text-[#6B665E] hover:text-[#0F766E]"
                               title="View on Solscan"
                             >
                               <ExternalLink className="h-3 w-3" />
                             </a>
+                          ) : null}
+                          {lowAudit ? (
+                            <span
+                              title="Excluded from 1-click JSON export because stored wallet audit scored under 70"
+                              className="inline-flex items-center rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-xs font-semibold text-[#92400E]"
+                            >
+                              Audited {lowAudit.copyabilityScore}/100 · {lowAudit.verdictLabel}
+                            </span>
                           ) : null}
                         </div>
                       </td>
@@ -325,40 +355,40 @@ export function CleanWalletsView({
                           <button
                             type="button"
                             onClick={() => onSelectToken(w.bestTokenAddress)}
-                            className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-bold text-slate-700 hover:border-[#4F5BFF] hover:bg-[#EEF0FF] hover:text-[#4F5BFF] transition"
+                            className="inline-flex items-center rounded-md border border-[#E6E3DC] bg-[#FAF9F6] px-2 py-0.5 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E] transition"
                           >
                             {formatTicker(w.bestSymbol)}
                           </button>
                           {w.tokenCount > 1 ? (
-                            <span className="rounded-full bg-[#EEF0FF] px-1.5 py-0.5 text-[10px] font-bold text-[#4F5BFF]">
+                            <span className="rounded-md bg-[#F0FDFA] px-1.5 py-0.5 text-xs font-semibold text-[#0F766E]">
                               {w.tokenCount} coins
                             </span>
                           ) : null}
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-right font-extrabold text-emerald-700">
+                      <td className="py-3 px-3 text-right font-bold text-[#0F766E]">
                         {formatCompactUsd(w.totalRealizedPnlUsd, true)}
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
                         {w.holdingStatus === "holding" ? (
-                          <span className="inline-flex items-center whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                          <span className="inline-flex items-center whitespace-nowrap rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#065F46]">
                             Holding ~{formatCompactUsd(w.remainingHoldingUsd)}
                           </span>
                         ) : w.holdingStatus === "dust" ? (
-                          <span className="inline-flex items-center whitespace-nowrap rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                          <span className="inline-flex items-center whitespace-nowrap rounded-md border border-[#E6E3DC] bg-[#F3F1EC] px-2.5 py-0.5 text-xs font-medium text-[#57534E]">
                             &lt; $100
                           </span>
                         ) : w.holdingStatus === "zero" ? (
-                          <span className="inline-flex items-center whitespace-nowrap rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-500">
+                          <span className="inline-flex items-center whitespace-nowrap rounded-md border border-[#E6E3DC] bg-[#F3F1EC] px-2.5 py-0.5 text-xs font-medium text-[#6B665E]">
                             0 on-chain
                           </span>
                         ) : (
-                          <span className="inline-flex items-center whitespace-nowrap rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-400">
+                          <span className="inline-flex items-center whitespace-nowrap rounded-md border border-[#E6E3DC] bg-[#F3F1EC] px-2.5 py-0.5 text-xs font-medium text-[#6B665E]">
                             Unverified
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-right text-xs font-semibold text-slate-600 whitespace-nowrap">
+                      <td className="py-3 px-3 text-right text-xs font-medium text-[#57534E] whitespace-nowrap">
                         {w.totalBuyCount.toLocaleString("en-US")} /{" "}
                         {w.totalSellCount.toLocaleString("en-US")}
                       </td>
@@ -373,10 +403,10 @@ export function CleanWalletsView({
                                     type="button"
                                     disabled={!inCompare && compareQueue.length >= 3}
                                     onClick={() => onToggleCompare(w.address)}
-                                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-bold transition disabled:opacity-40 ${
+                                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition disabled:opacity-40 ${
                                       inCompare
-                                        ? "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                                        : "border-slate-200 bg-white text-slate-600 hover:border-[#4F5BFF] hover:text-[#4F5BFF]"
+                                        ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                                        : "border-[#D6D3CB] bg-white text-[#57534E] hover:border-[#0F766E] hover:text-[#0F766E]"
                                     }`}
                                   >
                                     {inCompare ? (
@@ -393,7 +423,7 @@ export function CleanWalletsView({
                             <button
                               type="button"
                               onClick={() => onSelectWallet(w.address)}
-                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[#EEF0FF] px-3 py-1.5 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
+                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[#F0FDFA] border border-[#99F6E4] px-3 py-1.5 text-xs font-semibold text-[#0F766E] hover:bg-[#0F766E] hover:text-white transition"
                             >
                               Check Wallet <ArrowRight className="h-3 w-3" />
                             </button>
@@ -401,7 +431,7 @@ export function CleanWalletsView({
                         ) : (
                           <span
                             title="Add COINGECKO_API_KEY to replay arbitrary unindexed wallets live"
-                            className="inline-flex items-center whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-400"
+                            className="inline-flex items-center whitespace-nowrap rounded-lg border border-[#E6E3DC] bg-[#F3F1EC] px-2.5 py-1 text-xs font-medium text-[#6B665E]"
                           >
                             Live API only
                           </span>

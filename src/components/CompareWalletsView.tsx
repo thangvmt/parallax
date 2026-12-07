@@ -58,24 +58,24 @@ const LIVE_SHOWDOWN_WALLETS = [
 
 const SLOT_COLORS = [
   {
-    stroke: "#10B981",
-    bg: "bg-emerald-500",
-    lightBg: "bg-emerald-50",
-    text: "text-emerald-700",
-    border: "border-emerald-200",
+    stroke: "#0F766E",
+    bg: "bg-[#0F766E]",
+    lightBg: "bg-[#F0FDFA]",
+    text: "text-[#0F766E]",
+    border: "border-[#99F6E4]",
     label: "Wallet A",
   },
   {
-    stroke: "#4F5BFF",
-    bg: "bg-[#4F5BFF]",
-    lightBg: "bg-[#EEF0FF]",
-    text: "text-[#4F5BFF]",
-    border: "border-indigo-200",
+    stroke: "#475569",
+    bg: "bg-slate-600",
+    lightBg: "bg-[#F3F1EC]",
+    text: "text-slate-700",
+    border: "border-[#D6D3CB]",
     label: "Wallet B",
   },
   {
     stroke: "#E11D48",
-    bg: "bg-rose-500",
+    bg: "bg-rose-600",
     lightBg: "bg-rose-50",
     text: "text-rose-700",
     border: "border-rose-200",
@@ -115,7 +115,11 @@ interface CompareWalletsViewProps {
   ) => void;
   onSyncCompareUrl: (addresses: string[]) => void;
   onUpdateXray: (traces: ApiXrayTrace[]) => void;
-  onInspectWallet: (address: string) => void;
+  onSnapshotModeChange?: (isSnapshot: boolean) => void;
+  onInspectWallet: (
+    address: string,
+    opts?: { preferSnapshot?: boolean }
+  ) => void;
   onSyncQueue: (addresses: string[]) => void;
 }
 
@@ -139,6 +143,47 @@ function formatSafeSizeApprox(usd: number): string {
   if (usd < 10) return "<$10";
   if (usd < 1_000) return `~$${Math.round(usd).toLocaleString("en-US")}`;
   return `~${formatCompactUsd(usd)}`;
+}
+
+function countPassingFlowBuckets(
+  replays: WalletAuditResult["replays"],
+  orderUsd: number
+): number {
+  const uniqueReplays = summarizeUniqueTradeReplays(replays, 30).uniqueReplays;
+  const buckets = new Map<string, { candleVol: number; ownVolSum: number }>();
+  for (const r of uniqueReplays) {
+    if (
+      r.matchMode !== "ohlcv_1m" ||
+      typeof r.candleVolumeUsd !== "number" ||
+      !Number.isFinite(r.candleVolumeUsd) ||
+      r.candleVolumeUsd <= 0
+    ) {
+      continue;
+    }
+    const parsedMs = Date.parse(r.timestamp);
+    const bucketKey = Number.isFinite(parsedMs)
+      ? `${r.poolAddress}:${Math.floor(parsedMs / 60_000)}`
+      : `${r.poolAddress}:tx:${r.txHash}`;
+    const ownVol =
+      typeof r.volumeUsd === "number" &&
+      Number.isFinite(r.volumeUsd) &&
+      r.volumeUsd > 0
+        ? r.volumeUsd
+        : 0;
+    const existing = buckets.get(bucketKey);
+    if (existing) {
+      existing.candleVol = Math.max(existing.candleVol, r.candleVolumeUsd);
+      existing.ownVolSum += ownVol;
+    } else {
+      buckets.set(bucketKey, { candleVol: r.candleVolumeUsd, ownVolSum: ownVol });
+    }
+  }
+  let passing = 0;
+  for (const b of buckets.values()) {
+    const extFlow = Math.max(0, b.candleVol - b.ownVolSum);
+    if (extFlow * 0.1 >= orderUsd) passing += 1;
+  }
+  return passing;
 }
 
 function checkStatusBadge(status: PreBuyCheckStatus) {
@@ -447,6 +492,7 @@ export function CompareWalletsView({
   onCacheWallet,
   onSyncCompareUrl,
   onUpdateXray,
+  onSnapshotModeChange,
   onInspectWallet,
   onSyncQueue,
 }: CompareWalletsViewProps) {
@@ -516,6 +562,10 @@ export function CompareWalletsView({
     onUpdateXray,
     onSyncQueue,
   });
+
+  useEffect(() => {
+    onSnapshotModeChange?.(isShowingSnapshot);
+  }, [isShowingSnapshot, onSnapshotModeChange]);
 
   useEffect(() => {
     callbacksRef.current = {
@@ -964,7 +1014,7 @@ export function CompareWalletsView({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF0FF] border border-indigo-200 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#4F5BFF]">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F0FDFA] border border-[#99F6E4] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#0F766E]">
                 <Scale className="h-3 w-3" /> Head-to-Head Wallet Compare
               </span>
               {isShowingSnapshot && !demoMode ? (
@@ -982,7 +1032,7 @@ export function CompareWalletsView({
                 </span>
               ) : null}
             </div>
-            <h2 className="text-lg sm:text-xl font-extrabold text-[#181C2E]">
+            <h2 className="text-lg sm:text-xl font-extrabold text-[#1C1917]">
               Compare 2 to 3 Solana wallets before picking who to copy
             </h2>
             <p className="text-xs text-slate-500">
@@ -997,7 +1047,7 @@ export function CompareWalletsView({
                 onClick={handleRefreshLive}
                 disabled={loading}
                 title="Fetches live CoinGecko data across loaded wallet slots"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#4F5BFF] hover:text-[#4F5BFF] disabled:opacity-50 transition"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#0F766E] hover:text-[#0F766E] disabled:opacity-50 transition"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 Refresh Live Data
@@ -1016,7 +1066,7 @@ export function CompareWalletsView({
               <button
                 type="button"
                 onClick={handleShareCompare}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#181C2E] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E] transition"
               >
                 {copiedKey === "share-link" ? (
                   <Check className="h-3.5 w-3.5 text-emerald-600" />
@@ -1032,7 +1082,7 @@ export function CompareWalletsView({
                   type="button"
                   onClick={handleExportCompareCsv}
                   title="Download comparison matrix as CSV"
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#181C2E] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E] transition"
                 >
                   <Download className="h-3.5 w-3.5" />
                   CSV
@@ -1041,7 +1091,7 @@ export function CompareWalletsView({
                   type="button"
                   onClick={handleCopyCompareJson}
                   title="Copy structured comparison JSON"
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#181C2E] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E] transition"
                 >
                   {copiedKey === "compare-json" ? (
                     <Check className="h-3.5 w-3.5 text-emerald-600" />
@@ -1063,7 +1113,7 @@ export function CompareWalletsView({
               return (
                 <div
                   key={meta.label}
-                  className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 focus-within:border-[#4F5BFF] focus-within:bg-white transition"
+                  className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 focus-within:border-[#0F766E] focus-within:bg-white transition"
                 >
                   <div className="flex items-center justify-between mb-1">
                     <label
@@ -1125,7 +1175,7 @@ export function CompareWalletsView({
                         ? `Paste Solana ${meta.label} address...`
                         : `Paste Solana ${meta.label} address or .sol domain...`
                     }
-                    className="w-full bg-transparent font-mono text-xs text-[#181C2E] placeholder:text-slate-400 focus:outline-none"
+                    className="w-full bg-transparent font-mono text-xs text-[#1C1917] placeholder:text-slate-400 focus:outline-none"
                   />
                 </div>
               );
@@ -1136,7 +1186,7 @@ export function CompareWalletsView({
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">
-                  <Clock className="h-3 w-3 text-[#4F5BFF]" /> Delay:
+                  <Clock className="h-3 w-3 text-[#0F766E]" /> Delay:
                 </span>
                 {DELAY_OPTIONS.map((sec) => (
                   <button
@@ -1145,7 +1195,7 @@ export function CompareWalletsView({
                     onClick={() => setSelectedDelaySec(sec)}
                     className={`rounded-lg border px-2.5 py-1 text-xs font-bold tabular-nums transition ${
                       selectedDelaySec === sec
-                        ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
+                        ? "border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]"
                         : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
                     }`}
                   >
@@ -1165,7 +1215,7 @@ export function CompareWalletsView({
                     onClick={() => setCopySizeUsd(sz)}
                     className={`rounded-lg px-2.5 py-1 text-xs font-bold tabular-nums transition ${
                       copySizeUsd === sz
-                        ? "bg-[#181C2E] text-white"
+                        ? "bg-[#1C1917] text-white"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                     }`}
                   >
@@ -1178,7 +1228,7 @@ export function CompareWalletsView({
             <button
               type="submit"
               disabled={loading}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#4F5BFF] px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#3E4AE8] disabled:opacity-50 transition"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#0F766E] px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#0D655E] disabled:opacity-50 transition"
             >
               {loading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1201,7 +1251,7 @@ export function CompareWalletsView({
       {/* Loading Indicator */}
       {loading ? (
         <div className="ceramic-card rounded-[22px] p-10 flex flex-col items-center justify-center gap-3 text-slate-500">
-          <Loader2 className="h-7 w-7 animate-spin text-[#4F5BFF]" />
+          <Loader2 className="h-7 w-7 animate-spin text-[#0F766E]" />
           <p className="text-sm font-semibold">
             {demoMode
               ? "Loading verified offline comparison snapshots..."
@@ -1236,7 +1286,7 @@ export function CompareWalletsView({
       {/* Empty Initial State */}
       {!loading && slotResults.length === 0 && !validationError ? (
         <section className="ceramic-card rounded-[22px] p-8 text-center space-y-3">
-          <p className="text-sm font-bold text-[#181C2E]">
+          <p className="text-sm font-bold text-[#1C1917]">
             Paste 2–3 Solana wallets above, queue candidates from Watchlist, or run our instant showdown.
           </p>
           <p className="text-xs text-slate-500 max-w-xl mx-auto">
@@ -1245,7 +1295,7 @@ export function CompareWalletsView({
           <button
             type="button"
             onClick={handleLoadPreset}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-4 py-2 text-xs font-bold text-white hover:bg-[#3E4AE8] transition"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2 text-xs font-bold text-white hover:bg-[#0D655E] transition"
           >
             <Sparkles className="h-3.5 w-3.5" />
             {demoMode ? "Run Demo Showdown" : "Run 3-Wallet Showdown"}
@@ -1253,19 +1303,19 @@ export function CompareWalletsView({
         </section>
       ) : null}
 
-      {/* Winner Summary Banner */}
+      {/* Winner Summary Banner (Unified Option A Surface) */}
       {!loading && okAudits.length > 0 ? (
-        <section className="navy-card rounded-[22px] p-6 text-white space-y-4 tabular-nums">
+        <section className="rounded-xl border border-[#D6D3CB] bg-white p-5 sm:p-6 text-[#1C1917] space-y-4 tabular-nums">
           {errorSlots.length > 0 && okAudits.length < 2 ? (
             <div className="space-y-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-[#FFFBEB] border border-[#FDE68A] px-2.5 py-0.5 text-xs font-semibold text-[#92400E]">
                 <AlertTriangle className="h-3.5 w-3.5" />
                 Incomplete Head-to-Head (1 Valid Wallet Loaded)
               </span>
-              <h3 className="text-lg font-extrabold text-white">
+              <h3 className="text-lg font-bold text-[#1C1917]">
                 Add at least 1 more valid Solana wallet to crown a Head-to-Head Pick.
               </h3>
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-[#6B665E]">
                 Another wallet slot failed above, so Parallax withholds a comparison winner until 2 or more valid Solana wallets complete.
               </p>
             </div>
@@ -1273,63 +1323,63 @@ export function CompareWalletsView({
             <div className="space-y-4">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                 <div className="space-y-2 min-w-0 lg:flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  {winnerCapacity?.status === "exceeds" ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                      <AlertTriangle className="h-3.5 w-3.5" />
-                      Exceeds 10% Flow · Max{" "}
-                      {winnerSafeCopySizeUsd !== null
-                        ? `${formatSafeSizeApprox(winnerSafeCopySizeUsd)}/order`
-                        : "<$10/order"}
-                    </span>
-                  ) : winnerCapacity?.status === "tight" ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                      <AlertTriangle className="h-3.5 w-3.5" />
-                      Top Copyable Pick · Size-Constrained at $
-                      {copySizeUsd.toLocaleString("en-US")}
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-                      <Trophy className="h-3.5 w-3.5" />
-                      Top Copyable Pick at {selectedDelayLabel}
-                    </span>
-                  )}
-                  <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-slate-200">
-                    {winnerAudit.verdictLabel}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h3 className="font-mono text-xl font-extrabold text-white">
-                    {shortAddr(winnerAudit.walletAddress)}
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void copyText(winnerAudit.walletAddress, "winner-addr")
-                    }
-                    className="inline-flex items-center gap-1 rounded bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-slate-200 hover:bg-white/20"
-                  >
-                    {copiedKey === "winner-addr" ? (
-                      <Check className="h-3 w-3 text-emerald-300" />
+                  <div className="flex flex-wrap items-center gap-2">
+                    {winnerCapacity?.status === "exceeds" ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-md bg-[#FFFBEB] border border-[#FDE68A] px-2.5 py-0.5 text-xs font-semibold text-[#92400E]">
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        Exceeds 10% Flow · Max{" "}
+                        {winnerSafeCopySizeUsd !== null
+                          ? `${formatSafeSizeApprox(winnerSafeCopySizeUsd)}/order`
+                          : "<$10/order"}
+                      </span>
+                    ) : winnerCapacity?.status === "tight" ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-md bg-[#FFFBEB] border border-[#FDE68A] px-2.5 py-0.5 text-xs font-semibold text-[#92400E]">
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        Top Copyable Pick · Size-Constrained at $
+                        {copySizeUsd.toLocaleString("en-US")}
+                      </span>
                     ) : (
-                      <Copy className="h-3 w-3" />
+                      <span className="inline-flex items-center gap-1.5 rounded-md bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-0.5 text-xs font-semibold text-[#065F46]">
+                        <Trophy className="h-3.5 w-3.5" />
+                        Top Copyable Pick at {selectedDelayLabel}
+                      </span>
                     )}
-                    {copiedKey === "winner-addr" ? "Copied" : "Copy"}
-                  </button>
-                </div>
+                    <span className="rounded-md border border-[#E6E3DC] bg-[#FAF9F6] px-2.5 py-0.5 text-xs font-semibold text-[#57534E]">
+                      {winnerAudit.verdictLabel}
+                    </span>
+                  </div>
 
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-2xl">
-                  {ranking.winnerReason}
-                </p>
-              </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h3 className="font-mono text-xl font-bold text-[#1C1917]">
+                      {shortAddr(winnerAudit.walletAddress)}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyText(winnerAudit.walletAddress, "winner-addr")
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-[#E6E3DC] bg-[#FAF9F6] px-2 py-0.5 text-xs font-medium text-[#57534E] hover:border-[#0F766E] hover:text-[#1C1917]"
+                    >
+                      {copiedKey === "winner-addr" ? (
+                        <Check className="h-3 w-3 text-[#0F766E]" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                      {copiedKey === "winner-addr" ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+
+                  <p className="text-xs sm:text-sm text-[#6B665E] leading-relaxed max-w-2xl">
+                    {ranking.winnerReason}
+                  </p>
+                </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => setShowWinnerProvenance((prev) => !prev)}
                     aria-expanded={showWinnerProvenance}
-                    className="inline-flex items-center gap-1 rounded-xl border border-white/20 bg-white/10 px-3 py-2.5 text-xs font-bold text-slate-100 hover:bg-white/20 transition"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#D6D3CB] bg-white px-3 py-2 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E] transition"
                   >
                     <span>Source &amp; Math</span>
                     {showWinnerProvenance ? (
@@ -1340,54 +1390,58 @@ export function CompareWalletsView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onInspectWallet(winnerAudit.walletAddress)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#3E4AE8] transition"
+                    onClick={() =>
+                      onInspectWallet(winnerAudit.walletAddress, {
+                        preferSnapshot: isShowingSnapshot || demoMode,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0D655E] transition"
                   >
                     Inspect Full Wallet <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 border-t border-white/10 pt-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 border-t border-[#E6E3DC] pt-4">
                 <div>
-                  <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                  <div className="text-xs text-[#6B665E]">
                     Copyability Score
                   </div>
-                  <div className="text-2xl font-extrabold text-emerald-300">
+                  <div className="text-2xl font-bold text-[#0F766E]">
                     {winnerEntry.delayAdjustedScore ?? winnerEntry.copyabilityScore ?? "N/A"}
-                    <span className="text-sm text-slate-400">/100</span>
+                    <span className="text-sm font-normal text-[#6B665E]">/100</span>
                     {winnerEntry.delayAdjustedScore !== null &&
                     winnerEntry.copyabilityScore !== null &&
                     winnerEntry.delayAdjustedScore !== winnerEntry.copyabilityScore ? (
-                      <span className="ml-1.5 text-xs font-semibold text-slate-400">
+                      <span className="ml-1.5 text-xs font-medium text-[#6B665E]">
                         (base {winnerEntry.copyabilityScore})
                       </span>
                     ) : null}
                   </div>
-                  <div className="text-[11px] font-mono text-slate-400 flex flex-wrap items-center gap-x-2">
-                    <span>n={winnerEntry.uniqueMeasuredTxCount} measured swaps</span>
+                  <div className="text-xs text-[#6B665E] flex flex-wrap items-center gap-x-2">
+                    <span className="font-mono">n={winnerEntry.uniqueMeasuredTxCount} measured swaps</span>
                     <Link
                       href="/method"
-                      className="font-sans font-semibold text-[#9AA3FF] hover:text-white underline underline-offset-2"
+                      className="font-medium text-[#0F766E] hover:underline underline-offset-2"
                     >
-                      How score works
+                      Methodology
                     </Link>
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                  <div className="text-xs text-[#6B665E]">
                     {selectedDelayLabel} Median Drag
                   </div>
-                  <div className="text-2xl font-extrabold text-white">
+                  <div className="text-2xl font-bold text-[#BE123C]">
                     {winnerEntry.selectedDelayDragPct !== null
                       ? `-${winnerEntry.selectedDelayDragPct.toFixed(2)}%`
                       : "N/A"}
                   </div>
                   <div
-                    className={`text-[11px] font-mono ${
+                    className={`text-xs font-mono ${
                       winnerCapacity?.status === "exceeds"
-                        ? "text-amber-300"
-                        : "text-slate-300"
+                        ? "text-[#B45309]"
+                        : "text-[#6B665E]"
                     }`}
                   >
                     {formatDragDollarCost(
@@ -1396,36 +1450,49 @@ export function CompareWalletsView({
                     )}{" "}
                     on ${copySizeUsd.toLocaleString("en-US")}
                     {winnerCapacity?.status === "exceeds"
-                      ? ` (exceeds 1m flow · ${formatParticipationShare(winnerCapacity.shareOf1mVolPct)})`
+                      ? ` (${formatParticipationShare(winnerCapacity.shareOf1mVolPct)} flow)`
                       : winnerCapacity?.status === "tight"
-                        ? ` (~${Math.round(winnerCapacity.shareOf1mVolPct ?? 0)}% of 1m flow)`
+                        ? ` (~${Math.round(winnerCapacity.shareOf1mVolPct ?? 0)}% flow)`
                         : winnerCapacity?.status === "ok" &&
                             typeof winnerCapacity.shareOf1mVolPct === "number"
-                          ? ` (${winnerCapacity.shareOf1mVolPct.toFixed(1)}% of 1m flow)`
+                          ? ` (${winnerCapacity.shareOf1mVolPct.toFixed(1)}% flow)`
                           : ""}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                  <div className="text-xs text-[#6B665E]">
                     Ex-Top1 PnL
                   </div>
-                  <div className="text-2xl font-extrabold text-emerald-300">
+                  <div className="text-2xl font-bold text-[#0F766E]">
                     {formatCompactUsd(winnerEntry.exTop1PnlUsd, true)}
                   </div>
                 </div>
-                {winnerSafeCopySizeUsd !== null ? (
-                  <div>
-                    <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                      Max Order (10% Flow)
+                {winnerSafeCopySizeUsd !== null ? (() => {
+                  const winnerBucketSummary = summarizePoolFlowBuckets(
+                    winnerAudit.replays
+                  );
+                  const passingBuckets = countPassingFlowBuckets(
+                    winnerAudit.replays,
+                    copySizeUsd
+                  );
+                  return (
+                    <div>
+                      <div className="text-xs text-[#6B665E]">
+                        10% of sampled median 1m flow
+                      </div>
+                      <div className="text-2xl font-bold text-[#1C1917]">
+                        {formatSafeSizeApprox(winnerSafeCopySizeUsd)}
+                      </div>
+                      <div className="text-xs text-[#6B665E]">
+                        {passingBuckets}/{winnerBucketSummary.bucketCount} buckets at $
+                        {copySizeUsd.toLocaleString("en-US")}
+                        {winnerBucketSummary.zeroExternalFlowBuckets > 0
+                          ? ` · ${winnerBucketSummary.zeroExternalFlowBuckets}/${winnerBucketSummary.bucketCount} zero-flow min`
+                          : ""}
+                      </div>
                     </div>
-                    <div className="text-2xl font-extrabold text-white">
-                      {formatSafeSizeApprox(winnerSafeCopySizeUsd)}
-                    </div>
-                    <div className="text-[11px] font-mono text-slate-400">
-                      &lt;=10% of 1m vol
-                    </div>
-                  </div>
-                ) : null}
+                  );
+                })() : null}
               </div>
               {showWinnerProvenance ? (() => {
                 const buckets = summarizePoolFlowBuckets(winnerAudit.replays);
@@ -1436,11 +1503,11 @@ export function CompareWalletsView({
                   typeof activePreset?.exactCandleCount === "number" &&
                   typeof activePreset?.carryForwardCount === "number";
                 return (
-                  <div className="w-full border-t border-white/10 pt-3 text-[11px] text-slate-300 space-y-1 font-normal">
+                  <div className="w-full border-t border-[#E6E3DC] pt-3 text-xs text-[#6B665E] space-y-1 font-normal">
                     <div>
-                      <strong className="text-white">Flow Provenance:</strong>{" "}
+                      <strong className="text-[#1C1917]">Flow Provenance:</strong>{" "}
                       {buckets.bucketCount} sampled minute buckets · median external flow{" "}
-                      <span className="font-mono font-bold text-white">
+                      <span className="font-mono font-semibold text-[#1C1917]">
                         {winnerPoolFlow?.medianCandleVolumeUsd !== null &&
                         winnerPoolFlow?.medianCandleVolumeUsd !== undefined
                           ? `$${winnerPoolFlow.medianCandleVolumeUsd.toFixed(2)}/min`
@@ -1449,10 +1516,10 @@ export function CompareWalletsView({
                       {buckets.zeroExternalFlowBuckets > 0
                         ? ` (${buckets.zeroExternalFlowBuckets} of ${buckets.bucketCount} buckets had $0 external flow, so median can mask thin minutes)`
                         : ""}
-                      . Threshold <code className="font-mono text-slate-200">floor(10% * median)</code>.
+                      . Threshold <code className="font-mono text-[#1C1917]">floor(10% * median)</code>.
                     </div>
                     <div>
-                      <strong className="text-white">Order Size (${copySizeUsd.toLocaleString("en-US")}):</strong>{" "}
+                      <strong className="text-[#1C1917]">Order Size (${copySizeUsd.toLocaleString("en-US")}):</strong>{" "}
                       {winnerCapacity?.shareOf1mVolPct !== null &&
                       winnerCapacity?.shareOf1mVolPct !== undefined
                         ? `${winnerCapacity.shareOf1mVolPct.toFixed(1)}% of median 1m flow (${winnerCapacity.status})`
@@ -1460,7 +1527,7 @@ export function CompareWalletsView({
                       · Score ({winnerEntry.copyabilityScore ?? "N/A"}/100) measures wallet quality independently of order size.
                     </div>
                     <div>
-                      <strong className="text-white">Horizon &amp; Verification:</strong>{" "}
+                      <strong className="text-[#1C1917]">Horizon &amp; Verification:</strong>{" "}
                       {hasRes
                         ? `${selectedDelayLabel} uses ${activePreset!.exactCandleCount}/${activePreset!.modeledCount} exact 1m candles (${activePreset!.carryForwardCount} carry-fwd)`
                         : `${selectedDelayLabel}: Resolution Unverified (legacy counts omitted)`}
@@ -1472,14 +1539,14 @@ export function CompareWalletsView({
             </div>
           ) : (
             <div className="space-y-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/20 border border-rose-400/40 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-rose-300">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-[#FFF1F2] border border-[#FECDD3] px-2.5 py-0.5 text-xs font-semibold text-[#9F1239]">
                 <AlertTriangle className="h-3.5 w-3.5" />
                 No Clean Copyable Winner
               </span>
-              <h3 className="text-lg font-extrabold text-white">
+              <h3 className="text-lg font-bold text-[#1C1917]">
                 {ranking.winnerReason}
               </h3>
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-[#6B665E]">
                 Do not copy raw leaderboard PnL blindly when shared relayers, automated bots, or missing OHLCV coverage disqualify every candidate.
               </p>
             </div>
@@ -1492,14 +1559,14 @@ export function CompareWalletsView({
         <section className="ceramic-card rounded-[22px] p-5 sm:p-6 space-y-4 tabular-nums">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-base font-extrabold text-[#181C2E]">
+              <h3 className="text-base font-extrabold text-[#1C1917]">
                 Overlay Copy-Delay Model Curve (Discrete Presets: +0s to +3m)
               </h3>
               <p className="text-xs text-slate-500">
                 Higher curve = steeper worst-case adverse fill drag from 1m OHLCV candles (incl. 0.35% base fee floor; discrete presets, not linear time).
               </p>
             </div>
-            <span className="rounded-full bg-[#EEF0FF] border border-indigo-200 px-3 py-1 font-mono text-[11px] font-bold text-[#4F5BFF]">
+            <span className="rounded-full bg-[#F0FDFA] border border-[#99F6E4] px-3 py-1 font-mono text-[11px] font-bold text-[#0F766E]">
               Active Horizon: {selectedDelayLabel} (${copySizeUsd.toLocaleString("en-US")})
             </span>
           </div>
@@ -1631,7 +1698,7 @@ export function CompareWalletsView({
                           y1={topY - 6}
                           x2={activeCol.x}
                           y2={bottomY + 6}
-                          stroke="#4F5BFF"
+                          stroke="#0F766E"
                           strokeOpacity="0.35"
                           strokeWidth="1.5"
                           strokeDasharray="4 4"
@@ -1724,7 +1791,7 @@ export function CompareWalletsView({
                               y={H - 12}
                               textAnchor="middle"
                               className={`text-[11px] font-bold ${
-                                isActive ? "fill-[#4F5BFF]" : "fill-slate-500"
+                                isActive ? "fill-[#0F766E]" : "fill-slate-500"
                               }`}
                             >
                               {col.label}
@@ -1756,7 +1823,7 @@ export function CompareWalletsView({
                         <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
                           {c.color.label}
                         </span>
-                        <span className="font-mono font-bold text-[#181C2E]">
+                        <span className="font-mono font-bold text-[#1C1917]">
                           {shortAddr(c.entry.walletAddress)}
                         </span>
                         <span className="font-bold text-slate-600">
@@ -1790,14 +1857,14 @@ export function CompareWalletsView({
         <section className="ceramic-card rounded-[22px] overflow-hidden tabular-nums">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-6 py-4">
             <div>
-              <h3 className="text-base font-extrabold text-[#181C2E]">
+              <h3 className="text-base font-extrabold text-[#1C1917]">
                 Side-by-Side Pre-Copy Forensic Matrix
               </h3>
               <p className="text-xs text-slate-500">
                 Sorted by eligibility, Copyability Score, and lowest {selectedDelayLabel} fill drag.
               </p>
             </div>
-            <p className="text-[11px] font-semibold text-[#4F5BFF] sm:hidden">
+            <p className="text-[11px] font-semibold text-[#0F766E] sm:hidden">
               Swipe horizontally to compare all wallets &rarr;
             </p>
           </div>
@@ -1831,7 +1898,7 @@ export function CompareWalletsView({
                               {slotColor.label}
                             </span>
                             {isWinner ? (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-[#181C2E] px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-300">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#1C1917] px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-300">
                                 <Trophy className="h-2.5 w-2.5" />
                                 #1 Pick
                               </span>
@@ -1851,7 +1918,7 @@ export function CompareWalletsView({
                           </div>
 
                           <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-xs font-extrabold text-[#181C2E]">
+                            <span className="font-mono text-xs font-extrabold text-[#1C1917]">
                               {shortAddr(entry.walletAddress)}
                             </span>
                             <button
@@ -1863,7 +1930,7 @@ export function CompareWalletsView({
                                 )
                               }
                               title="Copy wallet address"
-                              className="text-slate-400 hover:text-[#4F5BFF]"
+                              className="text-slate-400 hover:text-[#0F766E]"
                             >
                               {copiedKey === `col-${entry.walletAddress}` ? (
                                 <Check className="h-3 w-3 text-emerald-600" />
@@ -1875,8 +1942,12 @@ export function CompareWalletsView({
 
                           <button
                             type="button"
-                            onClick={() => onInspectWallet(entry.walletAddress)}
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#4F5BFF] hover:underline"
+                            onClick={() =>
+                              onInspectWallet(entry.walletAddress, {
+                                preferSnapshot: isShowingSnapshot || demoMode,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F766E] hover:underline"
                           >
                             Inspect <ArrowRight className="h-3 w-3" />
                           </button>
@@ -1906,7 +1977,7 @@ export function CompareWalletsView({
                         className={`py-3 px-4 ${isWinner ? "bg-emerald-50/30" : ""}`}
                       >
                         <div className="space-y-1">
-                          <div className="text-base font-extrabold text-[#181C2E]">
+                          <div className="text-base font-extrabold text-[#1C1917]">
                             {displayScore !== null
                               ? `${displayScore}/100`
                               : "N/A"}
@@ -1960,7 +2031,7 @@ export function CompareWalletsView({
                             <StatusIcon className="h-3 w-3" />
                             {badge.label}
                           </span>
-                          <div className="text-xs font-semibold text-[#181C2E]">
+                          <div className="text-xs font-semibold text-[#1C1917]">
                             {audit.preCopyChecks.humanVsBot.headline}
                           </div>
                         </div>
@@ -2111,7 +2182,7 @@ export function CompareWalletsView({
                                 return (
                                   <div className="font-mono text-[10px] text-slate-500">
                                     Max order (&lt;=10% 1m):{" "}
-                                    <strong className="text-[#181C2E]">
+                                    <strong className="text-[#1C1917]">
                                       {formatSafeSizeApprox(safeSz)}
                                     </strong>
                                   </div>
@@ -2201,7 +2272,7 @@ export function CompareWalletsView({
                         key={entry.walletAddress}
                         className={`py-3 px-4 ${isWinner ? "bg-emerald-50/30" : ""}`}
                       >
-                        <div className="font-mono text-xs font-bold text-[#181C2E]">
+                        <div className="font-mono text-xs font-bold text-[#1C1917]">
                           {horizonModeled} / {entry.uniqueRecentTxCount} txs ({horizonPct}%)
                         </div>
                         <div className="font-mono text-[10px] text-slate-500 mt-0.5">
@@ -2264,7 +2335,7 @@ export function CompareWalletsView({
                         key={entry.walletAddress}
                         className={`py-3 px-4 text-xs ${isWinner ? "bg-emerald-50/30" : ""}`}
                       >
-                        <div className="font-mono font-bold text-[#181C2E]">
+                        <div className="font-mono font-bold text-[#1C1917]">
                           {mix.buy}B / {mix.sell}S · {mix.distinct} tok
                           {mix.buy > 0 && mix.sell === 0 ? (
                             <span className="ml-1.5 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 font-sans text-[10px] font-bold text-amber-800">
@@ -2321,7 +2392,7 @@ export function CompareWalletsView({
                         key={entry.walletAddress}
                         className={`py-3 px-4 ${isWinner ? "bg-emerald-50/30" : ""}`}
                       >
-                        <div className="font-bold text-[#181C2E]">
+                        <div className="font-bold text-[#1C1917]">
                           {formatCompactUsd(entry.exTop1PnlUsd, true)}
                         </div>
                         {audit.exTop1.isOneHitWonder ? (
@@ -2350,7 +2421,7 @@ export function CompareWalletsView({
                     return (
                       <td
                         key={entry.walletAddress}
-                        className={`py-3 px-4 font-semibold text-[#181C2E] ${
+                        className={`py-3 px-4 font-semibold text-[#1C1917] ${
                           isWinner ? "bg-emerald-50/30" : ""
                         }`}
                       >
@@ -2429,7 +2500,7 @@ export function CompareWalletsView({
                         key={entry.walletAddress}
                         className={`py-3 px-4 ${isWinner ? "bg-emerald-50/30" : ""}`}
                       >
-                        <div className="font-bold text-[#181C2E]">
+                        <div className="font-bold text-[#1C1917]">
                           {formatCompactUsd(audit.portfolio.totalValueUsd)}
                         </div>
                         {audit.portfolio.thinLiquidityCount >= 2 ? (
@@ -2459,8 +2530,12 @@ export function CompareWalletsView({
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => onInspectWallet(entry.walletAddress)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#EEF0FF] px-3 py-1.5 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
+                            onClick={() =>
+                              onInspectWallet(entry.walletAddress, {
+                                preferSnapshot: isShowingSnapshot || demoMode,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#F0FDFA] border border-[#99F6E4] px-3 py-1.5 text-xs font-semibold text-[#0F766E] hover:bg-[#0F766E] hover:text-white transition"
                           >
                             Inspect Full Wallet <ArrowRight className="h-3 w-3" />
                           </button>
@@ -2469,7 +2544,7 @@ export function CompareWalletsView({
                               href={gmgnUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:border-[#4F5BFF] hover:text-[#4F5BFF]"
+                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:border-[#0F766E] hover:text-[#0F766E]"
                             >
                               GMGN
                             </a>
@@ -2479,7 +2554,7 @@ export function CompareWalletsView({
                               href={solscanUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:border-[#4F5BFF] hover:text-[#4F5BFF]"
+                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:border-[#0F766E] hover:text-[#0F766E]"
                             >
                               Solscan
                             </a>

@@ -10,27 +10,27 @@ export default function MethodPage() {
   const all30 = summary.cohorts.all_30;
 
   return (
-    <div className="min-h-screen bg-[#F4F5F9] text-[#181C2E]">
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0D111F]/92 text-white backdrop-blur-md">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-5 py-3">
+    <div className="min-h-screen bg-[#FAF9F6] text-[#1C1917]">
+      <header className="sticky top-0 z-30 h-14 border-b border-[#E6E3DC] bg-[#FAF9F6]/95 text-[#1C1917] backdrop-blur-sm">
+        <div className="mx-auto flex h-full max-w-4xl items-center justify-between gap-4 px-5">
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="inline-flex items-center gap-2 text-xs font-bold text-white hover:text-[#C7CEEC] transition"
+              className="inline-flex items-center gap-2 text-xs font-bold text-[#1C1917] hover:text-[#0F766E] transition"
             >
-              <ParallaxLogo size={28} />
+              <ParallaxLogo size={26} />
               <span>Parallax</span>
             </Link>
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/8 px-3 py-1.5 text-xs font-bold text-[#C7CEEC] hover:border-[#4F5BFF] hover:text-white transition"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D3CB] bg-white px-3 py-1.5 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E] transition"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Back to App
             </Link>
           </div>
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#C7CEEC]">
-            <BookOpen className="h-3.5 w-3.5 text-[#818CF8]" />
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6B665E]">
+            <BookOpen className="h-3.5 w-3.5 text-[#0F766E]" />
             Methodology &amp; Limitations
           </span>
         </div>
@@ -38,7 +38,7 @@ export default function MethodPage() {
 
       <main className="mx-auto max-w-4xl px-5 py-8 space-y-6">
         <section className="space-y-2">
-          <h1 className="text-3xl font-extrabold tracking-tight text-[#181C2E]">
+          <h1 className="text-3xl font-extrabold tracking-tight text-[#1C1917]">
             How Parallax Checks Solana Tokens &amp; Copy-Trade Wallets
           </h1>
           <p className="text-sm text-slate-600 leading-relaxed">
@@ -56,7 +56,7 @@ export default function MethodPage() {
 
         {/* 1. Token Pre-Buy Checks */}
         <section className="ceramic-card rounded-[22px] p-6 space-y-3">
-          <h2 className="text-lg font-extrabold text-[#181C2E]">
+          <h2 className="text-lg font-extrabold text-[#1C1917]">
             1. Four Pre-Buy Token Checks
           </h2>
           <ul className="space-y-2 text-xs text-slate-700 leading-relaxed">
@@ -120,7 +120,7 @@ export default function MethodPage() {
 
         {/* 2. Wallet Pre-Copy Checks */}
         <section className="ceramic-card rounded-[22px] p-6 space-y-3">
-          <h2 className="text-lg font-extrabold text-[#181C2E]">
+          <h2 className="text-lg font-extrabold text-[#1C1917]">
             2. Four Pre-Copy Wallet Checks &amp; Co-Signer Inspection
           </h2>
           <ul className="space-y-2 text-xs text-slate-700 leading-relaxed">
@@ -152,7 +152,9 @@ export default function MethodPage() {
               <code className="font-mono">35 bps (0.35%)</code> DEX/priority-fee
               floor (+10s: 0.30 intrabar + 0.15 <code className="font-mono">c+1m</code>;
               +30s: 0.65 + 0.45; +60s: <code className="font-mono">max(c+1m, 0.75 intrabar)</code>;
-              +3m: <code className="font-mono">max(c+3m, c+1m)</code>). We rank
+              +3m: <code className="font-mono">max(c+3m, c+1m)</code>), capped at{" "}
+              <code className="font-mono">2,500 bps (-25.00%)</code> per swap to
+              bound thin-pool data artifacts. We rank
               using the <strong>median</strong> drag across aligned swaps so
               one thin-pool outlier does not invert the comparison, while still
               surfacing Tail Risk. When future <code className="font-mono">+1m</code>{" "}
@@ -163,20 +165,23 @@ export default function MethodPage() {
               <em>1m Carry</em>.
             </li>
             <li>
-              <strong>Buy Entry vs. Sell Exit Split &amp; 1m Volume Participation Guard:</strong>{" "}
+              <strong>Buy Entry vs. Sell Exit Split &amp; 10% of Sampled Median 1m Flow Guard:</strong>{" "}
               Parallax computes separate median modeled drag for{" "}
               <code className="font-mono">buy</code> entries and{" "}
               <code className="font-mono">sell</code> exits (leaving either side{" "}
               <code className="font-mono">null</code> when 0 aligned swaps exist
               on that side), extracts each aligned candle&apos;s external
               1-minute USD volume (<code className="font-mono">max(0, ohlcv_list[5] - replay.volumeUsd)</code>),
-              and surfaces an estimated <strong>Max Safe Copy Size</strong> (<code className="font-mono">floor(10% of median external 1m pool flow)</code>).
+              and surfaces an estimated <strong>10% of sampled median 1m flow</strong> order limit (<code className="font-mono">floor(10% of median external 1m pool flow)</code>).
+              On the #1 survivor cohort sample (10 buckets, <code className="font-mono">1/10</code> zero-flow minutes),{" "}
+              <code className="font-mono">$25</code> stays within the 10% flow threshold in{" "}
+              <code className="font-mono">7/10</code> buckets (<code className="font-mono">$35</code> in <code className="font-mono">5/10</code>; <code className="font-mono">$1,000</code> in <code className="font-mono">0/10</code>).
               When your chosen reference copy size exceeds{" "}
               <code className="font-mono">&gt; 10%</code> (<em>tight</em>) or reaches{" "}
               <code className="font-mono">&gt;= 35%</code> (<em>high participation</em>)
               of sampled 1m external pool volume, Parallax warns that linear
               dollar drag understates real price impact. This is a historical
-              1m volume participation guard, not a simulated AMM/CLMM depth curve.
+              1m volume participation guard, not real-time order-book depth or fill simulation.
             </li>
             <li>
               <strong>Solana Execution Fingerprint &amp; Classic .sol SNS Resolution (0 CoinGecko Calls):</strong>{" "}
@@ -237,7 +242,7 @@ export default function MethodPage() {
                   <tr>
                     <td className="py-1.5 px-3 font-semibold">Baseline</td>
                     <td className="py-1.5 px-3">Valid non-empty Solana wallet with swap history</td>
-                    <td className="py-1.5 px-3 font-mono font-bold text-[#181C2E]">82 pts</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-[#1C1917]">82 pts</td>
                   </tr>
                   <tr>
                     <td className="py-1.5 px-3 font-semibold">Win Rate &amp; Profitable Lifetime</td>
@@ -285,6 +290,11 @@ export default function MethodPage() {
                     <td className="py-1.5 px-3 font-mono font-bold text-amber-700">Cap &lt;= 64 / &lt;= 69 (Amber)</td>
                   </tr>
                   <tr>
+                    <td className="py-1.5 px-3 font-semibold">Per-Swap Drag Cap</td>
+                    <td className="py-1.5 px-3">Modeled +10s to +3m adverse fill drag per swap</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-[#1C1917]">Capped at 2,500 bps (-25.00%)</td>
+                  </tr>
+                  <tr>
                     <td className="py-1.5 px-3 font-semibold">Narrow Sample / One-Hit Cap</td>
                     <td className="py-1.5 px-3">&lt; 5 unique txs or single token within &lt; 6h / unknown span, or One-Hit Wonder with ex-Top1 &lt;= 0</td>
                     <td className="py-1.5 px-3 font-mono font-bold text-amber-700">Cap &lt;= 68 (Amber; Final clamp 5–98)</td>
@@ -297,7 +307,7 @@ export default function MethodPage() {
 
         {/* 3. Universe & Exclusions */}
         <section className="ceramic-card rounded-[22px] p-6 space-y-4">
-          <h2 className="text-lg font-extrabold text-[#181C2E]">
+          <h2 className="text-lg font-extrabold text-[#1C1917]">
             3. 30-Pool Scan Universe &amp; Cohort Separation
           </h2>
           <p className="text-xs text-slate-600 leading-relaxed">
@@ -325,7 +335,7 @@ export default function MethodPage() {
               <div className="font-bold text-slate-500 uppercase text-[10px]">
                 All 30 Qualifying Pools
               </div>
-              <div className="mt-1 text-base font-extrabold text-[#181C2E]">
+              <div className="mt-1 text-base font-extrabold text-[#1C1917]">
                 {formatCompactUsd(all30.uncopyablePnlUsd)} non-human of{" "}
                 {formatCompactUsd(all30.headlinePnlUsd)} sample ({all30.uncopyablePnlPct}%)
               </div>
@@ -338,7 +348,7 @@ export default function MethodPage() {
               <div className="font-bold text-emerald-700 uppercase text-[10px]">
                 17 Pure Solana Memecoins
               </div>
-              <div className="mt-1 text-base font-extrabold text-[#181C2E]">
+              <div className="mt-1 text-base font-extrabold text-[#1C1917]">
                 {memes.threeTier.botsAndAppsPnlPct}% Bots · {memes.threeTier.noDexBuyPnlPct}% Non-DEX · {memes.threeTier.realHumansPnlPct}% Human (Upper Bound)
               </div>
               <div className="text-slate-600 mt-0.5">
@@ -378,7 +388,7 @@ export default function MethodPage() {
 
         {/* 4. Honest Limitations */}
         <section className="ceramic-card rounded-[22px] p-6 space-y-3">
-          <h2 className="text-lg font-extrabold text-[#181C2E]">
+          <h2 className="text-lg font-extrabold text-[#1C1917]">
             4. Known Limitations &amp; Honest Disclosures
           </h2>
           <ul className="space-y-2 text-xs text-slate-600 leading-relaxed">
@@ -451,8 +461,8 @@ export default function MethodPage() {
         {/* 5. Security */}
         <section className="ceramic-card rounded-[22px] p-6 space-y-2">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-[#4F5BFF]" />
-            <h2 className="text-lg font-extrabold text-[#181C2E]">
+            <ShieldCheck className="h-4 w-4 text-[#0F766E]" />
+            <h2 className="text-lg font-bold text-[#1C1917]">
               5. Security &amp; Data Integrity
             </h2>
           </div>

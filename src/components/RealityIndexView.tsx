@@ -50,7 +50,7 @@ function cohortBadge(cohort: TokenCohortTag) {
   switch (cohort) {
     case "tokenized_equity":
       return (
-        <span className="rounded-full bg-[#EEF0FF] px-2 py-0.5 text-[10px] font-bold text-[#4F5BFF]">
+        <span className="rounded-full bg-[#F0FDFA] px-2 py-0.5 text-[10px] font-bold text-[#0F766E]">
           Tokenized Equity
         </span>
       );
@@ -62,7 +62,7 @@ function cohortBadge(cohort: TokenCohortTag) {
       );
     case "protocol_alt":
       return (
-        <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+        <span className="rounded-full bg-[#F0FDFA] px-2 py-0.5 text-[10px] font-bold text-indigo-700">
           Protocol Alt
         </span>
       );
@@ -166,8 +166,8 @@ export function RealityIndexView({
               onClick={() => setCohortId(tab.id)}
               className={`rounded-lg px-3 py-1.5 transition ${
                 cohortId === tab.id
-                  ? "bg-[#181C2E] text-white"
-                  : "text-slate-600 hover:text-[#181C2E]"
+                  ? "bg-[#1C1917] text-white"
+                  : "text-slate-600 hover:text-[#1C1917]"
               }`}
             >
               {tab.shortLabel}
@@ -178,7 +178,7 @@ export function RealityIndexView({
         <div className="flex items-center gap-2">
           <Link
             href="/method"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#0F766E] hover:text-[#0F766E] transition"
           >
             <BookOpen className="h-3.5 w-3.5" />
             Methodology &amp; Exclusions
@@ -192,7 +192,7 @@ export function RealityIndexView({
                 demoMode ? "demo" : "live"
               )
             }
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#3E4AE8] transition"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#0D655E] transition"
           >
             <Download className="h-3.5 w-3.5" />
             Export Log PNG
@@ -205,7 +205,7 @@ export function RealityIndexView({
         <div className="ceramic-card rounded-[22px] p-6 flex flex-col justify-between gap-5">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF0FF] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#4F5BFF]">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F0FDFA] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#0F766E]">
                 <Layers className="h-3 w-3" />
                 {cohortId === "all_30"
                   ? "All 30 Pools · Snapshot"
@@ -216,7 +216,7 @@ export function RealityIndexView({
               </span>
             </div>
 
-            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#181C2E] leading-tight">
+            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#1C1917] leading-tight">
               <span className="text-rose-600">{tier.botsAndAppsPnlPct}% Bots</span>{" "}
               ·{" "}
               <span className="text-amber-600">
@@ -240,7 +240,7 @@ export function RealityIndexView({
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 Sample Headline PnL
               </div>
-              <div className="mt-0.5 text-lg font-extrabold text-[#181C2E]">
+              <div className="mt-0.5 text-lg font-extrabold text-[#1C1917]">
                 {formatCompactUsd(activeCohort.headlinePnlUsd)}
               </div>
             </div>
@@ -289,11 +289,11 @@ export function RealityIndexView({
                   key={grp.name}
                   className="rounded-xl border border-slate-100 bg-slate-50/70 p-2.5"
                 >
-                  <div className="flex items-center gap-1.5 font-bold text-[#181C2E]">
+                  <div className="flex items-center gap-1.5 font-bold text-[#1C1917]">
                     <span className={`h-2 w-2 shrink-0 rounded-full ${grp.dotColor}`} />
                     <span className="truncate">{grp.name}</span>
                   </div>
-                  <div className="mt-1 font-extrabold text-[#181C2E]">
+                  <div className="mt-1 font-extrabold text-[#1C1917]">
                     {grp.slots} slots ({grp.slotPct}%) · {grp.pnlPct}% PnL
                   </div>
                   <div className="text-[10px] text-slate-500 mt-0.5">{grp.sub}</div>
@@ -303,13 +303,13 @@ export function RealityIndexView({
           </div>
         </div>
 
-        {/* Cross-Token Repeat Operators Card */}
-        <div className="navy-card rounded-[22px] p-6 text-white flex flex-col justify-between gap-4 tabular-nums">
+        {/* Cross-Token Repeat Operators Card (Unified Option A Surface) */}
+        <div className="rounded-xl border border-[#D6D3CB] bg-white p-6 text-[#1C1917] flex flex-col justify-between gap-4 tabular-nums">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
-              REPEAT OPERATORS (ALL 30 POOLS)
+            <span className="text-xs font-semibold text-[#6B665E]">
+              Repeat Operators (All 30 Pools)
             </span>
-            <span className="rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-bold text-rose-300">
+            <span className="rounded-md border border-[#FECDD3] bg-[#FFF1F2] px-2.5 py-0.5 text-xs font-semibold text-[#9F1239]">
               {summary.overallAggregates.repeatOffenderWallets} /{" "}
               {summary.overallAggregates.uniqueWallets} Wallets
             </span>
@@ -317,19 +317,19 @@ export function RealityIndexView({
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <div className="text-3xl font-extrabold tracking-tight text-rose-400">
+              <div className="text-3xl font-bold tracking-tight text-[#BE123C]">
                 {summary.overallAggregates.repeatOffenderPnlPct}%
               </div>
-              <div className="text-xs font-medium text-slate-300">
+              <div className="text-xs text-[#6B665E]">
                 of 30-pool sample PnL (
                 {formatCompactUsd(summary.overallAggregates.repeatOffenderPnlUsd)})
               </div>
             </div>
             <div>
-              <div className="text-3xl font-extrabold tracking-tight text-amber-300">
+              <div className="text-3xl font-bold tracking-tight text-[#B45309]">
                 {summary.overallAggregates.repeatOffenderSlotPct}%
               </div>
-              <div className="text-xs font-medium text-slate-300">
+              <div className="text-xs text-[#6B665E]">
                 of Top-20 slots ({summary.overallAggregates.repeatOffenderSlotCount}/
                 {summary.overallAggregates.totalSlots})
               </div>
@@ -337,23 +337,23 @@ export function RealityIndexView({
           </div>
 
           {featuredRelayer ? (
-            <div className="rounded-2xl bg-white/8 border border-white/10 p-3.5 space-y-2">
+            <div className="rounded-xl bg-[#FAF9F6] border border-[#E6E3DC] p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-300">
+                <span className="text-xs font-semibold text-[#0F766E]">
                   #1 Multi-Pool Relayer Detected
                 </span>
-                <span className="font-mono text-[11px] text-emerald-300">
+                <span className="font-mono text-xs text-[#0F766E] font-medium">
                   {featuredRelayer.tokenCount}/30 Top Pools
                 </span>
               </div>
-              <div className="font-mono text-xs font-bold text-white">
+              <div className="font-mono text-xs font-bold text-[#1C1917]">
                 {featuredRelayer.address.slice(0, 6)}...
                 {featuredRelayer.address.slice(-6)} ·{" "}
-                <span className="text-slate-300 font-sans font-semibold">
+                <span className="text-[#6B665E] font-sans font-medium">
                   {featuredRelayer.knownLabel ?? featuredRelayer.dominantCategory}
                 </span>
               </div>
-              <div className="flex items-center justify-between gap-2 text-xs text-slate-300">
+              <div className="flex items-center justify-between gap-2 text-xs text-[#6B665E]">
                 <span>
                   {featuredRelayer.totalTradesAcrossTokens.toLocaleString("en-US")}{" "}
                   swaps · {formatCompactUsd(featuredRelayer.totalRealizedPnlUsd)}
@@ -361,7 +361,7 @@ export function RealityIndexView({
                 <button
                   type="button"
                   onClick={() => onSelectWallet(featuredRelayer.address)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#4F5BFF] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#3E4AE8] transition shrink-0"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#0F766E] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#0D655E] transition shrink-0"
                 >
                   Check &amp; Unmask <ArrowRight className="h-3 w-3" />
                 </button>
@@ -375,13 +375,13 @@ export function RealityIndexView({
       <section className="ceramic-card rounded-[22px] overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
           <div>
-            <h3 className="text-base font-extrabold text-[#181C2E]">
+            <h3 className="text-base font-extrabold text-[#1C1917]">
               Pool Scan Breakdown ({filteredTokens.length} Pools)
             </h3>
             <p className="text-xs text-slate-500">
               Measures Top-20 DEX leaderboard copyability (bots/arb vs human-paced buyers), not a token scam score. Click any token to inspect.
             </p>
-            <p className="mt-1 text-[11px] font-semibold text-[#4F5BFF] sm:hidden">
+            <p className="mt-1 text-[11px] font-semibold text-[#0F766E] sm:hidden">
               Swipe horizontally to view Human / 20, Non-Human Top 20 &amp; Check &rarr;
             </p>
           </div>
@@ -400,7 +400,7 @@ export function RealityIndexView({
                   <button
                     type="button"
                     onClick={() => handleSort("h24VolumeUsd")}
-                    className="inline-flex items-center gap-1 hover:text-[#181C2E]"
+                    className="inline-flex items-center gap-1 hover:text-[#1C1917]"
                   >
                     24h Vol <ArrowUpDown className="h-3 w-3" />
                   </button>
@@ -409,7 +409,7 @@ export function RealityIndexView({
                   <button
                     type="button"
                     onClick={() => handleSort("headlinePnlUsd")}
-                    className="inline-flex items-center gap-1 hover:text-[#181C2E]"
+                    className="inline-flex items-center gap-1 hover:text-[#1C1917]"
                   >
                     Headline PnL <ArrowUpDown className="h-3 w-3" />
                   </button>
@@ -418,7 +418,7 @@ export function RealityIndexView({
                   <button
                     type="button"
                     onClick={() => handleSort("humanCopyablePnlUsd")}
-                    className="inline-flex items-center gap-1 hover:text-[#181C2E]"
+                    className="inline-flex items-center gap-1 hover:text-[#1C1917]"
                   >
                     Human Upper Bound <ArrowUpDown className="h-3 w-3" />
                   </button>
@@ -428,7 +428,7 @@ export function RealityIndexView({
                   <button
                     type="button"
                     onClick={() => handleSort("uncopyablePct")}
-                    className="inline-flex items-center gap-1 hover:text-[#181C2E]"
+                    className="inline-flex items-center gap-1 hover:text-[#1C1917]"
                   >
                     Non-Human Top 20 <ArrowUpDown className="h-3 w-3" />
                   </button>
@@ -444,7 +444,7 @@ export function RealityIndexView({
                 >
                   <td className="py-3 pl-6 pr-3">
                     <div className="flex items-center gap-2">
-                      <span className="font-extrabold text-[#181C2E]">
+                      <span className="font-extrabold text-[#1C1917]">
                         {formatTicker(row.symbol)}
                       </span>
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
@@ -456,7 +456,7 @@ export function RealityIndexView({
                   <td className="py-3 px-3 text-right text-xs font-semibold text-slate-600">
                     {formatCompactUsd(row.h24VolumeUsd)}
                   </td>
-                  <td className="py-3 px-3 text-right font-extrabold text-[#181C2E]">
+                  <td className="py-3 px-3 text-right font-extrabold text-[#1C1917]">
                     {formatCompactUsd(row.headlinePnlUsd)}
                   </td>
                   <td className="py-3 px-3 text-right text-xs font-bold text-emerald-700">
@@ -488,7 +488,7 @@ export function RealityIndexView({
                     <button
                       type="button"
                       onClick={() => onSelectToken(row.tokenAddress)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#EEF0FF] px-3 py-1.5 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#F0FDFA] px-3 py-1.5 text-xs font-bold text-[#0F766E] hover:bg-[#0F766E] hover:text-white transition"
                     >
                       Check <ArrowRight className="h-3 w-3" />
                     </button>
@@ -506,7 +506,7 @@ export function RealityIndexView({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <ShieldAlert className="h-4 w-4 text-rose-600" />
-              <h3 className="text-sm font-extrabold text-[#181C2E]">
+              <h3 className="text-sm font-extrabold text-[#1C1917]">
                 Top Multi-Pool Non-Human Wallets
               </h3>
             </div>
@@ -526,7 +526,7 @@ export function RealityIndexView({
                 >
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-[#181C2E]">
+                      <span className="font-mono font-bold text-[#1C1917]">
                         {off.address.slice(0, 5)}...{off.address.slice(-4)}
                       </span>
                       {url ? (
@@ -534,7 +534,7 @@ export function RealityIndexView({
                           href={url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-slate-400 hover:text-[#4F5BFF]"
+                          className="text-slate-400 hover:text-[#0F766E]"
                         >
                           <ExternalLink className="h-3 w-3" />
                         </a>
@@ -543,7 +543,7 @@ export function RealityIndexView({
                         {off.tokenCount}/30 pools
                       </span>
                       {off.knownLabel ? (
-                        <span className="rounded-full bg-[#EEF0FF] px-2 py-0.5 text-[10px] font-bold text-[#4F5BFF]">
+                        <span className="rounded-full bg-[#F0FDFA] px-2 py-0.5 text-[10px] font-bold text-[#0F766E]">
                           {off.knownLabel}
                         </span>
                       ) : null}
@@ -555,14 +555,14 @@ export function RealityIndexView({
                   </div>
 
                   <div className="flex items-center gap-2.5">
-                    <span className="font-extrabold text-[#181C2E]">
+                    <span className="font-extrabold text-[#1C1917]">
                       {formatCompactUsd(off.totalRealizedPnlUsd)}
                     </span>
                     {canReplay ? (
                       <button
                         type="button"
                         onClick={() => onSelectWallet(off.address)}
-                        className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-[#181C2E] hover:border-[#4F5BFF] hover:text-[#4F5BFF]"
+                        className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E]"
                       >
                         Check
                       </button>
@@ -582,7 +582,7 @@ export function RealityIndexView({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Users className="h-4 w-4 text-amber-600" />
-              <h3 className="text-sm font-extrabold text-[#181C2E]">
+              <h3 className="text-sm font-extrabold text-[#1C1917]">
                 Transfer-Probed Zero-Buy Sellers (1/8 Recent Match)
               </h3>
             </div>
@@ -601,7 +601,7 @@ export function RealityIndexView({
                 >
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-[#181C2E]">
+                      <span className="font-mono font-bold text-[#1C1917]">
                         {td.address.slice(0, 5)}...{td.address.slice(-4)}
                       </span>
                       {url ? (
@@ -609,7 +609,7 @@ export function RealityIndexView({
                           href={url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-slate-400 hover:text-[#4F5BFF]"
+                          className="text-slate-400 hover:text-[#0F766E]"
                         >
                           <ExternalLink className="h-3 w-3" />
                         </a>

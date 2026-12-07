@@ -237,12 +237,12 @@ export function TokenAuditView({
 
   const verdictBadge =
     checks.verdict.tone === "red"
-      ? "bg-rose-500/20 text-rose-300 border-rose-500/30"
+      ? "bg-[#FFF1F2] text-[#9F1239] border-[#FECDD3]"
       : checks.verdict.tone === "amber"
-        ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
+        ? "bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]"
         : checks.verdict.tone === "neutral"
-          ? "bg-indigo-500/20 text-indigo-200 border-indigo-400/30"
-          : "bg-emerald-500/20 text-emerald-300 border-emerald-500/30";
+          ? "bg-[#F3F1EC] text-[#57534E] border-[#E6E3DC]"
+          : "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]";
 
   const assetClassBadgeLabel = (() => {
     switch (audit.assetProfile?.assetClass) {
@@ -302,20 +302,20 @@ export function TokenAuditView({
                   className="h-12 w-12 rounded-2xl border border-slate-200 object-cover bg-slate-100 shrink-0"
                 />
               ) : (
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EEF0FF] font-bold text-[#4F5BFF] shrink-0">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F0FDFA] font-bold text-[#0F766E] shrink-0">
                   {audit.symbol.slice(0, 2)}
                 </div>
               )}
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-2xl font-extrabold tracking-tight text-[#181C2E]">
+                  <h2 className="text-2xl font-extrabold tracking-tight text-[#1C1917]">
                     {ticker}
                   </h2>
                   <span className="text-sm font-semibold text-slate-500">
                     {audit.name}
                   </span>
                   {assetClassBadgeLabel ? (
-                    <span className="rounded-full bg-[#EEF0FF] px-2 py-0.5 text-[10px] font-bold text-[#4F5BFF]">
+                    <span className="rounded-full bg-[#F0FDFA] px-2 py-0.5 text-[10px] font-bold text-[#0F766E]">
                       {assetClassBadgeLabel}
                     </span>
                   ) : null}
@@ -340,7 +340,7 @@ export function TokenAuditView({
                   <button
                     type="button"
                     onClick={() => void copyAddress(audit.tokenAddress)}
-                    className="inline-flex items-center gap-1 text-[11px] font-sans font-bold text-slate-500 hover:text-[#4F5BFF]"
+                    className="inline-flex items-center gap-1 text-[11px] font-sans font-bold text-slate-500 hover:text-[#0F766E]"
                   >
                     {copiedAddr === audit.tokenAddress ? (
                       <Check className="h-3 w-3 text-emerald-600" />
@@ -354,7 +354,7 @@ export function TokenAuditView({
                       href={gmgnTokenUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="rounded bg-slate-100 px-1.5 py-0.5 font-sans text-[10px] font-bold text-slate-700 hover:bg-[#EEF0FF] hover:text-[#4F5BFF]"
+                      className="rounded bg-slate-100 px-1.5 py-0.5 font-sans text-[10px] font-bold text-slate-700 hover:bg-[#F0FDFA] hover:text-[#0F766E]"
                     >
                       GMGN
                     </a>
@@ -368,7 +368,7 @@ export function TokenAuditView({
                 <button
                   type="button"
                   onClick={onRefreshLive}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#3E4AE8] transition"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#0D655E] transition"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   Refresh Live
@@ -382,7 +382,7 @@ export function TokenAuditView({
                     showSnapshotTag ? "demo" : "live"
                   )
                 }
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#181C2E] shadow-xs hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-[#1C1917] shadow-xs hover:border-[#0F766E] hover:text-[#0F766E] transition"
               >
                 <Download className="h-3.5 w-3.5" />
                 Export PNG
@@ -472,7 +472,7 @@ export function TokenAuditView({
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 Spot Price
               </div>
-              <div className="mt-0.5 text-base font-extrabold text-[#181C2E]">
+              <div className="mt-0.5 text-base font-extrabold text-[#1C1917]">
                 {formatTokenPriceUsd(audit.priceUsd)}
               </div>
             </div>
@@ -480,7 +480,7 @@ export function TokenAuditView({
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 Market Cap
               </div>
-              <div className="mt-0.5 text-base font-extrabold text-[#181C2E]">
+              <div className="mt-0.5 text-base font-extrabold text-[#1C1917]">
                 {formatCompactUsd(audit.marketCapUsd)}
               </div>
             </div>
@@ -488,7 +488,7 @@ export function TokenAuditView({
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 24h Volume
               </div>
-              <div className="mt-0.5 text-base font-extrabold text-[#181C2E]">
+              <div className="mt-0.5 text-base font-extrabold text-[#1C1917]">
                 {formatCompactUsd(audit.volume24hUsd)}
               </div>
             </div>
@@ -499,7 +499,7 @@ export function TokenAuditView({
                   ? "Total LP (Primary)"
                   : "Pool LP"}
               </div>
-              <div className="mt-0.5 text-base font-extrabold text-[#181C2E]">
+              <div className="mt-0.5 text-base font-extrabold text-[#1C1917]">
                 {audit.safety.totalLiquidityUsd &&
                 audit.safety.totalLiquidityUsd > audit.safety.poolReserveUsd * 1.1
                   ? `${formatCompactUsd(audit.safety.totalLiquidityUsd)} (${formatCompactUsd(audit.safety.poolReserveUsd)})`
@@ -530,7 +530,7 @@ export function TokenAuditView({
                       ? "Moderate Gap"
                       : "Tight Dispersion"}
                 </span>
-                <span className="font-bold text-[#181C2E]">
+                <span className="font-bold text-[#1C1917]">
                   Indexed pool price dispersion: {audit.poolSpread.spreadPct.toFixed(2)}% (
                   {audit.poolSpread.activePoolCount} active pools)
                 </span>
@@ -550,10 +550,10 @@ export function TokenAuditView({
           ) : null}
 
           {audit.rwaBenchmark ? (
-            <div className="rounded-xl border border-indigo-200/80 bg-[#F8F9FF] px-3.5 py-2.5 text-xs space-y-2 tabular-nums">
+            <div className="rounded-xl border border-[#99F6E4] bg-[#FAF9F6] px-3.5 py-2.5 text-xs space-y-2 tabular-nums">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full border border-indigo-200 bg-[#EEF0FF] px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#4F5BFF]">
+                  <span className="rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#0F766E]">
                     Global RWA Benchmark
                   </span>
                   {audit.rwaBenchmark.premiumVsGlobalPct !== null ? (
@@ -577,7 +577,7 @@ export function TokenAuditView({
                   ) : null}
                 </div>
                 {audit.rwaBenchmark.tokenizedPriceUsd !== null ? (
-                  <span className="font-mono font-bold text-[#181C2E]">
+                  <span className="font-mono font-bold text-[#1C1917]">
                     Global Composite {formatTokenPriceUsd(audit.rwaBenchmark.tokenizedPriceUsd)} (
                     {audit.rwaBenchmark.issuerCount}{" "}
                     {audit.rwaBenchmark.issuerCount === 1 ? "issuer" : "issuers"}
@@ -598,10 +598,10 @@ export function TokenAuditView({
               {audit.rwaBenchmark.scaledUiAmountMultiplier &&
               audit.rwaBenchmark.adjustedSolanaPriceUsd !== null &&
               audit.rwaBenchmark.adjustedSolanaPriceUsd !== undefined ? (
-                <div className="rounded-lg border border-indigo-200/70 bg-white px-2.5 py-1.5 text-[11px] text-slate-700 font-mono">
-                  Token-2022 <span className="font-bold text-[#4F5BFF]">scaledUiAmount</span>{" "}
+                <div className="rounded-lg border border-[#99F6E4]/70 bg-white px-2.5 py-1.5 text-[11px] text-slate-700 font-mono">
+                  Token-2022 <span className="font-bold text-[#0F766E]">scaledUiAmount</span>{" "}
                   {audit.rwaBenchmark.scaledUiAmountMultiplier.toFixed(4)}x · Adjusted{" "}
-                  <strong className="text-[#181C2E]">
+                  <strong className="text-[#1C1917]">
                     {formatTokenPriceUsd(audit.rwaBenchmark.adjustedSolanaPriceUsd)}
                   </strong>
                   {audit.rwaBenchmark.rawPremiumVsGlobalPct !== null &&
@@ -617,7 +617,7 @@ export function TokenAuditView({
                     <span className="text-slate-500 block text-[10px]">
                       Global Tokenized 24h Vol
                     </span>
-                    <span className="font-mono font-bold text-[#181C2E]">
+                    <span className="font-mono font-bold text-[#1C1917]">
                       {formatCompactUsd(audit.rwaBenchmark.tokenizedVolume24hUsd)}
                     </span>
                   </div>
@@ -627,7 +627,7 @@ export function TokenAuditView({
                     <span className="text-slate-500 block text-[10px]">
                       Tokenized Market Cap
                     </span>
-                    <span className="font-mono font-bold text-[#181C2E]">
+                    <span className="font-mono font-bold text-[#1C1917]">
                       {formatCompactUsd(audit.rwaBenchmark.tokenizedMarketCapUsd)}
                     </span>
                   </div>
@@ -638,7 +638,7 @@ export function TokenAuditView({
                     <span className="text-slate-500 block text-[10px]">
                       Global Perps 24h Vol
                     </span>
-                    <span className="font-mono font-bold text-[#181C2E]">
+                    <span className="font-mono font-bold text-[#1C1917]">
                       {formatCompactUsd(audit.rwaBenchmark.perpsVolume24hUsd)}
                     </span>
                   </div>
@@ -674,7 +674,7 @@ export function TokenAuditView({
           {audit.assetProfile?.assetClass === "tokenized_equity" &&
           audit.humanCount === 0 &&
           audit.totalTradersAnalyzed > 0 ? (
-            <div className="rounded-xl border border-indigo-200 bg-[#EEF0FF]/60 px-3.5 py-2 text-[11px] font-medium text-[#181C2E]">
+            <div className="rounded-xl border border-[#99F6E4] bg-[#F0FDFA]/60 px-3.5 py-2 text-[11px] font-medium text-[#1C1917]">
               <strong>Token-2022 Equity:</strong> UI balances can scale on corporate splits or dividends; issuer retains pause and delegate controls.
             </div>
           ) : null}
@@ -682,50 +682,50 @@ export function TokenAuditView({
 
         {/* Right Column: Compact Pre-Buy Verdict + Jupiter Quote Card */}
         <div className="flex flex-col gap-4">
-          <div className="navy-card rounded-[22px] p-5 text-white flex flex-col gap-4 tabular-nums">
+          <div className="rounded-xl border border-[#D6D3CB] bg-white p-5 text-[#1C1917] flex flex-col gap-4 tabular-nums">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
-                PARALLAX PRE-BUY VERDICT
+              <span className="text-xs font-semibold text-[#6B665E]">
+                Pre-Buy Verdict
               </span>
               <span
-                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${verdictBadge}`}
+                className={`rounded-md border px-2.5 py-0.5 text-xs font-semibold uppercase ${verdictBadge}`}
               >
                 {checks.verdict.tone === "neutral" ? "INFO" : checks.verdict.tone}
               </span>
             </div>
 
             <div>
-              <div className="flex items-center gap-2 text-lg sm:text-xl font-extrabold text-white">
-                <ShieldAlert className="h-5 w-5 shrink-0 text-[#818CF8]" />
+              <div className="flex items-center gap-2 text-lg sm:text-xl font-bold text-[#1C1917]">
+                <ShieldAlert className="h-5 w-5 shrink-0 text-[#0F766E]" />
                 <span>{checks.verdict.title}</span>
               </div>
-              <p className="mt-1.5 text-xs text-slate-300 leading-relaxed">
+              <p className="mt-1.5 text-xs text-[#6B665E] leading-relaxed">
                 {checks.verdict.summary}
               </p>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 border-t border-white/10 pt-3 text-xs">
+            <div className="grid grid-cols-3 gap-3 border-t border-[#E6E3DC] pt-3 text-xs">
               <div>
-                <span className="text-slate-400 block">Real Humans</span>
+                <span className="text-[#6B665E] block">Real Humans</span>
                 {audit.totalTradersAnalyzed === 0 ? (
-                  <span className="text-sm font-bold text-slate-300">N/A</span>
+                  <span className="text-sm font-bold text-[#6B665E]">N/A</span>
                 ) : (
-                  <span className="text-sm font-bold text-emerald-300">
+                  <span className="text-sm font-bold text-[#0F766E]">
                     {audit.humanCount} / {audit.totalTradersAnalyzed}
                   </span>
                 )}
               </div>
               <div>
-                <span className="text-slate-400 block">Still Holding</span>
-                <span className="text-sm font-bold text-white">
+                <span className="text-[#6B665E] block">Still Holding</span>
+                <span className="text-sm font-bold text-[#1C1917]">
                   {audit.totalTradersAnalyzed === 0
                     ? "N/A"
                     : `${checks.humanHolding.stillHoldingCount} human(s)`}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block">Human Realized</span>
-                <span className="text-sm font-bold text-white">
+                <span className="text-[#6B665E] block">Human Realized</span>
+                <span className="text-sm font-bold text-[#1C1917]">
                   {audit.totalTradersAnalyzed === 0
                     ? "N/A"
                     : formatCompactUsd(audit.humanCopyablePnlUsd, true)}
@@ -738,8 +738,8 @@ export function TokenAuditView({
             <div className="ceramic-card rounded-[22px] p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#181C2E]">
-                    <Zap className="h-3.5 w-3.5 text-[#4F5BFF]" />
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#1C1917]">
+                    <Zap className="h-3.5 w-3.5 text-[#0F766E]" />
                     Two-Quote Round-Trip Estimate (Jupiter v1)
                   </span>
                   <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
@@ -750,8 +750,8 @@ export function TokenAuditView({
                         onClick={() => setQuoteSizeUsd(sz)}
                         className={`rounded-md px-2 py-0.5 transition tabular-nums ${
                           quoteSizeUsd === sz
-                            ? "bg-[#181C2E] text-white"
-                            : "text-slate-600 hover:text-[#181C2E]"
+                            ? "bg-[#1C1917] text-white"
+                            : "text-slate-600 hover:text-[#1C1917]"
                         }`}
                       >
                         ${sz.toLocaleString("en-US")}
@@ -764,7 +764,7 @@ export function TokenAuditView({
                   type="button"
                   disabled={quoteLoading}
                   onClick={() => void handleRunJupiterQuote(quoteSizeUsd)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#4F5BFF] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#3E4AE8] disabled:opacity-60 transition"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0D655E] disabled:opacity-60 transition"
                 >
                   {quoteLoading ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -804,7 +804,7 @@ export function TokenAuditView({
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         Implied Buy vs Sell
                       </div>
-                      <div className="mt-0.5 font-mono text-xs font-bold text-[#181C2E]">
+                      <div className="mt-0.5 font-mono text-xs font-bold text-[#1C1917]">
                         {quoteResult.effectiveBuyPriceUsd !== null &&
                         quoteResult.effectiveSellPriceUsd !== null
                           ? `${formatTokenPriceUsd(quoteResult.effectiveBuyPriceUsd)} / ${formatTokenPriceUsd(quoteResult.effectiveSellPriceUsd)}`
@@ -883,7 +883,7 @@ export function TokenAuditView({
                   {meta.label}
                 </span>
               </div>
-              <div className="text-sm font-extrabold text-[#181C2E]">
+              <div className="text-sm font-extrabold text-[#1C1917]">
                 {item.headline}
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
@@ -899,7 +899,7 @@ export function TokenAuditView({
                       checks.cloneAndLiquidity.largestOtherTokenAddress!
                     )
                   }
-                  className="self-start inline-flex items-center gap-1 text-[11px] font-bold text-[#4F5BFF] hover:underline pt-0.5"
+                  className="self-start inline-flex items-center gap-1 text-[11px] font-bold text-[#0F766E] hover:underline pt-0.5"
                 >
                   Inspect competing mint (
                   {checks.cloneAndLiquidity.largestOtherTokenAddress.slice(0, 5)}
@@ -932,13 +932,13 @@ export function TokenAuditView({
           </span>
           <span>
             <strong className="text-slate-500 font-semibold">GT Score:</strong>{" "}
-            <strong className="text-[#181C2E]">
+            <strong className="text-[#1C1917]">
               {audit.safety.gtScore ?? "N/A"}
             </strong>
           </span>
           <span>
             <strong className="text-slate-500 font-semibold">Holders:</strong>{" "}
-            <strong className="text-[#181C2E]">
+            <strong className="text-[#1C1917]">
               {audit.safety.holderCount !== null
                 ? audit.safety.holderCount.toLocaleString("en-US")
                 : "N/A"}
@@ -948,7 +948,7 @@ export function TokenAuditView({
             <strong className="text-slate-500 font-semibold">
               Non-LP Top 10:
             </strong>{" "}
-            <strong className="text-[#181C2E]">
+            <strong className="text-[#1C1917]">
               {audit.safety.nonLpTop10Pct !== null
                 ? `${audit.safety.nonLpTop10Pct}%`
                 : "N/A"}
@@ -966,13 +966,13 @@ export function TokenAuditView({
       <section className="ceramic-card rounded-[22px] overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
           <div>
-            <h3 className="text-base font-extrabold text-[#181C2E]">
+            <h3 className="text-base font-extrabold text-[#1C1917]">
               Top 20 Profitable Wallets on {ticker}
             </h3>
             <p className="text-xs text-slate-500">
               Heuristic pace on this token. Click Check Wallet to verify cross-token cadence &amp; burst activity. Live holdings verified via Solana RPC ATA balances.
             </p>
-            <p className="mt-1 text-[11px] font-semibold text-[#4F5BFF] sm:hidden">
+            <p className="mt-1 text-[11px] font-semibold text-[#0F766E] sm:hidden">
               Swipe horizontally to view Holding, Classification &amp; Check Wallet &rarr;
             </p>
           </div>
@@ -992,8 +992,8 @@ export function TokenAuditView({
                 onClick={() => setFilter(key)}
                 className={`rounded-lg px-3 py-1.5 transition ${
                   filter === key
-                    ? "bg-white text-[#181C2E] shadow-xs"
-                    : "text-slate-500 hover:text-[#181C2E]"
+                    ? "bg-white text-[#1C1917] shadow-xs"
+                    : "text-slate-500 hover:text-[#1C1917]"
                 }`}
               >
                 {label}
@@ -1020,7 +1020,7 @@ export function TokenAuditView({
             <button
               type="button"
               onClick={() => setFilter("ALL")}
-              className="text-xs font-bold text-[#4F5BFF] hover:underline"
+              className="text-xs font-bold text-[#0F766E] hover:underline"
             >
               Show all {audit.totalTradersAnalyzed} flagged bots &amp; non-DEX sellers
             </button>
@@ -1063,7 +1063,7 @@ export function TokenAuditView({
                       </td>
                       <td className="py-3.5 px-3">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-xs font-bold text-[#181C2E]">
+                          <span className="font-mono text-xs font-bold text-[#1C1917]">
                             {trader.address.slice(0, 4)}...
                             {trader.address.slice(-4)}
                           </span>
@@ -1072,7 +1072,7 @@ export function TokenAuditView({
                               href={gmgnUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-[#EEF0FF] hover:text-[#4F5BFF]"
+                              className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-[#F0FDFA] hover:text-[#0F766E]"
                             >
                               GMGN
                             </a>
@@ -1082,7 +1082,7 @@ export function TokenAuditView({
                               href={safeExplorer}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-slate-400 hover:text-[#4F5BFF]"
+                              className="text-slate-400 hover:text-[#0F766E]"
                               title="View on Solscan"
                             >
                               <ExternalLink className="h-3.5 w-3.5" />
@@ -1090,7 +1090,7 @@ export function TokenAuditView({
                           ) : null}
                         </div>
                       </td>
-                      <td className="py-3.5 px-3 text-right font-extrabold text-[#181C2E]">
+                      <td className="py-3.5 px-3 text-right font-extrabold text-[#1C1917]">
                         {formatCompactUsd(trader.realizedPnlUsd, true)}
                       </td>
                       <td className="py-3.5 px-3">
@@ -1146,7 +1146,7 @@ export function TokenAuditView({
                                     className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition disabled:opacity-40 ${
                                       inCompare
                                         ? "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                                        : "border-slate-200 bg-white text-slate-600 hover:border-[#4F5BFF] hover:text-[#4F5BFF]"
+                                        : "border-slate-200 bg-white text-slate-600 hover:border-[#0F766E] hover:text-[#0F766E]"
                                     }`}
                                   >
                                     {inCompare ? (
@@ -1163,7 +1163,7 @@ export function TokenAuditView({
                             <button
                               type="button"
                               onClick={() => onSelectWallet(trader.address)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#EEF0FF] px-3 py-1.5 text-xs font-bold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#F0FDFA] px-3 py-1.5 text-xs font-bold text-[#0F766E] hover:bg-[#0F766E] hover:text-white transition"
                             >
                               Check Wallet <ArrowRight className="h-3 w-3" />
                             </button>

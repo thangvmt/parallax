@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -225,6 +224,10 @@ function formatSafeSizeApprox(usd: number): string {
   return `~${formatCompactUsd(usd)}`;
 }
 
+function normalizeSwapDetailCopy(text: string): string {
+  return text.replace(/\bsampled swaps\b/gi, "lifetime swaps");
+}
+
 export function WalletAuditView({
   audit,
   demoMode,
@@ -245,6 +248,9 @@ export function WalletAuditView({
   const [sideFilter, setSideFilter] = useState<"all" | "buy" | "sell">("all");
   const [showAllRawLegs, setShowAllRawLegs] = useState(false);
   const [showFlowProvenance, setShowFlowProvenance] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [scoreDetailsOpen, setScoreDetailsOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
@@ -285,6 +291,27 @@ export function WalletAuditView({
       verifyMap.clear();
     };
   }, []);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    function handleOutside(e: MouseEvent) {
+      if (
+        exportMenuRef.current &&
+        !exportMenuRef.current.contains(e.target as Node)
+      ) {
+        setExportMenuOpen(false);
+      }
+    }
+    function handleEsc(e: KeyboardEvent) {
+      if (e.key === "Escape") setExportMenuOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [exportMenuOpen]);
 
   const mixCounts = useMemo(() => {
     let buy = audit.cadence.buyTxCount;
@@ -446,21 +473,21 @@ export function WalletAuditView({
 
   const toneColors =
     audit.verdictTone === "green"
-      ? "text-emerald-400"
+      ? "text-[#0F766E]"
       : audit.verdictTone === "amber"
-        ? "text-amber-400"
+        ? "text-[#B45309]"
         : audit.verdictTone === "neutral"
-          ? "text-slate-300"
-          : "text-rose-400";
+          ? "text-[#57534E]"
+          : "text-[#BE123C]";
 
   const safeAccountUrl = buildSolscanAccountUrl(audit.walletAddress);
   const gmgnWalletUrl = buildGmgnWalletUrl(audit.walletAddress);
   const realizedColor =
     audit.lifetime.realizedPnlUsd === null
-      ? "text-slate-300"
+      ? "text-[#57534E]"
       : audit.lifetime.realizedPnlUsd >= 0
-        ? "text-emerald-300"
-        : "text-rose-300";
+        ? "text-[#0F766E]"
+        : "text-[#BE123C]";
 
   const relayerTxHashes = audit.replays
     .map((r) => r.txHash)
@@ -750,14 +777,14 @@ export function WalletAuditView({
 
       {/* Top Verdict Card + Delay Controls */}
       <section className="grid gap-4 lg:grid-cols-[1.25fr_1fr] items-start">
-        <div className="navy-card rounded-[22px] p-6 text-white flex flex-col gap-5 tabular-nums">
+        <div className="rounded-xl border border-[#D6D3CB] bg-white p-6 text-[#1C1917] flex flex-col gap-5 tabular-nums">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
-                  PRE-COPY WALLET VERDICT
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B665E]">
+                <span className="font-semibold text-[#57534E]">
+                  Pre-Copy Verdict
                 </span>
-                <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-300">
+                <span className="rounded-md border border-[#E6E3DC] bg-[#FAF9F6] px-2 py-0.5 font-mono text-xs text-[#6B665E]">
                   {audit.fetchedAt
                     ? demoMode || isSnapshot
                       ? `Snapshot ${audit.fetchedAt.slice(0, 10)}`
@@ -767,8 +794,8 @@ export function WalletAuditView({
                       : "Fetched"}
                 </span>
                 {isSnapshot && !demoMode ? (
-                  <span className="rounded-full border border-amber-400/35 bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200">
-                    Cached Demo Snapshot
+                  <span className="rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-xs font-semibold text-[#92400E]">
+                    Cached Snapshot
                   </span>
                 ) : null}
                 {isSnapshot && !demoMode && onRefreshLive ? (
@@ -776,34 +803,34 @@ export function WalletAuditView({
                     type="button"
                     onClick={onRefreshLive}
                     title="Fetch live CoinGecko audit for this wallet"
-                    className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-white/8 px-2.5 py-0.5 text-[10px] font-bold text-slate-200 hover:border-[#4F5BFF] hover:text-white transition"
+                    className="inline-flex items-center gap-1 rounded-md border border-[#D6D3CB] bg-white px-2.5 py-0.5 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E] transition"
                   >
-                    <RefreshCw className="h-2.5 w-2.5" />
+                    <RefreshCw className="h-3 w-3" />
                     Refresh Live
                   </button>
                 ) : null}
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-2">
-                <h2 className="font-mono text-lg font-bold text-white">
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                <h2 className="font-mono text-lg font-bold text-[#1C1917]">
                   {audit.walletAddress.slice(0, 6)}...
                   {audit.walletAddress.slice(-6)}
                 </h2>
                 {resolvedDomainLabel ? (
                   <span
                     title={`Registry owner · classic .sol${resolvedDomainAt ? ` (resolved ${resolvedDomainAt.slice(11, 16)} UTC)` : ""}`}
-                    className="rounded-full border border-[#818CF8]/40 bg-[#4F5BFF]/25 px-2 py-0.5 font-mono text-[10px] font-bold text-[#C7CEEC]"
+                    className="rounded-md border border-[#99F6E4] bg-[#F0FDFA] px-2 py-0.5 font-mono text-xs font-semibold text-[#0F766E]"
                   >
-                    SNS: {resolvedDomainLabel}
+                    {resolvedDomainLabel}
                   </span>
                 ) : null}
                 <span className="inline-flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => void handleCopyWallet()}
-                    className="inline-flex items-center gap-1 rounded bg-white/10 px-2 py-0.5 text-[11px] font-sans font-semibold text-slate-200 hover:bg-white/20"
+                    className="inline-flex items-center gap-1 rounded-md border border-[#E6E3DC] bg-[#FAF9F6] px-2 py-0.5 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E]"
                   >
                     {copiedAddr ? (
-                      <Check className="h-3 w-3 text-emerald-300" />
+                      <Check className="h-3 w-3 text-[#0F766E]" />
                     ) : (
                       <Copy className="h-3 w-3" />
                     )}
@@ -814,7 +841,7 @@ export function WalletAuditView({
                       href={gmgnWalletUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="rounded bg-white/10 px-2 py-0.5 text-[11px] font-sans font-bold text-slate-200 hover:bg-white/20"
+                      className="rounded-md border border-[#E6E3DC] bg-[#FAF9F6] px-2 py-0.5 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E]"
                     >
                       GMGN
                     </a>
@@ -824,10 +851,10 @@ export function WalletAuditView({
                       href={safeAccountUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-slate-400 hover:text-white inline-flex items-center"
+                      className="text-[#6B665E] hover:text-[#0F766E] inline-flex items-center"
                       title="Open on Solscan"
                     >
-                      <ExternalLink className="h-4 w-4" />
+                      <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                   ) : null}
                 </span>
@@ -840,7 +867,7 @@ export function WalletAuditView({
                   <button
                     type="button"
                     onClick={() => onOpenCompare?.()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#3E4AE8] transition"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0D655E] transition"
                   >
                     <Scale className="h-3.5 w-3.5" />
                     In Compare ({compareCount}) &rarr;
@@ -850,7 +877,7 @@ export function WalletAuditView({
                     type="button"
                     disabled={compareCount >= 3}
                     onClick={() => onToggleCompare(audit.walletAddress)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/20 disabled:opacity-40 transition"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D3CB] bg-white px-3.5 py-2 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E] disabled:opacity-40 transition"
                   >
                     <Scale className="h-3.5 w-3.5" />
                     + Compare
@@ -858,79 +885,102 @@ export function WalletAuditView({
                 )
               ) : null}
 
-              <button
-                type="button"
-                onClick={() => void handleCopyShareLink()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/20 transition"
-              >
-                {copiedShare ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-300" />
-                ) : (
-                  <Share2 className="h-3.5 w-3.5" />
-                )}
-                {copiedShare ? "Copied /w link" : "Share Card"}
-              </button>
+              <div ref={exportMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setExportMenuOpen((prev) => !prev)}
+                  aria-expanded={exportMenuOpen}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D3CB] bg-white px-3.5 py-2 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E] transition"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Export</span>
+                  <ChevronDown className="h-3.5 w-3.5 text-[#6B665E]" />
+                </button>
 
-              <a
-                href={`https://dial.to/?action=${encodeURIComponent(`solana-action:https://parallax.tatthang.io/api/actions/audit?wallet=${audit.walletAddress}`)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Open Solana Action / Blink on dial.to (stamps verified snapshot verdict via external wallet SPL Memo tx; network fee applies)"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25 transition"
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Blink
-                <ExternalLink className="h-3 w-3 opacity-80" />
-              </a>
-
-              <button
-                type="button"
-                onClick={() =>
-                  void exportWalletReceiptPng(
-                    audit,
-                    selectedDelaySec,
-                    demoMode ? "demo" : "live"
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/20 transition"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Export PNG
-              </button>
-
-              <button
-                type="button"
-                onClick={handleExportWalletCsv}
-                title="Download deduplicated replay table as CSV"
-                className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20 transition"
-              >
-                <Download className="h-3.5 w-3.5" />
-                CSV
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleCopyWalletJson()}
-                title="Copy structured wallet audit summary JSON"
-                className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20 transition"
-              >
-                {copiedJson ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-300" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-                {copiedJson ? "Copied" : "JSON"}
-              </button>
+                {exportMenuOpen ? (
+                  <div className="absolute right-0 z-30 mt-1.5 w-48 rounded-xl border border-[#E6E3DC] bg-white p-1.5 shadow-lg text-xs text-[#1C1917]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleCopyShareLink();
+                        setExportMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-[#FAF9F6]"
+                    >
+                      {copiedShare ? (
+                        <Check className="h-3.5 w-3.5 text-[#0F766E]" />
+                      ) : (
+                        <Share2 className="h-3.5 w-3.5 text-[#6B665E]" />
+                      )}
+                      <span>{copiedShare ? "Copied Share Link" : "Share Card Link"}</span>
+                    </button>
+                    <a
+                      href={`https://dial.to/?action=${encodeURIComponent(`solana-action:https://parallax.tatthang.io/api/actions/audit?wallet=${audit.walletAddress}`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setExportMenuOpen(false)}
+                      className="w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:bg-[#FAF9F6]"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <ShieldCheck className="h-3.5 w-3.5 text-[#0F766E]" />
+                        Solana Blink
+                      </span>
+                      <ExternalLink className="h-3 w-3 text-[#6B665E]" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void exportWalletReceiptPng(
+                          audit,
+                          selectedDelaySec,
+                          demoMode ? "demo" : "live"
+                        );
+                        setExportMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-[#FAF9F6]"
+                    >
+                      <Download className="h-3.5 w-3.5 text-[#6B665E]" />
+                      <span>Export PNG Receipt</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleExportWalletCsv();
+                        setExportMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-[#FAF9F6]"
+                    >
+                      <Download className="h-3.5 w-3.5 text-[#6B665E]" />
+                      <span>Download CSV</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleCopyWalletJson();
+                        setExportMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-[#FAF9F6]"
+                    >
+                      {copiedJson ? (
+                        <Check className="h-3.5 w-3.5 text-[#0F766E]" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5 text-[#6B665E]" />
+                      )}
+                      <span>{copiedJson ? "Copied JSON" : "Copy JSON"}</span>
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
             <div>
-              <div className={`text-3xl font-extrabold ${toneColors}`}>
+              <div className={`text-3xl font-bold tracking-tight ${toneColors}`}>
                 {audit.copyabilityScore !== null ? (
                   <>
                     {audit.copyabilityScore}
-                    <span className="text-base font-semibold text-slate-400">
+                    <span className="text-base font-normal text-[#6B665E]">
                       /100
                     </span>
                   </>
@@ -938,36 +988,27 @@ export function WalletAuditView({
                   "N/A"
                 )}
               </div>
-              <div className="text-xs font-semibold text-slate-200 mt-0.5">
+              <div className="text-xs font-semibold text-[#1C1917] mt-0.5">
                 {audit.verdictLabel}
               </div>
               {audit.uniqueMeasuredTxCount > 0 ? (
-                <div className="text-[11px] text-slate-300 mt-0.5">
+                <div className="text-xs text-[#6B665E] mt-0.5">
                   Based on {audit.uniqueMeasuredTxCount} measured swaps
                 </div>
               ) : null}
-              <div className="text-[10px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span>70+ Copyable · 45-69 Caution · &lt;45 Do Not Copy</span>
-                <Link
-                  href="/method"
-                  className="font-semibold text-[#9AA3FF] hover:text-white underline underline-offset-2"
-                >
-                  How score works
-                </Link>
-              </div>
             </div>
 
             <div>
               <div
-                className={`text-3xl font-extrabold ${
+                className={`text-3xl font-bold tracking-tight ${
                   (audit.exTop1.realizedPnlExTop1Usd ?? 0) > 0
-                    ? "text-emerald-300"
-                    : "text-amber-300"
+                    ? "text-[#0F766E]"
+                    : "text-[#B45309]"
                 }`}
               >
                 {formatCompactUsd(audit.exTop1.realizedPnlExTop1Usd, true)}
               </div>
-              <div className="text-xs font-medium text-slate-300 mt-0.5">
+              <div className="text-xs font-medium text-[#6B665E] mt-0.5">
                 PnL Excl. #1 Coin (Top-30)
                 {audit.exTop1.topTokenSymbol
                   ? ` (${formatTicker(audit.exTop1.topTokenSymbol)})`
@@ -976,87 +1017,87 @@ export function WalletAuditView({
             </div>
 
             <div>
-              <div className="text-3xl font-extrabold text-rose-400">
+              <div className="text-3xl font-bold tracking-tight text-[#BE123C]">
                 {activeDragPct !== null
                   ? `-${activeDragPct.toFixed(2)}%`
                   : "N/A"}
               </div>
-              <div className="text-xs font-medium text-slate-300 mt-0.5">
+              <div className="text-xs font-medium text-[#6B665E] mt-0.5">
                 {activePresetSampleCount > 0 && activeDragPct !== null
-                  ? `${activePreset.label} Median Modeled (n=${activePresetSampleCount}/${audit.uniqueRecentTxCount} txs${(activePreset.carryForwardCount ?? 0) > 0 && effectiveSideFilter === "all" ? ` · ${activePreset.exactCandleCount ?? 0} exact / ${activePreset.carryForwardCount} carry-fwd` : ""})`
+                  ? `${activePreset.label} Median (n=${activePresetSampleCount}/${audit.uniqueRecentTxCount} txs${(activePreset.carryForwardCount ?? 0) > 0 && effectiveSideFilter === "all" ? ` · ${activePreset.exactCandleCount ?? 0} exact / ${activePreset.carryForwardCount} carry-fwd` : ""})`
                   : audit.uniqueMeasuredTxCount > 0
-                    ? `${activePreset.label} No ${activePreset.label} Candles`
+                    ? `${activePreset.label} No Candles`
                     : `${activePreset.label} No 1m Candles`}
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 border-t border-white/10 pt-3 text-xs">
+          <div className="grid grid-cols-3 gap-3 border-t border-[#E6E3DC] pt-3.5 text-xs">
             <div>
-              <span className="text-slate-400 block">Lifetime Realized</span>
+              <span className="text-[#6B665E] block">Lifetime Realized</span>
               <span className={`text-sm font-bold ${realizedColor}`}>
                 {formatCompactUsd(audit.lifetime.realizedPnlUsd, true)}
               </span>
             </div>
             <div>
-              <span className="text-slate-400 block">Win Rate (Top 30)</span>
-              <span className="text-sm font-bold text-white">
+              <span className="text-[#6B665E] block">Win Rate (Top 30)</span>
+              <span className="text-sm font-bold text-[#1C1917]">
                 {audit.lifetime.winRatePct !== null
                   ? `${audit.lifetime.winRatePct}% (${audit.lifetime.closedTokenCount} tokens)`
                   : "N/A"}
               </span>
             </div>
             <div>
-              <span className="text-slate-400 block">Current Holdings</span>
-              <span className="text-sm font-bold text-white">
+              <span className="text-[#6B665E] block">Current Holdings</span>
+              <span className="text-sm font-bold text-[#1C1917]">
                 {formatCompactUsd(audit.portfolio.totalValueUsd)}
               </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 pt-2.5 text-[11px] text-slate-300">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#E6E3DC] pt-3 text-xs text-[#6B665E]">
             <span>
-              <strong className="text-slate-400 font-semibold">Last Active:</strong>{" "}
-              <span className="font-mono">
+              <strong className="text-[#57534E] font-medium">Last Active:</strong>{" "}
+              <span className="font-mono text-[#1C1917]">
                 {mixCounts.latestTs
                   ? `${mixCounts.latestTs.replace("T", " ").slice(0, 16)} UTC`
                   : "None in window"}
               </span>
             </span>
             <span>
-              <strong className="text-slate-400 font-semibold">Recent Mix:</strong>{" "}
-              <span className="font-mono">
+              <strong className="text-[#57534E] font-medium">Recent Mix:</strong>{" "}
+              <span className="font-mono text-[#1C1917]">
                 {mixCounts.buy}B / {mixCounts.sell}S
               </span>
               {mixCounts.buy > 0 && mixCounts.sell === 0 ? (
-                <span className="ml-1.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                <span className="ml-1.5 rounded border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 text-xs font-semibold text-[#92400E]">
                   Buy-only sample
                 </span>
               ) : mixCounts.sell > 0 && mixCounts.buy === 0 ? (
-                <span className="ml-1.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                <span className="ml-1.5 rounded border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 text-xs font-semibold text-[#92400E]">
                   Sell-only sample
                 </span>
               ) : null}
             </span>
             <span>
-              <strong className="text-slate-400 font-semibold">Tokens Traded:</strong>{" "}
-              <span className="font-mono">{mixCounts.distinct}</span>
+              <strong className="text-[#57534E] font-medium">Tokens Traded:</strong>{" "}
+              <span className="font-mono text-[#1C1917]">{mixCounts.distinct}</span>
             </span>
           </div>
 
           {/* Relayer Unmask Action */}
           {audit.knownOperator?.canUnmaskRelayer && relayerTxHashes.length > 0 ? (
-            <div className="rounded-2xl bg-white/8 border border-white/15 p-3.5 space-y-2.5">
+            <div className="rounded-xl bg-[#FAF9F6] border border-[#E6E3DC] p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-                  <UserSearch className="h-4 w-4" />
+                <span className="text-xs font-semibold text-[#92400E] flex items-center gap-1.5">
+                  <UserSearch className="h-4 w-4 text-[#B45309]" />
                   Shared Relayer Detected: Inspect Co-Signers (Solana RPC)
                 </span>
                 <button
                   type="button"
                   disabled={unmasking}
                   onClick={() => void handleUnmaskRelayer()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#4F5BFF] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#3E4AE8] disabled:opacity-60 transition"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0D655E] disabled:opacity-60 transition"
                 >
                   {unmasking ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1070,7 +1111,7 @@ export function WalletAuditView({
                 </button>
               </div>
               {unmaskError ? (
-                <p className="text-xs text-rose-300">{unmaskError}</p>
+                <p className="text-xs text-[#BE123C]">{unmaskError}</p>
               ) : null}
               {unmaskRows ? (
                 <div className="space-y-1.5 text-xs">
@@ -1090,7 +1131,7 @@ export function WalletAuditView({
                     return (
                       <div
                         key={row.txHash}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-black/25 px-3 py-1.5 font-mono"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E6E3DC] bg-white px-3 py-1.5 font-mono"
                       >
                         <div className="flex flex-wrap items-center gap-2">
                           {txUrl ? (
@@ -1098,13 +1139,13 @@ export function WalletAuditView({
                               href={txUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-slate-300 hover:text-white hover:underline"
+                              className="inline-flex items-center gap-1 text-[#1C1917] hover:text-[#0F766E] hover:underline"
                             >
                               tx {row.txHash.slice(0, 6)}...{row.txHash.slice(-4)}
                               <ExternalLink className="h-3 w-3" />
                             </a>
                           ) : (
-                            <span className="text-slate-400">
+                            <span className="text-[#6B665E]">
                               tx {row.txHash.slice(0, 6)}...{row.txHash.slice(-4)}
                             </span>
                           )}
@@ -1114,14 +1155,14 @@ export function WalletAuditView({
                                 href={feePayerUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-slate-200 hover:underline"
+                                className="rounded bg-[#F3F1EC] px-1.5 py-0.5 text-xs text-[#1C1917] hover:underline"
                               >
                                 Fee Payer: {row.feePayer.slice(0, 4)}...
                                 {row.feePayer.slice(-4)}
                                 {row.feePayer === audit.walletAddress ? " (Relayer)" : ""}
                               </a>
                             ) : (
-                              <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-slate-300">
+                              <span className="rounded bg-[#F3F1EC] px-1.5 py-0.5 text-xs text-[#57534E]">
                                 Fee Payer: {row.feePayer.slice(0, 4)}...
                                 {row.feePayer.slice(-4)}
                                 {row.feePayer === audit.walletAddress ? " (Relayer)" : ""}
@@ -1130,7 +1171,7 @@ export function WalletAuditView({
                           ) : null}
                         </div>
                         {row.errorReason ? (
-                          <span className="text-slate-300 font-sans text-[11px]">
+                          <span className="text-[#6B665E] font-sans text-xs">
                             {row.errorReason}
                           </span>
                         ) : hasObservedSigners ? (
@@ -1144,7 +1185,7 @@ export function WalletAuditView({
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   title="Observed co-signing account on Solscan (not confirmed as trader wallet)"
-                                  className="rounded border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300 hover:underline"
+                                  className="rounded border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-xs font-semibold text-[#065F46] hover:underline"
                                 >
                                   Other Signer: {signerAddr.slice(0, 4)}...
                                   {signerAddr.slice(-4)}
@@ -1152,7 +1193,7 @@ export function WalletAuditView({
                               ) : (
                                 <span
                                   key={`os-${signerAddr}`}
-                                  className="rounded border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300"
+                                  className="rounded border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-xs font-semibold text-[#065F46]"
                                 >
                                   Other Signer: {signerAddr.slice(0, 4)}...
                                   {signerAddr.slice(-4)}
@@ -1168,7 +1209,7 @@ export function WalletAuditView({
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   title="Known Jupiter signer observed on a Jupiter v6 transaction (not a copyable trader wallet)"
-                                  className="rounded bg-white/10 px-2 py-0.5 text-[10px] text-slate-300 hover:underline"
+                                  className="rounded bg-[#F3F1EC] px-2 py-0.5 text-xs text-[#57534E] hover:underline"
                                 >
                                   Known Jupiter Signer: {attAddr.slice(0, 4)}...
                                   {attAddr.slice(-4)}
@@ -1176,7 +1217,7 @@ export function WalletAuditView({
                               ) : (
                                 <span
                                   key={`att-u-${attAddr}`}
-                                  className="rounded bg-white/10 px-2 py-0.5 text-[10px] text-slate-300"
+                                  className="rounded bg-[#F3F1EC] px-2 py-0.5 text-xs text-[#57534E]"
                                 >
                                   Known Jupiter Signer: {attAddr.slice(0, 4)}...
                                   {attAddr.slice(-4)}
@@ -1185,7 +1226,7 @@ export function WalletAuditView({
                             })}
                           </div>
                         ) : (
-                          <span className="text-slate-300 font-sans text-[11px]">
+                          <span className="text-[#6B665E] font-sans text-xs">
                             No other signers observed (relayer signed alone)
                           </span>
                         )}
@@ -1194,8 +1235,8 @@ export function WalletAuditView({
                   })}
                 </div>
               ) : (
-                <p className="text-[11px] text-slate-300">
-                  Reads Solana <code className="font-mono">getTransaction (v1)</code> on up to 3 confirmed swaps signed by this relayer, listing observed fee payers and co-signing accounts with Solscan links (co-signers are not assumed to be copyable traders).
+                <p className="text-xs text-[#6B665E]">
+                  Reads Solana <code className="font-mono">getTransaction (v1)</code> on up to 3 confirmed swaps signed by this relayer, listing observed fee payers and co-signing accounts.
                 </p>
               )}
             </div>
@@ -1203,17 +1244,17 @@ export function WalletAuditView({
 
           {/* On-Demand Solana Execution Fingerprint (Jito, Priority Fee, DEX Program) */}
           {relayerTxHashes.length > 0 ? (
-            <div className="rounded-2xl bg-white/6 border border-white/15 p-3.5 space-y-2.5">
+            <div className="rounded-xl bg-[#FAF9F6] border border-[#E6E3DC] p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[#C7CEEC] flex items-center gap-1.5">
-                  <Cpu className="h-4 w-4 text-[#818CF8]" />
-                  Solana Execution Fingerprint (RPC)
+                <span className="text-xs font-semibold text-[#1C1917] flex items-center gap-1.5">
+                  <Cpu className="h-4 w-4 text-[#0F766E]" />
+                  Solana Execution Check (RPC)
                 </span>
                 <button
                   type="button"
                   disabled={execInspecting}
                   onClick={() => void handleInspectSolanaExecution()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#4F5BFF] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#3E4AE8] disabled:opacity-60 transition"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D3CB] bg-white px-3 py-1.5 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E] disabled:opacity-60 transition"
                 >
                   {execInspecting ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1227,21 +1268,21 @@ export function WalletAuditView({
                 </button>
               </div>
               {execError ? (
-                <p className="text-xs text-rose-300">{execError}</p>
+                <p className="text-xs text-[#BE123C]">{execError}</p>
               ) : null}
               {execSummary && execRows ? (
                 <div className="space-y-2.5 text-xs">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
+                      className={`rounded-md border px-2 py-0.5 text-xs font-semibold ${
                         execSummary.copyCompetitionTier === "high_jito_tip"
-                          ? "border-rose-400/40 bg-rose-500/20 text-rose-200"
+                          ? "border-rose-200 bg-rose-50 text-[#BE123C]"
                           : execSummary.copyCompetitionTier === "jito_mev_protect" ||
                               execSummary.copyCompetitionTier === "elevated_fee"
-                            ? "border-amber-400/40 bg-amber-500/20 text-amber-200"
+                            ? "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]"
                             : execSummary.copyCompetitionTier === "no_jito_observed"
-                              ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-200"
-                              : "border-white/20 bg-white/10 text-slate-300"
+                              ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                              : "border-[#E6E3DC] bg-white text-[#57534E]"
                       }`}
                     >
                       {execSummary.copyCompetitionTier === "high_jito_tip"
@@ -1255,62 +1296,62 @@ export function WalletAuditView({
                               : "Unclassified / Partial"}
                     </span>
                     {execSummary.usesToken2022 ? (
-                      <span className="rounded-full border border-amber-400/40 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                      <span className="rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-xs font-semibold text-[#92400E]">
                         Token-2022 Swap
                       </span>
                     ) : null}
                     {execSummary.dexPrograms.map((dex) => (
                       <span
                         key={dex}
-                        className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-slate-200"
+                        className="rounded border border-[#E6E3DC] bg-white px-2 py-0.5 text-xs font-medium text-[#57534E]"
                       >
                         {dex}
                       </span>
                     ))}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-xl bg-black/25 p-2.5 text-[11px]">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-lg border border-[#E6E3DC] bg-white p-2.5 text-xs">
                     <div className="min-w-0">
-                      <span className="text-slate-400 block">Avg Priority Fee</span>
-                      <span className="font-mono font-bold text-white break-words">
+                      <span className="text-[#6B665E] block">Avg Priority Fee</span>
+                      <span className="font-mono font-semibold text-[#1C1917] break-words">
                         {formatLamportsSol(execSummary.avgPriorityFeeLamports)}
                       </span>
                       {execSummary.medianMicroLamportsPerCu !== null ? (
-                        <span className="block font-mono text-[10px] text-slate-400">
+                        <span className="block font-mono text-xs text-[#6B665E]">
                           {execSummary.medianMicroLamportsPerCu.toLocaleString("en-US")}{" "}
-                          eff. uLam/consumed CU
+                          uLam/CU
                         </span>
                       ) : null}
                     </div>
                     <div className="min-w-0">
-                      <span className="text-slate-400 block">Jito Tips (3-tx sample)</span>
-                      <span className="font-mono font-bold text-white">
+                      <span className="text-[#6B665E] block">Jito Tips (3-tx sample)</span>
+                      <span className="font-mono font-semibold text-[#1C1917]">
                         {execSummary.jitoTxCount}/{execSummary.signerTxCount} signed txs
                       </span>
                       {execSummary.avgJitoTipLamports !== null ? (
-                        <span className="block font-mono text-[10px] text-amber-200 break-words">
+                        <span className="block font-mono text-xs text-[#B45309] break-words">
                           avg {formatLamportsSol(execSummary.avgJitoTipLamports)}
                         </span>
                       ) : null}
                     </div>
                     <div className="min-w-0">
-                      <span className="text-slate-400 block">Signer Roles</span>
-                      <span className="font-mono font-bold text-white">
+                      <span className="text-[#6B665E] block">Signer Roles</span>
+                      <span className="font-mono font-semibold text-[#1C1917]">
                         {execSummary.coSigners.length} co-signer{execSummary.coSigners.length === 1 ? "" : "s"}
                       </span>
                       {execSummary.routerAttestationSigners.length > 0 ? (
-                        <span className="block font-mono text-[10px] text-slate-400">
+                        <span className="block font-mono text-xs text-[#6B665E]">
                           +{execSummary.routerAttestationSigners.length} router attest
                         </span>
                       ) : execSummary.accountOnlyCount > 0 ? (
-                        <span className="block font-mono text-[10px] text-slate-400">
+                        <span className="block font-mono text-xs text-[#6B665E]">
                           {execSummary.accountOnlyCount} account-only tx
                         </span>
                       ) : null}
                     </div>
                   </div>
 
-                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                  <p className="text-xs text-[#6B665E] leading-relaxed">
                     {execSummary.recommendation}
                   </p>
 
@@ -1318,7 +1359,7 @@ export function WalletAuditView({
                   (execSummary.feePayerSponsors.length > 0 ||
                     execSummary.routerAttestationSigners.length > 0 ||
                     execSummary.coSigners.length > 0) ? (
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
                       {execSummary.feePayerSponsors.slice(0, 2).map((fp) => {
                         const fpUrl = buildSolscanAccountUrl(fp);
                         return fpUrl ? (
@@ -1327,14 +1368,14 @@ export function WalletAuditView({
                             href={fpUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="rounded border border-amber-400/30 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] text-amber-200 hover:underline"
+                            className="rounded border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 font-mono text-xs text-[#92400E] hover:underline"
                           >
                             Fee Payer: {fp.slice(0, 4)}...{fp.slice(-4)}
                           </a>
                         ) : (
                           <span
                             key={`fp-${fp}`}
-                            className="rounded border border-amber-400/30 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] text-amber-200"
+                            className="rounded border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 font-mono text-xs text-[#92400E]"
                           >
                             Fee Payer: {fp.slice(0, 4)}...{fp.slice(-4)}
                           </span>
@@ -1349,14 +1390,14 @@ export function WalletAuditView({
                             target="_blank"
                             rel="noopener noreferrer"
                             title="Known Jupiter signer observed on a Jupiter v6 transaction (not a copyable trader wallet)"
-                            className="rounded bg-white/10 px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:underline"
+                            className="rounded bg-[#F3F1EC] px-2 py-0.5 font-mono text-xs text-[#57534E] hover:underline"
                           >
                             Known Jupiter Signer: {att.slice(0, 4)}...{att.slice(-4)}
                           </a>
                         ) : (
                           <span
                             key={`att-${att}`}
-                            className="rounded bg-white/10 px-2 py-0.5 font-mono text-[10px] text-slate-300"
+                            className="rounded bg-[#F3F1EC] px-2 py-0.5 font-mono text-xs text-[#57534E]"
                           >
                             Known Jupiter Signer: {att.slice(0, 4)}...{att.slice(-4)}
                           </span>
@@ -1370,14 +1411,14 @@ export function WalletAuditView({
                             href={csUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="rounded border border-[#818CF8]/40 bg-[#4F5BFF]/20 px-2 py-0.5 font-mono text-[10px] text-indigo-200 hover:underline"
+                            className="rounded border border-[#99F6E4] bg-[#F0FDFA] px-2 py-0.5 font-mono text-xs text-[#0F766E] hover:underline"
                           >
                             Co-Signer: {cs.slice(0, 4)}...{cs.slice(-4)}
                           </a>
                         ) : (
                           <span
                             key={`cs-${cs}`}
-                            className="rounded border border-[#818CF8]/40 bg-[#4F5BFF]/20 px-2 py-0.5 font-mono text-[10px] text-indigo-200"
+                            className="rounded border border-[#99F6E4] bg-[#F0FDFA] px-2 py-0.5 font-mono text-xs text-[#0F766E]"
                           >
                             Co-Signer: {cs.slice(0, 4)}...{cs.slice(-4)}
                           </span>
@@ -1392,7 +1433,7 @@ export function WalletAuditView({
                       return (
                         <div
                           key={row.txHash}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-black/25 px-2.5 py-1.5 font-mono text-[11px]"
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E6E3DC] bg-white px-2.5 py-1.5 font-mono text-xs"
                         >
                           <div className="flex items-center gap-2">
                             {txUrl ? (
@@ -1400,33 +1441,33 @@ export function WalletAuditView({
                                 href={txUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-slate-300 hover:text-white hover:underline"
+                                className="inline-flex items-center gap-1 text-[#1C1917] hover:text-[#0F766E] hover:underline"
                               >
                                 {row.txHash.slice(0, 6)}...{row.txHash.slice(-4)}
                                 <ExternalLink className="h-3 w-3" />
                               </a>
                             ) : (
-                              <span className="text-slate-400">
+                              <span className="text-[#6B665E]">
                                 {row.txHash.slice(0, 6)}...{row.txHash.slice(-4)}
                               </span>
                             )}
                             {row.dexPrograms.length > 0 ? (
-                              <span className="font-sans text-[10px] text-slate-400">
+                              <span className="font-sans text-xs text-[#6B665E]">
                                 {row.dexPrograms.slice(0, 2).join(" · ")}
                               </span>
                             ) : null}
                           </div>
                           {row.errorReason ? (
-                            <span className="font-sans text-[10px] text-slate-400">
+                            <span className="font-sans text-xs text-[#6B665E]">
                               {row.errorReason}
                             </span>
                           ) : row.walletRole === "account_only" ? (
-                            <span className="font-sans text-[10px] text-amber-200">
-                              Account present (keeper/non-signer)
+                            <span className="font-sans text-xs text-[#B45309]">
+                              Account present (non-signer)
                             </span>
                           ) : (
-                            <div className="flex flex-wrap items-center gap-2 text-[10px]">
-                              <span className="text-slate-200">
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <span className="text-[#1C1917]">
                                 Prio:{" "}
                                 {row.priorityFeeLamports !== null
                                   ? `${(row.priorityFeeLamports / 1_000_000_000).toFixed(6)} SOL`
@@ -1434,16 +1475,16 @@ export function WalletAuditView({
                               </span>
                               {row.usesJitoTip ? (
                                 <span
-                                  className={`rounded px-1.5 py-0.5 font-bold ${
+                                  className={`rounded px-1.5 py-0.5 font-semibold ${
                                     row.jitoTipLamports >= 3_000_000
-                                      ? "bg-rose-500/20 text-rose-200"
-                                      : "bg-amber-500/20 text-amber-200"
+                                      ? "bg-rose-50 text-[#BE123C]"
+                                      : "bg-[#FFFBEB] text-[#92400E]"
                                   }`}
                                 >
                                   Jito {(row.jitoTipLamports / 1_000_000_000).toFixed(6)} SOL
                                 </span>
                               ) : (
-                                <span className="text-slate-400">No Jito</span>
+                                <span className="text-[#6B665E]">No Jito</span>
                               )}
                             </div>
                           )}
@@ -1453,15 +1494,8 @@ export function WalletAuditView({
                   </div>
                 </div>
               ) : (
-                <p className="text-[11px] text-slate-300">
-                  {demoMode
-                    ? "Runs a live read-only Solana RPC lookup on click (0 CoinGecko calls) across up to 3 swaps for Jito tips, priority fees, DEX routers & Token-2022 usage."
-                    : "Inspects Solana "}
-                  {!demoMode ? (
-                    <>
-                      <code className="font-mono">getTransaction</code> across up to 3 recent swaps for Jito tips, ComputeBudget priority fees, DEX routers, and Token-2022 usage (0 CoinGecko calls).
-                    </>
-                  ) : null}
+                <p className="text-xs text-[#6B665E]">
+                  Inspect up to 3 recent swaps on Solana RPC for Jito tips, priority fees, DEX routers &amp; Token-2022 usage (0 CoinGecko calls).
                 </p>
               )}
             </div>
@@ -1473,7 +1507,7 @@ export function WalletAuditView({
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
-                <Clock className="h-3.5 w-3.5 text-[#4F5BFF]" /> Modeled Copy Delay (1m Candles)
+                <Clock className="h-3.5 w-3.5 text-[#0F766E]" /> Modeled Copy Delay (1m Candles)
               </span>
               <span className="font-mono text-[11px] text-slate-500">
                 {audit.uniqueMeasuredTxCount} / {audit.uniqueRecentTxCount} txs OHLCV 1m
@@ -1492,7 +1526,7 @@ export function WalletAuditView({
                     onClick={() => setSelectedDelaySec(sec)}
                     className={`rounded-xl border py-2.5 px-2 text-center transition tabular-nums ${
                       active
-                        ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
+                        ? "border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]"
                         : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
                     }`}
                   >
@@ -1522,7 +1556,7 @@ export function WalletAuditView({
                     onClick={() => setCopySizeUsd(sz)}
                     className={`rounded-lg px-2.5 py-1 text-xs font-bold tabular-nums ${
                       copySizeUsd === sz
-                        ? "bg-[#181C2E] text-white"
+                        ? "bg-[#1C1917] text-white"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                     }`}
                   >
@@ -1538,7 +1572,7 @@ export function WalletAuditView({
                 title="Estimated external 1m pool volume across sampled wallet swaps (wallet swaps grouped per pool/minute bucket and subtracted; unindexed swaps excluded)"
               >
                 Sampled 1m vol (ex-wallet):{" "}
-                <span className="font-mono font-bold text-[#181C2E]">
+                <span className="font-mono font-bold text-[#1C1917]">
                   {poolFlow.medianCandleVolumeUsd !== null
                     ? `${formatCompactUsd(poolFlow.medianCandleVolumeUsd)}/min`
                     : "N/A"}
@@ -1565,7 +1599,7 @@ export function WalletAuditView({
                 <div className="w-full flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold text-slate-500">
                   <span>
                     Est. Max Order (&lt;=10% 1m flow):{" "}
-                    <strong className="font-mono text-[#181C2E]">
+                    <strong className="font-mono text-[#1C1917]">
                       {safeCopySizeUsd >= 10
                         ? `${formatSafeSizeApprox(safeCopySizeUsd)}/order`
                         : "<$10/order"}
@@ -1575,7 +1609,7 @@ export function WalletAuditView({
                     type="button"
                     onClick={() => setShowFlowProvenance((prev) => !prev)}
                     aria-expanded={showFlowProvenance}
-                    className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 font-bold text-[#4F5BFF] hover:border-[#4F5BFF] transition"
+                    className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 font-bold text-[#0F766E] hover:border-[#0F766E] transition"
                   >
                     <span>Source &amp; Math</span>
                     {showFlowProvenance ? (
@@ -1609,9 +1643,9 @@ export function WalletAuditView({
               {showFlowProvenance ? (
                 <div className="w-full border-t border-slate-200 pt-2 text-[10px] leading-relaxed text-slate-600 space-y-1 font-normal">
                   <div>
-                    <strong className="text-[#181C2E]">Flow math:</strong>{" "}
+                    <strong className="text-[#1C1917]">Flow math:</strong>{" "}
                     {flowBuckets.bucketCount} minute buckets (median{" "}
-                    <span className="font-mono font-bold text-[#181C2E]">
+                    <span className="font-mono font-bold text-[#1C1917]">
                       {poolFlow.medianCandleVolumeUsd !== null
                         ? `$${poolFlow.medianCandleVolumeUsd.toFixed(2)}/min`
                         : "N/A"}
@@ -1622,14 +1656,14 @@ export function WalletAuditView({
                     ). Ceiling = <code className="font-mono">floor(10% * median)</code>.
                   </div>
                   <div>
-                    <strong className="text-[#181C2E]">Selected size (${copySizeUsd.toLocaleString("en-US")}):</strong>{" "}
+                    <strong className="text-[#1C1917]">Selected size (${copySizeUsd.toLocaleString("en-US")}):</strong>{" "}
                     {copyCapacity.shareOf1mVolPct !== null
                       ? `${copyCapacity.shareOf1mVolPct.toFixed(1)}% of median 1m flow (${copyCapacity.status})`
                       : "N/A"}{" "}
                     · Score stays invariant across sizes (quality vs order sizing answer separate questions).
                   </div>
                   <div>
-                    <strong className="text-[#181C2E]">Provenance:</strong>{" "}
+                    <strong className="text-[#1C1917]">Provenance:</strong>{" "}
                     {typeof activePreset.exactCandleCount === "number" &&
                     typeof activePreset.carryForwardCount === "number"
                       ? `${activePreset.label} resolution: ${activePreset.exactCandleCount}/${activePreset.modeledCount} exact, ${activePreset.carryForwardCount} carry-fwd`
@@ -1641,28 +1675,45 @@ export function WalletAuditView({
             </div>
           </div>
 
-          <div className="border-t border-slate-100 pt-3 space-y-2">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Key Reasons &amp; Score Breakdown
+          <div className="border-t border-[#E6E3DC] pt-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#57534E]">
+                Key Reasons
+              </span>
+              {audit.scoreBreakdown.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setScoreDetailsOpen((prev) => !prev)}
+                  aria-expanded={scoreDetailsOpen}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#6B665E] hover:text-[#1C1917] hover:underline"
+                >
+                  <span>Score Details</span>
+                  {scoreDetailsOpen ? (
+                    <ChevronUp className="h-3 w-3" />
+                  ) : (
+                    <ChevronDown className="h-3 w-3" />
+                  )}
+                </button>
+              ) : null}
             </div>
             {audit.flags.map((flag, i) => (
               <div
                 key={i}
-                className="flex items-start gap-2 text-xs font-medium text-slate-700"
+                className="flex items-start gap-2 text-xs font-medium text-[#1C1917]"
               >
-                <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#4F5BFF] mt-0.5" />
-                <span>{flag}</span>
+                <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#0F766E] mt-0.5" />
+                <span>{normalizeSwapDetailCopy(flag)}</span>
               </div>
             ))}
-            {audit.scoreBreakdown.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5 pt-1">
+            {scoreDetailsOpen && audit.scoreBreakdown.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#E6E3DC]">
                 {audit.scoreBreakdown.map((item, idx) => (
                   <span
                     key={idx}
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                    className={`rounded-md border px-2 py-0.5 text-xs font-semibold tabular-nums ${
                       item.delta > 0
-                        ? "bg-emerald-50 text-emerald-700"
-                        : "bg-rose-50 text-rose-700"
+                        ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                        : "border-rose-200 bg-rose-50 text-[#BE123C]"
                     }`}
                   >
                     {item.label}: {item.delta > 0 ? `+${item.delta}` : item.delta}
@@ -1695,11 +1746,11 @@ export function WalletAuditView({
                   {meta.label}
                 </span>
               </div>
-              <div className="text-sm font-extrabold text-[#181C2E]">
+              <div className="text-sm font-extrabold text-[#1C1917]">
                 {item.headline}
               </div>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                {item.detail}
+              <p className="text-xs text-[#6B665E] leading-relaxed">
+                {normalizeSwapDetailCopy(item.detail)}
               </p>
             </div>
           );
@@ -1710,7 +1761,7 @@ export function WalletAuditView({
       <section className="grid gap-4 md:grid-cols-3">
         <div className="ceramic-card rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-extrabold text-[#181C2E]">
+            <h3 className="text-sm font-extrabold text-[#1C1917]">
               Inbound Transfer Audit
             </h3>
             <span className="font-mono text-xs text-slate-500">
@@ -1744,7 +1795,7 @@ export function WalletAuditView({
 
         <div className="ceramic-card rounded-2xl p-5 space-y-3 tabular-nums">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-extrabold text-[#181C2E]">
+            <h3 className="text-sm font-extrabold text-[#1C1917]">
               Top Wins vs Top Losses
             </h3>
             <span
@@ -1772,7 +1823,7 @@ export function WalletAuditView({
                     <button
                       type="button"
                       onClick={() => onSelectToken(w.address)}
-                      className="font-semibold text-[#4F5BFF] hover:underline truncate max-w-[85px]"
+                      className="font-semibold text-[#0F766E] hover:underline truncate max-w-[85px]"
                     >
                       {w.symbol}
                     </button>
@@ -1798,7 +1849,7 @@ export function WalletAuditView({
                     <button
                       type="button"
                       onClick={() => onSelectToken(l.address)}
-                      className="font-semibold text-[#4F5BFF] hover:underline truncate max-w-[85px]"
+                      className="font-semibold text-[#0F766E] hover:underline truncate max-w-[85px]"
                     >
                       {l.symbol}
                     </button>
@@ -1814,7 +1865,7 @@ export function WalletAuditView({
 
         <div className="ceramic-card rounded-2xl p-5 space-y-3 tabular-nums">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-extrabold text-[#181C2E]">
+            <h3 className="text-sm font-extrabold text-[#1C1917]">
               Top Current Holdings
             </h3>
             <span
@@ -1847,12 +1898,12 @@ export function WalletAuditView({
                     <button
                       type="button"
                       onClick={() => onSelectToken(h.address)}
-                      className="font-semibold text-[#4F5BFF] hover:underline truncate max-w-[120px]"
+                      className="font-semibold text-[#0F766E] hover:underline truncate max-w-[120px]"
                     >
                       {h.symbol}
                     </button>
                   )}
-                  <span className="font-bold text-[#181C2E]">
+                  <span className="font-bold text-[#1C1917]">
                     {formatCompactUsd(h.valueUsd)}
                   </span>
                 </div>
@@ -1866,7 +1917,7 @@ export function WalletAuditView({
       <section className="ceramic-card rounded-[22px] p-5 sm:p-6 space-y-4 tabular-nums">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-base font-extrabold text-[#181C2E]">
+            <h3 className="text-base font-extrabold text-[#1C1917]">
               Copy-Delay Model Curve (Worst-Case 1m Candles)
             </h3>
             <p className="text-xs text-slate-500">
@@ -1880,8 +1931,8 @@ export function WalletAuditView({
                 onClick={() => setSideFilter("all")}
                 className={`rounded-lg px-2.5 py-1 transition ${
                   effectiveSideFilter === "all"
-                    ? "bg-[#181C2E] text-white"
-                    : "text-slate-600 hover:text-[#181C2E]"
+                    ? "bg-[#1C1917] text-white"
+                    : "text-slate-600 hover:text-[#1C1917]"
                 }`}
               >
                 All ({audit.uniqueMeasuredTxCount})
@@ -1893,7 +1944,7 @@ export function WalletAuditView({
                 className={`rounded-lg px-2.5 py-1 transition disabled:opacity-40 ${
                   effectiveSideFilter === "buy"
                     ? "bg-emerald-600 text-white"
-                    : "text-slate-600 hover:text-[#181C2E]"
+                    : "text-slate-600 hover:text-[#1C1917]"
                 }`}
               >
                 Buy Entry ({side30Stats.buyModeledCount})
@@ -1905,13 +1956,13 @@ export function WalletAuditView({
                 className={`rounded-lg px-2.5 py-1 transition disabled:opacity-40 ${
                   effectiveSideFilter === "sell"
                     ? "bg-rose-600 text-white"
-                    : "text-slate-600 hover:text-[#181C2E]"
+                    : "text-slate-600 hover:text-[#1C1917]"
                 }`}
               >
                 Sell Exit ({side30Stats.sellModeledCount})
               </button>
             </div>
-            <span className="rounded-full bg-[#EEF0FF] border border-indigo-200 px-3 py-1 font-mono text-[11px] font-bold text-[#4F5BFF]">
+            <span className="rounded-full bg-[#F0FDFA] border border-[#99F6E4] px-3 py-1 font-mono text-[11px] font-bold text-[#0F766E]">
               {audit.uniqueMeasuredTxCount} / {audit.uniqueRecentTxCount} unique swaps aligned (1m OHLCV)
             </span>
           </div>
@@ -2009,7 +2060,7 @@ export function WalletAuditView({
                         y1={topY - 6}
                         x2={activeCol.x}
                         y2={bottomY + 4}
-                        stroke="#4F5BFF"
+                        stroke="#0F766E"
                         strokeOpacity="0.32"
                         strokeWidth="1.5"
                         strokeDasharray="4 4"
@@ -2047,7 +2098,7 @@ export function WalletAuditView({
                                   cx={pt.x}
                                   cy={pt.y!}
                                   r="9"
-                                  fill="#4F5BFF"
+                                  fill="#0F766E"
                                   fillOpacity="0.18"
                                 />
                               ) : null}
@@ -2055,7 +2106,7 @@ export function WalletAuditView({
                                 cx={pt.x}
                                 cy={pt.y!}
                                 r={isActive ? "5" : "4"}
-                                fill={isZero ? "#10B981" : isActive ? "#4F5BFF" : "#E11D48"}
+                                fill={isZero ? "#10B981" : isActive ? "#0F766E" : "#E11D48"}
                                 stroke="#FFFFFF"
                                 strokeWidth="2"
                               />
@@ -2067,7 +2118,7 @@ export function WalletAuditView({
                                   isZero
                                     ? "fill-emerald-600"
                                     : isActive
-                                      ? "fill-[#4F5BFF]"
+                                      ? "fill-[#0F766E]"
                                       : "fill-rose-600"
                                 }`}
                               >
@@ -2104,7 +2155,7 @@ export function WalletAuditView({
                               !hasVal
                                 ? "fill-slate-400"
                                 : isActive
-                                  ? "fill-[#4F5BFF]"
+                                  ? "fill-[#0F766E]"
                                   : "fill-slate-500"
                             }`}
                           >
@@ -2144,11 +2195,11 @@ export function WalletAuditView({
                     Buy:{" "}
                     {sideStats.buyMedianDragPct !== null
                       ? `-${sideStats.buyMedianDragPct.toFixed(2)}% (${sideStats.buyModeledCount})`
-                      : `— (${sideStats.buyModeledCount})`}
+                      : `- (${sideStats.buyModeledCount})`}
                     {" · "}Sell:{" "}
                     {sideStats.sellMedianDragPct !== null
                       ? `-${sideStats.sellMedianDragPct.toFixed(2)}% (${sideStats.sellModeledCount})`
-                      : `— (${sideStats.sellModeledCount})`}
+                      : `- (${sideStats.sellModeledCount})`}
                   </span>
                   {copyCapacity.status === "exceeds" || copyCapacity.status === "tight" ? (
                     <span className="font-sans text-[10px] font-bold text-amber-700">
@@ -2165,7 +2216,7 @@ export function WalletAuditView({
                   Mean &amp; Best Swap ({activePreset.label})
                 </div>
                 <div className="mt-1 flex items-baseline justify-between gap-2">
-                  <span className="text-lg font-extrabold text-[#181C2E]">
+                  <span className="text-lg font-extrabold text-[#1C1917]">
                     {activeMeanPct !== null
                       ? `-${activeMeanPct.toFixed(2)}%`
                       : "N/A"}
@@ -2189,9 +2240,11 @@ export function WalletAuditView({
                   Worst-Case Hit (Tail Risk)
                 </div>
                 <div className="mt-1 flex items-baseline justify-between gap-2">
-                  <span className="text-lg font-extrabold text-rose-600">
+                  <span className="text-lg font-bold text-[#BE123C]">
                     {replaySummary.worst
-                      ? `-${(replaySummary.worst.dragBps / 100).toFixed(2)}%`
+                      ? `-${(replaySummary.worst.dragBps / 100).toFixed(2)}%${
+                          replaySummary.worst.dragBps >= 2500 ? " (cap)" : ""
+                        }`
                       : "N/A"}
                   </span>
                   <span className="font-mono text-xs font-bold text-slate-700 whitespace-nowrap text-right shrink-0">
@@ -2210,7 +2263,7 @@ export function WalletAuditView({
       <section className="ceramic-card rounded-[22px] overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
           <div>
-            <h3 className="text-base font-extrabold text-[#181C2E]">
+            <h3 className="text-base font-extrabold text-[#1C1917]">
               Trade-by-Trade Copy Replay · {activePreset.label} Est. (
               {effectiveSideFilter === "all"
                 ? `${audit.uniqueMeasuredTxCount} / ${audit.uniqueRecentTxCount} unique txs`
@@ -2220,7 +2273,7 @@ export function WalletAuditView({
             <p className="text-xs text-slate-500">
               Wallet fill vs. simulated delayed copy price from CoinGecko 1m pool OHLCV ({audit.ohlcvMatchedTrades}/{audit.recentTradesCount} raw swap legs matched).
             </p>
-            <p className="mt-1 text-[11px] font-semibold text-[#4F5BFF] sm:hidden">
+            <p className="mt-1 text-[11px] font-semibold text-[#0F766E] sm:hidden">
               Swipe horizontally to view Copy Price, Drag &amp; Status &rarr;
             </p>
           </div>
@@ -2232,8 +2285,8 @@ export function WalletAuditView({
                 onClick={() => setShowAllRawLegs(false)}
                 className={`rounded-lg px-2.5 py-1 transition ${
                   !showAllRawLegs
-                    ? "bg-[#181C2E] text-white"
-                    : "text-slate-600 hover:text-[#181C2E]"
+                    ? "bg-[#1C1917] text-white"
+                    : "text-slate-600 hover:text-[#1C1917]"
                 }`}
               >
                 Unique Swaps ({replaySummary.uniqueReplays.length})
@@ -2243,8 +2296,8 @@ export function WalletAuditView({
                 onClick={() => setShowAllRawLegs(true)}
                 className={`rounded-lg px-2.5 py-1 transition ${
                   showAllRawLegs
-                    ? "bg-[#181C2E] text-white"
-                    : "text-slate-600 hover:text-[#181C2E]"
+                    ? "bg-[#1C1917] text-white"
+                    : "text-slate-600 hover:text-[#1C1917]"
                 }`}
               >
                 All Raw Legs ({displayedRawCount})
@@ -2314,7 +2367,7 @@ export function WalletAuditView({
                               href={txUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="hover:text-[#4F5BFF] hover:underline"
+                              className="hover:text-[#0F766E] hover:underline"
                             >
                               {timeLabel}
                             </a>
@@ -2331,7 +2384,7 @@ export function WalletAuditView({
                             <button
                               type="button"
                               onClick={() => onSelectToken(r.tokenAddress)}
-                              className="font-bold text-[#4F5BFF] hover:underline"
+                              className="font-bold text-[#0F766E] hover:underline"
                             >
                               {r.tokenSymbol}
                             </button>
@@ -2351,13 +2404,13 @@ export function WalletAuditView({
                         <td className="py-3 px-3 font-semibold text-slate-700">
                           {r.poolDex}
                         </td>
-                        <td className="py-3 px-3 text-right font-bold text-[#181C2E]">
+                        <td className="py-3 px-3 text-right font-bold text-[#1C1917]">
                           {formatCompactUsd(r.volumeUsd)}
                         </td>
                         <td className="py-3 px-3 text-right text-slate-600">
                           {formatTokenPriceUsd(r.walletPriceUsd)}
                         </td>
-                        <td className="py-3 px-3 text-right font-bold text-[#181C2E]">
+                        <td className="py-3 px-3 text-right font-bold text-[#1C1917]">
                           {delayedPrice !== null
                             ? formatTokenPriceUsd(delayedPrice)
                             : "-"}
@@ -2403,7 +2456,7 @@ export function WalletAuditView({
                                 );
                               }
                               return (
-                                <span className="inline-block whitespace-nowrap rounded-full bg-[#EEF0FF] px-2.5 py-0.5 text-[11px] font-bold text-[#4F5BFF]">
+                                <span className="inline-block whitespace-nowrap rounded-full bg-[#F0FDFA] px-2.5 py-0.5 text-[11px] font-bold text-[#0F766E]">
                                   1m Exact
                                 </span>
                               );
@@ -2433,7 +2486,7 @@ export function WalletAuditView({
                                   : "Verify exact +2s / +5s / +10s tick fills via CoinGecko trades/range"
                               }
                               onClick={() => void handleTickReplay(r)}
-                              className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-[#4F5BFF] hover:border-[#4F5BFF] disabled:opacity-40 transition"
+                              className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-[#0F766E] hover:border-[#0F766E] disabled:opacity-40 transition"
                             >
                               {tickBusy ? "..." : "+2/5/10s"}
                             </button>
@@ -2442,7 +2495,7 @@ export function WalletAuditView({
                               disabled={!canVerifyRpc || rpcVerifyBusy}
                               title="Verify on-chain slot, signer, fees & token deltas via Solana RPC"
                               onClick={() => void handleVerifyTx(r.txHash)}
-                              className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-slate-700 hover:border-[#181C2E] disabled:opacity-40 transition"
+                              className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-slate-700 hover:border-[#1C1917] disabled:opacity-40 transition"
                             >
                               {rpcVerifyBusy ? "..." : "RPC"}
                             </button>
@@ -2458,10 +2511,10 @@ export function WalletAuditView({
                               </div>
                             ) : null}
                             {tickRes ? (
-                              <div className="rounded-xl border border-indigo-200/80 bg-white px-3.5 py-2.5 space-y-1.5">
+                              <div className="rounded-xl border border-[#99F6E4] bg-white px-3.5 py-2.5 space-y-1.5">
                                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                                   <div className="flex flex-wrap items-center gap-2">
-                                    <span className="font-extrabold text-[#181C2E]">
+                                    <span className="font-extrabold text-[#1C1917]">
                                       Second-Level Pool Tape (+2s / +5s / +10s ·{" "}
                                       {tickRes.poolTradesScanned} external swaps scanned)
                                     </span>
@@ -2534,7 +2587,7 @@ export function WalletAuditView({
                                             href={refUrl}
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            className="mt-0.5 inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-[#4F5BFF] hover:underline"
+                                            className="mt-0.5 inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-[#0F766E] hover:underline"
                                           >
                                             Ref tx {m.refTxHash?.slice(0, 6)}...
                                             <ExternalLink className="h-2.5 w-2.5" />
