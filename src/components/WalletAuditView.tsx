@@ -1598,7 +1598,7 @@ export function WalletAuditView({
               {safeCopySizeUsd !== null ? (
                 <div className="w-full flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold text-slate-500">
                   <span>
-                    Est. Max Order (&lt;=10% 1m flow):{" "}
+                    Est. Max Order (10% of sampled median 1m flow):{" "}
                     <strong className="font-mono text-[#111526]">
                       {safeCopySizeUsd >= 10
                         ? `${formatSafeSizeApprox(safeCopySizeUsd)}/order`
@@ -1622,7 +1622,7 @@ export function WalletAuditView({
               ) : poolFlow.medianCandleVolumeUsd === 0 && poolFlow.sampleCount > 0 ? (
                 <div className="w-full flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold text-rose-700">
                   <span>
-                    Est. Max Order (&lt;=10% 1m flow):{" "}
+                    Est. Max Order (10% of sampled median 1m flow):{" "}
                     <strong className="font-mono">$0/order</strong> (no external 1m pool flow)
                   </span>
                   <button

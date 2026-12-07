@@ -8,7 +8,7 @@
 
 | Role | Wallet | Score & Verdict | +30s Drag | Key Decision Check |
 |---|---|---|---|---|
-| **#1 Survivor** | `3WxibuvN...PxJS` | **90/100** · `Copyable Cadence` | **-0.69%** (`10/10 exact`) | `~$35/order` limit at 10% of 1m flow (`$25` passes `7/10`; `$1,000` exceeds `0/10`) |
+| **#1 Survivor** | `3WxibuvN...PxJS` | **90/100** · `Copyable Cadence` | **-0.69%** (`10/10 exact`) | 10% of sampled median 1m flow ≈ `$35/order` (`1/10` zero-flow; `$25` within limit in `7/10` buckets; `$1,000` within limit in `0/10` buckets, `283.6%` of median) |
 | **#2 Caution** | `GZetT3...J2vq` | **45/100** · `Transfer-Funded Sells` | **-0.48%** (`4/8 exact`) | Prior inbound transfers matched sold tokens (`ZEC`, `TTWO`, `ANT`). `STONK` accounts for 74% of positive PnL in the sampled top 30. |
 | **#3 Trap** | `AgmLJB...zN51` | **12/100** · `Shared Relayer` | **-1.57%** (`0/8 exact`) | Shared FOMO app relayer across `10/30` pools (`2.11M+` lifetime swaps) |
 
@@ -36,13 +36,13 @@ Full ledger: [retest/RESULTS.md](./retest/RESULTS.md) · Machine-readable proof:
 
 ## Screenshots
 
-| Clean Overview Landing (`0` CoinGecko Calls on Load) | Head-to-Head Compare (`Max Order 10% Flow` & Upward Curve) |
+| Clean Overview Landing (`0` CoinGecko Calls on Load) | Head-to-Head Compare (`10% of Sampled Median 1m Flow` & Delay Curve) |
 |---|---|
 | ![Parallax Overview Landing](./docs/screenshots/overview-landing.png) | ![Compare Showdown and Delay Curve](./docs/screenshots/compare-showdown.png) |
 
-| Deep Wallet Audit (RPC Fingerprint, Max Order 10% Flow & CSV/JSON) | Token & xStocks Desk (Global RWA Benchmark & Jupiter v1 Quote) |
+| Deep Wallet Audit (Snapshot Replay, `10% Flow Guard` & Export) | Watchlist & Caution Guard (`Audited 45/100` Flagged & Excluded from Export) |
 |---|---|
-| ![Wallet Audit Verdict and Execution Fingerprint](./docs/screenshots/wallet-audit.png) | ![NVDAx Token Audit with CoinGecko RWA Benchmark](./docs/screenshots/xstocks-rwa.png) |
+| ![Wallet Audit Verdict and Execution Fingerprint](./docs/screenshots/wallet-audit.png) | ![Watchlist Caution Guard and Export Filter](./docs/screenshots/watchlist.png) |
 
 ---
 

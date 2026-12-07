@@ -1,13 +1,84 @@
 import Link from "next/link";
 import { ArrowLeft, BookOpen, CheckCircle2, ShieldCheck } from "lucide-react";
 import { ParallaxLogo } from "@/components/ParallaxLogo";
-import { formatCompactUsd } from "@/lib/forensics";
-import { getRealityIndexSummary } from "@/lib/reality-index";
+import {
+  type WalletAuditResult,
+  derivePoolFlowSummary,
+  estimateSafeCopySizeUsd,
+  formatCompactUsd,
+  summarizePoolFlowBuckets,
+  summarizeUniqueTradeReplays,
+} from "@/lib/forensics";
+import {
+  getRealityIndexSummary,
+  getShowdownWalletSnapshots,
+} from "@/lib/reality-index";
+
+const HERO_SURVIVOR_WALLET = "3WxibuvNHxSfMY5mBXfzqmbA3svtKpWBUtCqan33PxJS";
+
+function countPassingFlowBuckets(
+  replays: WalletAuditResult["replays"],
+  orderUsd: number
+): number {
+  const uniqueReplays = summarizeUniqueTradeReplays(replays, 30).uniqueReplays;
+  const buckets = new Map<string, { candleVol: number; ownVolSum: number }>();
+  for (const r of uniqueReplays) {
+    if (
+      r.matchMode !== "ohlcv_1m" ||
+      typeof r.candleVolumeUsd !== "number" ||
+      !Number.isFinite(r.candleVolumeUsd) ||
+      r.candleVolumeUsd <= 0
+    ) {
+      continue;
+    }
+    const parsedMs = Date.parse(r.timestamp);
+    const bucketKey = Number.isFinite(parsedMs)
+      ? `${r.poolAddress}:${Math.floor(parsedMs / 60_000)}`
+      : `${r.poolAddress}:tx:${r.txHash}`;
+    const ownVol =
+      typeof r.volumeUsd === "number" &&
+      Number.isFinite(r.volumeUsd) &&
+      r.volumeUsd > 0
+        ? r.volumeUsd
+        : 0;
+    const existing = buckets.get(bucketKey);
+    if (existing) {
+      existing.candleVol = Math.max(existing.candleVol, r.candleVolumeUsd);
+      existing.ownVolSum += ownVol;
+    } else {
+      buckets.set(bucketKey, { candleVol: r.candleVolumeUsd, ownVolSum: ownVol });
+    }
+  }
+  let passing = 0;
+  for (const b of buckets.values()) {
+    const extFlow = Math.max(0, b.candleVol - b.ownVolSum);
+    if (extFlow * 0.1 >= orderUsd) passing += 1;
+  }
+  return passing;
+}
 
 export default function MethodPage() {
   const summary = getRealityIndexSummary();
   const memes = summary.cohorts.memes_17;
   const all30 = summary.cohorts.all_30;
+  const heroAudit = getShowdownWalletSnapshots([HERO_SURVIVOR_WALLET])[
+    HERO_SURVIVOR_WALLET
+  ]?.audit;
+  const heroFlow = heroAudit ? derivePoolFlowSummary(heroAudit) : null;
+  const heroBuckets = heroAudit
+    ? summarizePoolFlowBuckets(heroAudit.replays)
+    : null;
+  const heroMaxOrder =
+    estimateSafeCopySizeUsd(heroFlow?.medianCandleVolumeUsd) ?? 35;
+  const heroBucketCount = heroBuckets?.bucketCount ?? 10;
+  const heroZeroFlow = heroBuckets?.zeroExternalFlowBuckets ?? 1;
+  const heroPass25 = heroAudit ? countPassingFlowBuckets(heroAudit.replays, 25) : 7;
+  const heroPassMax = heroAudit
+    ? countPassingFlowBuckets(heroAudit.replays, heroMaxOrder)
+    : 5;
+  const heroPass1000 = heroAudit
+    ? countPassingFlowBuckets(heroAudit.replays, 1000)
+    : 0;
 
   return (
     <div className="min-h-screen bg-[#F8F9FB] text-[#111526]">
@@ -173,9 +244,24 @@ export default function MethodPage() {
               on that side), extracts each aligned candle&apos;s external
               1-minute USD volume (<code className="font-mono">max(0, ohlcv_list[5] - replay.volumeUsd)</code>),
               and surfaces an estimated <strong>10% of sampled median 1m flow</strong> order limit (<code className="font-mono">floor(10% of median external 1m pool flow)</code>).
-              On the #1 survivor cohort sample (10 buckets, <code className="font-mono">1/10</code> zero-flow minutes),{" "}
-              <code className="font-mono">$25</code> stays within the 10% flow threshold in{" "}
-              <code className="font-mono">7/10</code> buckets (<code className="font-mono">$35</code> in <code className="font-mono">5/10</code>; <code className="font-mono">$1,000</code> in <code className="font-mono">0/10</code>).
+              On the #1 survivor cohort sample ({heroBucketCount} buckets,{" "}
+              <code className="font-mono">
+                {heroZeroFlow}/{heroBucketCount}
+              </code>{" "}
+              zero-flow minutes), <code className="font-mono">$25</code> stays within
+              the 10% flow threshold in{" "}
+              <code className="font-mono">
+                {heroPass25}/{heroBucketCount}
+              </code>{" "}
+              buckets (<code className="font-mono">${heroMaxOrder}</code> in{" "}
+              <code className="font-mono">
+                {heroPassMax}/{heroBucketCount}
+              </code>
+              ; <code className="font-mono">$1,000</code> in{" "}
+              <code className="font-mono">
+                {heroPass1000}/{heroBucketCount}
+              </code>
+              ).
               When your chosen reference copy size exceeds{" "}
               <code className="font-mono">&gt; 10%</code> (<em>tight</em>) or reaches{" "}
               <code className="font-mono">&gt;= 35%</code> (<em>high participation</em>)

@@ -113,7 +113,7 @@ interface CompareWalletsViewProps {
     address: string,
     data: { audit: WalletAuditResult; xray: ApiXrayTrace[] }
   ) => void;
-  onSyncCompareUrl: (addresses: string[]) => void;
+  onSyncCompareUrl: (addresses: string[], opts?: { sourceSnapshot?: boolean }) => void;
   onUpdateXray: (traces: ApiXrayTrace[]) => void;
   onSnapshotModeChange?: (isSnapshot: boolean) => void;
   onInspectWallet: (
@@ -966,7 +966,9 @@ export function CompareWalletsView({
       callbacksRef.current.onUpdateXray(
         showdownPreset.flatMap((addr) => initialSnapshots[addr]?.xray ?? [])
       );
-      callbacksRef.current.onSyncCompareUrl(showdownPreset);
+      callbacksRef.current.onSyncCompareUrl(showdownPreset, {
+        sourceSnapshot: true,
+      });
       callbacksRef.current.onSyncQueue(showdownPreset);
       return;
     }
@@ -979,7 +981,8 @@ export function CompareWalletsView({
 
   function handleShareCompare() {
     if (typeof window === "undefined" || activeAddresses.length < 2) return;
-    const shareUrl = `${window.location.origin}/?compare=${activeAddresses.join(",")}`;
+    const suffix = isShowingSnapshot || demoMode ? "&source=snapshot" : "";
+    const shareUrl = `${window.location.origin}/?compare=${activeAddresses.join(",")}${suffix}`;
     void copyText(shareUrl, "share-link");
   }
 
@@ -1484,7 +1487,7 @@ export function CompareWalletsView({
                         {formatSafeSizeApprox(winnerSafeCopySizeUsd)}
                       </div>
                       <div className="text-xs text-[#5C647D]">
-                        {passingBuckets}/{winnerBucketSummary.bucketCount} buckets at $
+                        {passingBuckets}/{winnerBucketSummary.bucketCount} buckets within limit at $
                         {copySizeUsd.toLocaleString("en-US")}
                         {winnerBucketSummary.zeroExternalFlowBuckets > 0
                           ? ` · ${winnerBucketSummary.zeroExternalFlowBuckets}/${winnerBucketSummary.bucketCount} zero-flow min`

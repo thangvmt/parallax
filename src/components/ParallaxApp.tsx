@@ -36,6 +36,7 @@ import {
   parseCompareAddressesParam,
   sanitizeImageUrl,
   summarizePoolFlowBuckets,
+  summarizeUniqueTradeReplays,
 } from "@/lib/forensics";
 import type { RealityIndexSummary } from "@/lib/reality-index";
 import type { TrendingPoolToken } from "@/app/api/trending/route";
@@ -56,6 +57,47 @@ const FEATURED_HUMAN_WALLET = "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
 const FEATURED_HUMAN_TOP10_WALLET = "3WxibuvNHxSfMY5mBXfzqmbA3svtKpWBUtCqan33PxJS";
 const FEATURED_RELAYER_WALLET = "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51";
 const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/i;
+
+function countPassingFlowBuckets(
+  replays: WalletAuditResult["replays"],
+  orderUsd: number
+): number {
+  const uniqueReplays = summarizeUniqueTradeReplays(replays, 30).uniqueReplays;
+  const buckets = new Map<string, { candleVol: number; ownVolSum: number }>();
+  for (const r of uniqueReplays) {
+    if (
+      r.matchMode !== "ohlcv_1m" ||
+      typeof r.candleVolumeUsd !== "number" ||
+      !Number.isFinite(r.candleVolumeUsd) ||
+      r.candleVolumeUsd <= 0
+    ) {
+      continue;
+    }
+    const parsedMs = Date.parse(r.timestamp);
+    const bucketKey = Number.isFinite(parsedMs)
+      ? `${r.poolAddress}:${Math.floor(parsedMs / 60_000)}`
+      : `${r.poolAddress}:tx:${r.txHash}`;
+    const ownVol =
+      typeof r.volumeUsd === "number" &&
+      Number.isFinite(r.volumeUsd) &&
+      r.volumeUsd > 0
+        ? r.volumeUsd
+        : 0;
+    const existing = buckets.get(bucketKey);
+    if (existing) {
+      existing.candleVol = Math.max(existing.candleVol, r.candleVolumeUsd);
+      existing.ownVolSum += ownVol;
+    } else {
+      buckets.set(bucketKey, { candleVol: r.candleVolumeUsd, ownVolSum: ownVol });
+    }
+  }
+  let passing = 0;
+  for (const b of buckets.values()) {
+    const extFlow = Math.max(0, b.candleVol - b.ownVolSum);
+    if (extFlow * 0.1 >= orderUsd) passing += 1;
+  }
+  return passing;
+}
 
 interface ParallaxAppProps {
   initialIndex: RealityIndexSummary;
@@ -98,6 +140,12 @@ export function ParallaxApp({
     initialCompareSnapshots?.[initialWallet]
       ? initialCompareSnapshots[initialWallet]
       : null;
+  const initialCompareSnapMatches = Boolean(
+    initialSourceParam === "snapshot" &&
+      initialCompareAddrs.length >= 2 &&
+      initialCompareSnapshots &&
+      initialCompareAddrs.every((a) => Boolean(initialCompareSnapshots[a]))
+  );
   const hasUrlTarget = Boolean(
     initialCompareAddrs.length > 0 || initialWallet || initialToken
   );
@@ -145,16 +193,22 @@ export function ParallaxApp({
   const [walletIsSnapshot, setWalletIsSnapshot] = useState(
     Boolean(initialWalletSnap)
   );
-  const [compareIsSnapshot, setCompareIsSnapshot] = useState(false);
+  const [compareIsSnapshot, setCompareIsSnapshot] = useState(
+    initialCompareSnapMatches
+  );
   const [trending, setTrending] = useState<TrendingPoolToken[]>([]);
   const [xrayTraces, setXrayTraces] = useState<ApiXrayTrace[]>(
     initialWalletSnap
       ? initialWalletSnap.xray
-      : initialWallet || initialCompareAddrs.length > 0
-        ? []
-        : initialToken && initialTokenAudit
-          ? initialTokenAudit.xray
-          : []
+      : initialCompareSnapMatches && initialCompareSnapshots
+        ? initialCompareAddrs.flatMap(
+            (addr) => initialCompareSnapshots[addr]?.xray ?? []
+          )
+        : initialWallet || initialCompareAddrs.length > 0
+          ? []
+          : initialToken && initialTokenAudit
+            ? initialTokenAudit.xray
+            : []
   );
   const [xrayOpen, setXrayOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -309,9 +363,12 @@ export function ParallaxApp({
   );
 
   const handleSyncCompareUrl = useCallback(
-    (addrs: string[]) => {
+    (addrs: string[], opts?: { sourceSnapshot?: boolean }) => {
       if (addrs.length >= 2) {
-        syncUrlQuery("compare", addrs.join(","), { replace: true });
+        syncUrlQuery("compare", addrs.join(","), {
+          replace: true,
+          sourceSnapshot: Boolean(opts?.sourceSnapshot),
+        });
       } else {
         syncUrlQuery("tab", "compare", { replace: true });
       }
@@ -2038,6 +2095,17 @@ export function ParallaxApp({
                       flow?.medianCandleVolumeUsd,
                       flow?.sampleCount
                     );
+                    const pass25 = snapAudit
+                      ? countPassingFlowBuckets(snapAudit.replays, 25)
+                      : null;
+                    const pass1000 = snapAudit
+                      ? countPassingFlowBuckets(snapAudit.replays, 1000)
+                      : null;
+                    const totalBuckets = bucketStats?.bucketCount ?? 0;
+                    const cap25ShareStr =
+                      cap25.shareOf1mVolPct !== null
+                        ? `${cap25.shareOf1mVolPct.toFixed(1)}%`
+                        : null;
 
                     const cardConfig =
                       idx === 0
@@ -2048,8 +2116,11 @@ export function ParallaxApp({
                             scoreCls: "text-[#059669]",
                             reason:
                               cap1000.status === "exceeds" &&
-                              cap1000.shareOf1mVolPct !== null
-                                ? `$25 passes (${cap25.shareOf1mVolPct ?? 7.1}% · 7/10 buckets) · $1,000 exceeds (${cap1000.shareOf1mVolPct.toFixed(1)}% · 0/10)`
+                              cap1000.shareOf1mVolPct !== null &&
+                              pass25 !== null &&
+                              pass1000 !== null &&
+                              totalBuckets > 0
+                                ? `$25 within limit in ${pass25}/${totalBuckets} buckets${cap25ShareStr ? ` (${cap25ShareStr} of median)` : ""} · $1,000 within limit in ${pass1000}/${totalBuckets} buckets (${cap1000.shareOf1mVolPct.toFixed(1)}% of median).`
                                 : "Balanced human DEX cadence with positive Ex-Top1 PnL.",
                             cta: "Inspect #1 Survivor",
                             ctaCls:
@@ -2130,14 +2201,12 @@ export function ParallaxApp({
                           <div className="pt-3 border-t border-[#E4E7F0] text-xs space-y-1">
                             {idx === 0 && maxOrder10 !== null ? (
                               <div className="font-semibold text-[#111526]">
-                                Max ~${maxOrder10}/order{" "}
-                                <span className="font-normal text-[#5C647D]">
-                                  (10% of 1m flow
-                                  {bucketStats && bucketStats.zeroExternalFlowBuckets > 0
-                                    ? ` · ${bucketStats.zeroExternalFlowBuckets}/${bucketStats.bucketCount} zero-flow min`
-                                    : ""}
-                                  )
-                                </span>
+                                10% of sampled median 1m flow ≈ ${maxOrder10}/order
+                                {bucketStats && bucketStats.zeroExternalFlowBuckets > 0 ? (
+                                  <span className="font-normal text-[#5C647D]">
+                                    {" "}· {bucketStats.zeroExternalFlowBuckets}/{bucketStats.bucketCount} zero-flow min
+                                  </span>
+                                ) : null}
                               </div>
                             ) : null}
                             <p className="text-[#5C647D] leading-relaxed">

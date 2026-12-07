@@ -17,11 +17,11 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://parallax.tatthang.io"),
-  title: "Parallax · Solana Pre-Trade & Pre-Copy Risk Desk",
+  title: "Parallax · Solana Pre-Copy Filter & Token Risk Desk",
   description:
     "Compare 2-3 copy-trade wallets head-to-head, verify +2s/+5s/+10s tick tape & +10s/+3m 1m OHLCV drag, inspect Jupiter v1 executable size quotes, verify Solana RPC fills, and audit 14 tokenized US xStocks.",
   openGraph: {
-    title: "Parallax · Solana Pre-Trade & Pre-Copy Risk Desk",
+    title: "Parallax · Solana Pre-Copy Filter & Token Risk Desk",
     description:
       "Compare copy-trade wallets, check Jupiter v1 executable size quotes, verify +2s/+5s/+10s tick fills, unmask relayers & audit 14 tokenized xStocks.",
     url: "https://parallax.tatthang.io",
@@ -33,19 +33,19 @@ export const metadata: Metadata = {
         width: 1200,
         height: 630,
         type: "image/png",
-        alt: "Parallax · Solana Pre-Trade & Pre-Copy Risk Desk",
+        alt: "Parallax · Solana Pre-Copy Filter & Token Risk Desk",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Parallax · Solana Pre-Trade & Pre-Copy Risk Desk",
+    title: "Parallax · Solana Pre-Copy Filter & Token Risk Desk",
     description:
       "Compare copy-trade wallets, check Jupiter v1 executable size quotes, verify +2s/+5s/+10s tick fills & audit 14 tokenized xStocks.",
     images: [
       {
         url: "/og-card.png?v=4",
-        alt: "Parallax · Solana Pre-Trade & Pre-Copy Risk Desk",
+        alt: "Parallax · Solana Pre-Copy Filter & Token Risk Desk",
       },
     ],
   },
