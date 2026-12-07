@@ -29,7 +29,7 @@ export const metadata: Metadata = {
     type: "website",
     images: [
       {
-        url: "/og-card.png?v=3",
+        url: "/og-card.png?v=4",
         width: 1200,
         height: 630,
         type: "image/png",
@@ -44,7 +44,7 @@ export const metadata: Metadata = {
       "Compare copy-trade wallets, check Jupiter v1 executable size quotes, verify +2s/+5s/+10s tick fills & audit 14 tokenized xStocks.",
     images: [
       {
-        url: "/og-card.png?v=3",
+        url: "/og-card.png?v=4",
         alt: "Parallax · Solana Pre-Trade & Pre-Copy Risk Desk",
       },
     ],
@@ -57,7 +57,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${jakarta.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#FAF9F6] text-[#1C1917]">
+      <body className="min-h-full flex flex-col bg-[#F8F9FB] text-[#111526]">
         {children}
         {process.env.VERCEL === "1" ? <Analytics /> : null}
       </body>

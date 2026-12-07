@@ -10,27 +10,27 @@ export default function MethodPage() {
   const all30 = summary.cohorts.all_30;
 
   return (
-    <div className="min-h-screen bg-[#FAF9F6] text-[#1C1917]">
-      <header className="sticky top-0 z-30 h-14 border-b border-[#E6E3DC] bg-[#FAF9F6]/95 text-[#1C1917] backdrop-blur-sm">
+    <div className="min-h-screen bg-[#F8F9FB] text-[#111526]">
+      <header className="sticky top-0 z-30 h-14 border-b border-[#E4E7F0] bg-[#F8F9FB]/95 text-[#111526] backdrop-blur-sm">
         <div className="mx-auto flex h-full max-w-4xl items-center justify-between gap-4 px-5">
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="inline-flex items-center gap-2 text-xs font-bold text-[#1C1917] hover:text-[#0F766E] transition"
+              className="inline-flex items-center gap-2 text-xs font-bold text-[#111526] hover:text-[#4F5BFF] transition"
             >
               <ParallaxLogo size={26} />
               <span>Parallax</span>
             </Link>
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D3CB] bg-white px-3 py-1.5 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E] transition"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D5D9E6] bg-white px-3 py-1.5 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Back to App
             </Link>
           </div>
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6B665E]">
-            <BookOpen className="h-3.5 w-3.5 text-[#0F766E]" />
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5C647D]">
+            <BookOpen className="h-3.5 w-3.5 text-[#4F5BFF]" />
             Methodology &amp; Limitations
           </span>
         </div>
@@ -38,7 +38,7 @@ export default function MethodPage() {
 
       <main className="mx-auto max-w-4xl px-5 py-8 space-y-6">
         <section className="space-y-2">
-          <h1 className="text-3xl font-extrabold tracking-tight text-[#1C1917]">
+          <h1 className="text-3xl font-extrabold tracking-tight text-[#111526]">
             How Parallax Checks Solana Tokens &amp; Copy-Trade Wallets
           </h1>
           <p className="text-sm text-slate-600 leading-relaxed">
@@ -56,7 +56,7 @@ export default function MethodPage() {
 
         {/* 1. Token Pre-Buy Checks */}
         <section className="ceramic-card rounded-[22px] p-6 space-y-3">
-          <h2 className="text-lg font-extrabold text-[#1C1917]">
+          <h2 className="text-lg font-extrabold text-[#111526]">
             1. Four Pre-Buy Token Checks
           </h2>
           <ul className="space-y-2 text-xs text-slate-700 leading-relaxed">
@@ -120,7 +120,7 @@ export default function MethodPage() {
 
         {/* 2. Wallet Pre-Copy Checks */}
         <section className="ceramic-card rounded-[22px] p-6 space-y-3">
-          <h2 className="text-lg font-extrabold text-[#1C1917]">
+          <h2 className="text-lg font-extrabold text-[#111526]">
             2. Four Pre-Copy Wallet Checks &amp; Co-Signer Inspection
           </h2>
           <ul className="space-y-2 text-xs text-slate-700 leading-relaxed">
@@ -242,7 +242,7 @@ export default function MethodPage() {
                   <tr>
                     <td className="py-1.5 px-3 font-semibold">Baseline</td>
                     <td className="py-1.5 px-3">Valid non-empty Solana wallet with swap history</td>
-                    <td className="py-1.5 px-3 font-mono font-bold text-[#1C1917]">82 pts</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-[#111526]">82 pts</td>
                   </tr>
                   <tr>
                     <td className="py-1.5 px-3 font-semibold">Win Rate &amp; Profitable Lifetime</td>
@@ -292,7 +292,7 @@ export default function MethodPage() {
                   <tr>
                     <td className="py-1.5 px-3 font-semibold">Per-Swap Drag Cap</td>
                     <td className="py-1.5 px-3">Modeled +10s to +3m adverse fill drag per swap</td>
-                    <td className="py-1.5 px-3 font-mono font-bold text-[#1C1917]">Capped at 2,500 bps (-25.00%)</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-[#111526]">Capped at 2,500 bps (-25.00%)</td>
                   </tr>
                   <tr>
                     <td className="py-1.5 px-3 font-semibold">Narrow Sample / One-Hit Cap</td>
@@ -307,7 +307,7 @@ export default function MethodPage() {
 
         {/* 3. Universe & Exclusions */}
         <section className="ceramic-card rounded-[22px] p-6 space-y-4">
-          <h2 className="text-lg font-extrabold text-[#1C1917]">
+          <h2 className="text-lg font-extrabold text-[#111526]">
             3. 30-Pool Scan Universe &amp; Cohort Separation
           </h2>
           <p className="text-xs text-slate-600 leading-relaxed">
@@ -335,7 +335,7 @@ export default function MethodPage() {
               <div className="font-bold text-slate-500 uppercase text-[10px]">
                 All 30 Qualifying Pools
               </div>
-              <div className="mt-1 text-base font-extrabold text-[#1C1917]">
+              <div className="mt-1 text-base font-extrabold text-[#111526]">
                 {formatCompactUsd(all30.uncopyablePnlUsd)} non-human of{" "}
                 {formatCompactUsd(all30.headlinePnlUsd)} sample ({all30.uncopyablePnlPct}%)
               </div>
@@ -348,7 +348,7 @@ export default function MethodPage() {
               <div className="font-bold text-emerald-700 uppercase text-[10px]">
                 17 Pure Solana Memecoins
               </div>
-              <div className="mt-1 text-base font-extrabold text-[#1C1917]">
+              <div className="mt-1 text-base font-extrabold text-[#111526]">
                 {memes.threeTier.botsAndAppsPnlPct}% Bots · {memes.threeTier.noDexBuyPnlPct}% Non-DEX · {memes.threeTier.realHumansPnlPct}% Human (Upper Bound)
               </div>
               <div className="text-slate-600 mt-0.5">
@@ -388,7 +388,7 @@ export default function MethodPage() {
 
         {/* 4. Honest Limitations */}
         <section className="ceramic-card rounded-[22px] p-6 space-y-3">
-          <h2 className="text-lg font-extrabold text-[#1C1917]">
+          <h2 className="text-lg font-extrabold text-[#111526]">
             4. Known Limitations &amp; Honest Disclosures
           </h2>
           <ul className="space-y-2 text-xs text-slate-600 leading-relaxed">
@@ -461,8 +461,8 @@ export default function MethodPage() {
         {/* 5. Security */}
         <section className="ceramic-card rounded-[22px] p-6 space-y-2">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-[#0F766E]" />
-            <h2 className="text-lg font-bold text-[#1C1917]">
+            <ShieldCheck className="h-4 w-4 text-[#4F5BFF]" />
+            <h2 className="text-lg font-bold text-[#111526]">
               5. Security &amp; Data Integrity
             </h2>
           </div>

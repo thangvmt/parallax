@@ -154,13 +154,13 @@ export function WalletConnectButton({
                 : "inline-flex items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1.5 text-xs font-semibold text-[#065F46] hover:bg-[#D1FAE5] transition"
             }
           >
-            <span className="h-2 w-2 rounded-full bg-[#0F766E]" />
+            <span className="h-2 w-2 rounded-full bg-[#10B981]" />
             <span className="font-mono">{shortAddr(connectedAddress)}</span>
             <span
               className={
                 isDark
                   ? "hidden sm:inline text-xs font-medium text-emerald-300"
-                  : "hidden sm:inline text-xs font-medium text-[#0F766E]"
+                  : "hidden sm:inline text-xs font-medium text-[#059669]"
               }
             >
               · My Wallet
@@ -172,8 +172,8 @@ export function WalletConnectButton({
             title="Compare your wallet head-to-head against $STONK benchmarks"
             className={
               isDark
-                ? "hidden md:inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0F766E] transition"
-                : "hidden md:inline-flex items-center gap-1 rounded-lg border border-[#D6D3CB] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E] transition"
+                ? "hidden md:inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#4F5BFF] transition"
+                : "hidden md:inline-flex items-center gap-1 rounded-lg border border-[#D5D9E6] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
             }
           >
             <Scale className="h-3.5 w-3.5" />
@@ -187,7 +187,7 @@ export function WalletConnectButton({
             className={
               isDark
                 ? "inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/8 text-slate-300 hover:border-rose-400/40 hover:text-rose-300 transition"
-                : "inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#D6D3CB] bg-white text-[#6B665E] hover:border-rose-300 hover:text-[#BE123C] transition"
+                : "inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#D5D9E6] bg-white text-[#5C647D] hover:border-rose-300 hover:text-[#BE123C] transition"
             }
           >
             <LogOut className="h-3.5 w-3.5" />
@@ -199,11 +199,11 @@ export function WalletConnectButton({
           onClick={openModal}
           className={
             isDark
-              ? "inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:border-[#0F766E] hover:bg-[#0F766E] transition whitespace-nowrap"
-              : "inline-flex items-center gap-1.5 rounded-lg border border-[#D6D3CB] bg-white px-3 py-1.5 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E] transition whitespace-nowrap"
+              ? "inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:border-[#4F5BFF] hover:bg-[#4F5BFF] transition whitespace-nowrap"
+              : "inline-flex items-center gap-1.5 rounded-lg border border-[#D5D9E6] bg-white px-3 py-1.5 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition whitespace-nowrap"
           }
         >
-          <Wallet className={isDark ? "h-3.5 w-3.5 text-emerald-300 shrink-0" : "h-3.5 w-3.5 text-[#0F766E] shrink-0"} />
+          <Wallet className={isDark ? "h-3.5 w-3.5 text-emerald-300 shrink-0" : "h-3.5 w-3.5 text-[#4F5BFF] shrink-0"} />
           <span>Connect<span className="hidden sm:inline"> Wallet</span></span>
         </button>
       )}
@@ -211,25 +211,25 @@ export function WalletConnectButton({
       {modalOpen && typeof document !== "undefined"
         ? createPortal(
             <div
-              className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/40 p-4 backdrop-blur-xs overflow-y-auto"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-[#111526]/40 p-4 backdrop-blur-xs overflow-y-auto"
               role="dialog"
               aria-modal="true"
               aria-labelledby="wallet-connect-title"
               onClick={closeModal}
             >
               <div
-                className="w-full max-w-md rounded-2xl border border-[#E6E3DC] bg-white p-6 shadow-xl space-y-4 my-auto text-[#1C1917]"
+                className="w-full max-w-md rounded-2xl border border-[#E4E7F0] bg-white p-6 shadow-xl space-y-4 my-auto text-[#111526]"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h2
                       id="wallet-connect-title"
-                      className="text-lg font-bold text-[#1C1917]"
+                      className="text-lg font-bold text-[#111526]"
                     >
                       Check Your Solana Wallet
                     </h2>
-                    <p className="text-xs text-[#6B665E] mt-0.5">
+                    <p className="text-xs text-[#5C647D] mt-0.5">
                       Instant Copyability &amp; Delay Drag self-check for your own address.
                     </p>
                   </div>
@@ -237,14 +237,14 @@ export function WalletConnectButton({
                     type="button"
                     onClick={closeModal}
                     aria-label="Close wallet connect modal"
-                    className="rounded-lg p-1.5 text-[#6B665E] hover:bg-[#F3F1EC] hover:text-[#1C1917]"
+                    className="rounded-lg p-1.5 text-[#5C647D] hover:bg-[#F1F3F8] hover:text-[#111526]"
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
 
                 <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3 text-xs text-[#065F46] flex items-start gap-2.5">
-                  <ShieldCheck className="h-4 w-4 shrink-0 text-[#0F766E] mt-0.5" />
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-[#059669] mt-0.5" />
                   <span>
                     <strong>Read-Only Connection:</strong> Reads your public Solana
                     address only. Never requests signatures, approvals, or
@@ -254,7 +254,7 @@ export function WalletConnectButton({
 
                 {wallets.length > 0 ? (
                   <div className="space-y-2">
-                    <div className="text-xs font-semibold text-[#6B665E]">
+                    <div className="text-xs font-semibold text-[#5C647D]">
                       Detected Browser Wallets ({wallets.length})
                     </div>
                     {wallets.map((w) => {
@@ -265,7 +265,7 @@ export function WalletConnectButton({
                           type="button"
                           disabled={Boolean(connectingId)}
                           onClick={() => void handleSelectWallet(w)}
-                          className="w-full flex items-center justify-between gap-3 rounded-xl border border-[#E6E3DC] bg-[#FAF9F6] px-4 py-3 text-left hover:border-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-60 transition"
+                          className="w-full flex items-center justify-between gap-3 rounded-xl border border-[#E4E7F0] bg-[#F8F9FB] px-4 py-3 text-left hover:border-[#4F5BFF] hover:bg-[#EEF0FF] disabled:opacity-60 transition"
                         >
                           <div className="flex items-center gap-3">
                             {w.iconDataUrl ? (
@@ -273,33 +273,33 @@ export function WalletConnectButton({
                               <img
                                 src={w.iconDataUrl}
                                 alt={w.name}
-                                className="h-7 w-7 rounded-lg border border-[#E6E3DC] bg-white object-contain"
+                                className="h-7 w-7 rounded-lg border border-[#E4E7F0] bg-white object-contain"
                               />
                             ) : (
-                              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F0FDFA] text-[#0F766E]">
+                              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EEF0FF] text-[#4F5BFF]">
                                 <Wallet className="h-4 w-4" />
                               </div>
                             )}
                             <div>
-                              <div className="text-sm font-bold text-[#1C1917]">
+                              <div className="text-sm font-bold text-[#111526]">
                                 {w.name}
                               </div>
-                              <div className="text-xs text-[#6B665E]">
+                              <div className="text-xs text-[#5C647D]">
                                 Read public address (no signature)
                               </div>
                             </div>
                           </div>
                           {busy ? (
-                            <Loader2 className="h-4 w-4 animate-spin text-[#0F766E]" />
+                            <Loader2 className="h-4 w-4 animate-spin text-[#4F5BFF]" />
                           ) : (
-                            <CheckCircle2 className="h-4 w-4 text-[#D6D3CB]" />
+                            <CheckCircle2 className="h-4 w-4 text-[#D5D9E6]" />
                           )}
                         </button>
                       );
                     })}
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-[#E6E3DC] bg-[#FAF9F6] px-4 py-3 text-xs text-[#6B665E]">
+                  <div className="rounded-xl border border-[#E4E7F0] bg-[#F8F9FB] px-4 py-3 text-xs text-[#5C647D]">
                     No browser wallet extension detected (Phantom, Solflare, or
                     Backpack). You can still link any Solana public address read-only
                     below.
@@ -308,11 +308,11 @@ export function WalletConnectButton({
 
                 <form
                   onSubmit={handleManualLink}
-                  className="border-t border-[#E6E3DC] pt-3.5 space-y-2"
+                  className="border-t border-[#E4E7F0] pt-3.5 space-y-2"
                 >
                   <label
                     htmlFor="manual-readonly-wallet"
-                    className="block text-xs font-semibold text-[#57534E]"
+                    className="block text-xs font-semibold text-[#474F66]"
                   >
                     Or paste a public Solana address (Read-Only)
                   </label>
@@ -326,12 +326,12 @@ export function WalletConnectButton({
                         setConnectError(null);
                       }}
                       placeholder="Paste Solana public key..."
-                      className="flex-1 rounded-lg border border-[#D6D3CB] bg-[#FAF9F6] px-3 py-2 font-mono text-xs text-[#1C1917] placeholder:text-[#6B665E]/70 focus:border-[#0F766E] focus:bg-white focus:outline-none"
+                      className="flex-1 rounded-lg border border-[#D5D9E6] bg-[#F8F9FB] px-3 py-2 font-mono text-xs text-[#111526] placeholder:text-[#5C647D]/70 focus:border-[#4F5BFF] focus:bg-white focus:outline-none"
                     />
                     <button
                       type="submit"
                       disabled={!manualAddress.trim()}
-                      className="rounded-lg bg-[#0F766E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0D655E] disabled:opacity-50 transition"
+                      className="rounded-lg bg-[#4F5BFF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3E4AE8] disabled:opacity-50 transition"
                     >
                       Link &amp; Audit
                     </button>

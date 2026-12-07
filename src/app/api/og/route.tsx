@@ -81,11 +81,11 @@ export function GET(request: NextRequest) {
             display: "flex",
             flexDirection: "column",
             justifyContent: "space-between",
-            backgroundColor: "#1C1917",
+            backgroundColor: "#111526",
             backgroundImage:
-              "radial-gradient(circle at 86% 18%, rgba(15, 118, 110, 0.30), transparent 56%)",
+              "radial-gradient(circle at 86% 18%, rgba(79, 91, 255, 0.30), transparent 56%)",
             padding: "52px 60px",
-            color: "#FAF9F6",
+            color: "#FFFFFF",
             fontFamily: "sans-serif",
           }}
         >
@@ -119,7 +119,7 @@ export function GET(request: NextRequest) {
               style={{
                 display: "flex",
                 borderRadius: "999px",
-                border: "1px solid rgba(214, 211, 203, 0.25)",
+                border: "1px solid rgba(199, 206, 236, 0.25)",
                 backgroundColor: toneBg,
                 padding: "8px 18px",
                 fontSize: "16px",
@@ -152,7 +152,7 @@ export function GET(request: NextRequest) {
               style={{
                 display: "flex",
                 fontSize: "22px",
-                color: "#D6D3CB",
+                color: "#C7CEEC",
                 lineHeight: 1.4,
               }}
             >
@@ -176,13 +176,13 @@ export function GET(request: NextRequest) {
                 flexDirection: "column",
                 flex: 1,
                 borderRadius: "18px",
-                backgroundColor: "#262320",
+                backgroundColor: "#181D34",
                 border: "1px solid rgba(255,255,255,0.12)",
                 padding: "20px 24px",
                 gap: "8px",
               }}
             >
-              <span style={{ fontSize: "14px", color: "#A8A29E" }}>
+              <span style={{ fontSize: "14px", color: "#9BA5CC" }}>
                 MODELED +30s DRAG
               </span>
               <span style={{ fontSize: "30px", fontWeight: 800, color: toneColor }}>
@@ -195,13 +195,13 @@ export function GET(request: NextRequest) {
                 flexDirection: "column",
                 flex: 1,
                 borderRadius: "18px",
-                backgroundColor: "#262320",
+                backgroundColor: "#181D34",
                 border: "1px solid rgba(255,255,255,0.12)",
                 padding: "20px 24px",
                 gap: "8px",
               }}
             >
-              <span style={{ fontSize: "14px", color: "#A8A29E" }}>
+              <span style={{ fontSize: "14px", color: "#9BA5CC" }}>
                 1m POOL FLOW (EX-WALLET)
               </span>
               <span style={{ fontSize: "30px", fontWeight: 800 }}>
@@ -217,19 +217,19 @@ export function GET(request: NextRequest) {
                 flexDirection: "column",
                 flex: 1,
                 borderRadius: "18px",
-                backgroundColor: "#262320",
+                backgroundColor: "#181D34",
                 border: "1px solid rgba(255,255,255,0.12)",
                 padding: "20px 24px",
                 gap: "8px",
               }}
             >
-              <span style={{ fontSize: "14px", color: "#A8A29E" }}>
+              <span style={{ fontSize: "14px", color: "#9BA5CC" }}>
                 {snapLabel ? "VERIFIED SNAPSHOT" : "LIVE RISK DESK"}
               </span>
-              <span style={{ fontSize: "20px", fontWeight: 700, color: "#FAF9F6" }}>
+              <span style={{ fontSize: "20px", fontWeight: 700, color: "#E2E8F0" }}>
                 {snapLabel ? `as of ${snapLabel}` : "Run live audit on open"}
               </span>
-              <span style={{ fontSize: "13px", color: "#A8A29E" }}>
+              <span style={{ fontSize: "13px", color: "#9BA5CC" }}>
                 Data by CoinGecko API
               </span>
             </div>
@@ -251,11 +251,11 @@ export function GET(request: NextRequest) {
             display: "flex",
             flexDirection: "column",
             justifyContent: "space-between",
-            backgroundColor: "#1C1917",
+            backgroundColor: "#111526",
             backgroundImage:
-              "radial-gradient(circle at 86% 18%, rgba(15, 118, 110, 0.30), transparent 56%)",
+              "radial-gradient(circle at 86% 18%, rgba(79, 91, 255, 0.30), transparent 56%)",
             padding: "52px 60px",
-            color: "#FAF9F6",
+            color: "#FFFFFF",
             fontFamily: "sans-serif",
           }}
         >
@@ -279,7 +279,7 @@ export function GET(request: NextRequest) {
                 Parallax · Token &amp; xStocks Desk
               </span>
             </div>
-            <span style={{ fontSize: "18px", fontWeight: 700, color: "#5EEAD4" }}>
+            <span style={{ fontSize: "18px", fontWeight: 700, color: "#6EE7B7" }}>
               {formatTokenPriceUsd(tAudit.priceUsd)}
             </span>
           </div>
@@ -288,7 +288,7 @@ export function GET(request: NextRequest) {
             <span style={{ fontSize: "48px", fontWeight: 800 }}>
               {formatTicker(tAudit.symbol)} · {tAudit.name}
             </span>
-            <span style={{ fontSize: "22px", color: "#D6D3CB" }}>
+            <span style={{ fontSize: "22px", color: "#C7CEEC" }}>
               {tAudit.uncopyablePct}% non-human Top-20 PnL across {tAudit.totalTradersAnalyzed} top traders ({tAudit.humanCount} human-paced)
             </span>
           </div>
@@ -298,7 +298,7 @@ export function GET(request: NextRequest) {
               display: "flex",
               justifyContent: "space-between",
               fontSize: "18px",
-              color: "#A8A29E",
+              color: "#9BA5CC",
             }}
           >
             <span>Pool LP {formatCompactUsd(tAudit.safety.poolReserveUsd)}</span>
@@ -322,11 +322,11 @@ export function GET(request: NextRequest) {
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          backgroundColor: "#1C1917",
+          backgroundColor: "#111526",
           backgroundImage:
-            "radial-gradient(circle at 86% 18%, rgba(15, 118, 110, 0.28), transparent 55%)",
+            "radial-gradient(circle at 86% 18%, rgba(79, 91, 255, 0.28), transparent 55%)",
           padding: "52px 60px",
-          color: "#FAF9F6",
+          color: "#FFFFFF",
           fontFamily: "sans-serif",
         }}
       >
@@ -352,12 +352,12 @@ export function GET(request: NextRequest) {
             style={{
               display: "flex",
               borderRadius: "999px",
-              border: "1px solid rgba(94, 234, 212, 0.35)",
-              backgroundColor: "rgba(15, 118, 110, 0.22)",
+              border: "1px solid rgba(52, 211, 153, 0.35)",
+              backgroundColor: "rgba(52, 211, 153, 0.12)",
               padding: "8px 16px",
               fontSize: "15px",
               fontWeight: 700,
-              color: "#5EEAD4",
+              color: "#6EE7B7",
             }}
           >
             Pre-Trade &amp; Pre-Copy Risk Desk
@@ -376,7 +376,7 @@ export function GET(request: NextRequest) {
           >
             Audit Solana Wallets Before You Copy
           </div>
-          <div style={{ display: "flex", fontSize: "20px", color: "#D6D3CB" }}>
+          <div style={{ display: "flex", fontSize: "20px", color: "#C7CEEC" }}>
             Copy-delay forensics, relayer unmasking, 1m pool flow guards, tick fills, and live Jupiter quotes across tokens and xStocks.
           </div>
         </div>
@@ -387,7 +387,7 @@ export function GET(request: NextRequest) {
             justifyContent: "space-between",
             fontSize: "16px",
             fontWeight: 700,
-            color: "#A8A29E",
+            color: "#9BA5CC",
           }}
         >
           <span>Read-Only · Zero Signing</span>

@@ -7,7 +7,7 @@ export function ParallaxLogo({ size = 36, className = "" }: ParallaxLogoProps) {
   return (
     /* eslint-disable-next-line @next/next/no-img-element */
     <img
-      src="/parallax-logo.png?v=3"
+      src="/parallax-logo.png?v=4"
       alt="Parallax"
       width={size}
       height={size}

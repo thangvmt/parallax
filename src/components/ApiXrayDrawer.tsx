@@ -15,18 +15,18 @@ export function ApiXrayDrawer({ open, onClose, traces }: ApiXrayDrawerProps) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[#1C1917]/35 backdrop-blur-[2px]">
-      <div className="flex h-full w-full max-w-lg flex-col bg-white shadow-2xl border-l border-[#E6E3DC]">
-        <div className="flex items-center justify-between border-b border-[#E6E3DC] px-6 py-4">
+    <div className="fixed inset-0 z-50 flex justify-end bg-[#111526]/35 backdrop-blur-[2px]">
+      <div className="flex h-full w-full max-w-lg flex-col bg-white shadow-2xl border-l border-[#E4E7F0]">
+        <div className="flex items-center justify-between border-b border-[#E4E7F0] px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#F0FDFA] border border-[#99F6E4] text-[#0F766E]">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#EEF0FF] border border-[#C7CEFF] text-[#4F5BFF]">
               <Radar className="h-4 w-4" />
             </span>
             <div>
-              <h2 className="text-sm font-bold text-[#1C1917]">
+              <h2 className="text-sm font-bold text-[#111526]">
                 CoinGecko, Jupiter &amp; Solana RPC Trace
               </h2>
-              <p className="text-xs text-[#6B665E]">
+              <p className="text-xs text-[#5C647D]">
                 Every recorded or live endpoint powering this view
               </p>
             </div>
@@ -34,7 +34,7 @@ export function ApiXrayDrawer({ open, onClose, traces }: ApiXrayDrawerProps) {
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[#6B665E] hover:bg-[#F3F1EC] hover:text-[#1C1917]"
+            className="rounded-lg p-1.5 text-[#5C647D] hover:bg-[#F1F3F8] hover:text-[#111526]"
             aria-label="Close API X-Ray drawer"
           >
             <X className="h-4 w-4" />
@@ -43,7 +43,7 @@ export function ApiXrayDrawer({ open, onClose, traces }: ApiXrayDrawerProps) {
 
         <div className="flex-1 overflow-y-auto p-6 space-y-3">
           {traces.length === 0 ? (
-            <p className="text-sm text-[#6B665E]">
+            <p className="text-sm text-[#5C647D]">
               Run any token or wallet audit to inspect live CoinGecko Analyst
               API requests and timings.
             </p>
@@ -51,10 +51,10 @@ export function ApiXrayDrawer({ open, onClose, traces }: ApiXrayDrawerProps) {
             traces.map((trace, idx) => (
               <div
                 key={`${trace.endpoint}-${idx}`}
-                className="rounded-xl border border-[#E6E3DC] bg-[#FAF9F6] p-4 space-y-2"
+                className="rounded-xl border border-[#E4E7F0] bg-[#F8F9FB] p-4 space-y-2"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#1C1917]">
+                  <span className="text-xs font-bold text-[#111526]">
                     {trace.label}
                   </span>
                   <div className="flex items-center gap-2">
@@ -71,13 +71,13 @@ export function ApiXrayDrawer({ open, onClose, traces }: ApiXrayDrawerProps) {
                       href={trace.docsUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F766E] hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#4F5BFF] hover:underline"
                     >
                       Docs <ExternalLink className="h-3 w-3" />
                     </a>
                   </div>
                 </div>
-                <div className="rounded-lg border border-[#E6E3DC] bg-white px-3 py-2 font-mono text-xs text-[#1C1917] break-all">
+                <div className="rounded-lg border border-[#E4E7F0] bg-white px-3 py-2 font-mono text-xs text-[#111526] break-all">
                   {trace.endpoint.startsWith("GET ") ||
                   trace.endpoint.startsWith("POST ")
                     ? trace.endpoint
@@ -91,9 +91,9 @@ export function ApiXrayDrawer({ open, onClose, traces }: ApiXrayDrawerProps) {
           )}
         </div>
 
-        <div className="border-t border-[#E6E3DC] bg-[#F3F1EC] px-6 py-3 text-xs text-[#57534E] flex items-center justify-between">
+        <div className="border-t border-[#E4E7F0] bg-[#F1F3F8] px-6 py-3 text-xs text-[#474F66] flex items-center justify-between">
           <span>
-            <strong className="text-[#1C1917]">Data by CoinGecko API</strong>{" "}
+            <strong className="text-[#111526]">Data by CoinGecko API</strong>{" "}
             (Analyst Plan)
           </span>
           <span>Server-only proxy</span>

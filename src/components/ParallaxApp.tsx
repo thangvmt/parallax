@@ -1156,23 +1156,23 @@ export function ParallaxApp({
     searchQueryDone.toLowerCase() === activeCleanQ.toLowerCase();
 
   const searchDropdownNode = !searchOpen ? null : !isSearchFresh && searchLoading ? (
-    <div className="absolute left-0 right-0 z-40 mt-2 rounded-xl border border-[#E6E3DC] bg-white shadow-lg px-4 py-3 text-xs text-[#6B665E] flex items-center gap-2">
-      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0F766E]" />
+    <div className="absolute left-0 right-0 z-40 mt-2 rounded-xl border border-[#E4E7F0] bg-white shadow-lg px-4 py-3 text-xs text-[#5C647D] flex items-center gap-2">
+      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#4F5BFF]" />
       Searching Solana mint candidates on CoinGecko...
     </div>
   ) : !isSearchFresh ? null : (
-    <div className="absolute left-0 right-0 z-40 mt-2 rounded-xl border border-[#E6E3DC] bg-white text-[#1C1917] shadow-lg overflow-hidden">
+    <div className="absolute left-0 right-0 z-40 mt-2 rounded-xl border border-[#E4E7F0] bg-white text-[#111526] shadow-lg overflow-hidden">
       {searchResults.length === 0 ? (
-        <div className="px-4 py-3 text-xs text-[#6B665E]">
+        <div className="px-4 py-3 text-xs text-[#5C647D]">
           No Solana mints matched{" "}
-          <span className="font-mono font-bold text-[#1C1917]">
+          <span className="font-mono font-bold text-[#111526]">
             {inputAddress.trim()}
           </span>{" "}
           on CoinGecko (Solana tokens only).
         </div>
       ) : (
         <div>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6E3DC] bg-[#FAF9F6] px-4 py-2 text-xs font-semibold text-[#6B665E]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7F0] bg-[#F8F9FB] px-4 py-2 text-xs font-semibold text-[#5C647D]">
             <span>Solana Mint Candidates ({searchResults.length})</span>
             {searchResults.length > 1 ? (
               <span className="text-[#B45309]">
@@ -1180,7 +1180,7 @@ export function ParallaxApp({
               </span>
             ) : null}
           </div>
-          <ul className="max-h-80 overflow-y-auto divide-y divide-[#E6E3DC]">
+          <ul className="max-h-80 overflow-y-auto divide-y divide-[#E4E7F0]">
             {searchResults.map((item) => {
               const img = sanitizeImageUrl(item.imageUrl);
               const showImg = Boolean(img && !brokenImages[item.tokenAddress]);
@@ -1193,7 +1193,7 @@ export function ParallaxApp({
                       setSearchHint(null);
                       void executeAudit("token", item.tokenAddress, true);
                     }}
-                    className="w-full px-4 py-2.5 text-left hover:bg-[#FAF9F6] transition flex items-center justify-between gap-3 tabular-nums"
+                    className="w-full px-4 py-2.5 text-left hover:bg-[#F8F9FB] transition flex items-center justify-between gap-3 tabular-nums"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       {showImg ? (
@@ -1208,26 +1208,26 @@ export function ParallaxApp({
                               [item.tokenAddress]: true,
                             }))
                           }
-                          className="h-7 w-7 rounded-lg border border-[#E6E3DC] object-cover shrink-0 bg-[#F3F1EC]"
+                          className="h-7 w-7 rounded-lg border border-[#E4E7F0] object-cover shrink-0 bg-[#F1F3F8]"
                         />
                       ) : (
-                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#F0FDFA] text-xs font-bold text-[#0F766E] uppercase">
+                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EEF0FF] text-xs font-bold text-[#4F5BFF] uppercase">
                           {item.symbol.slice(0, 2)}
                         </div>
                       )}
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-bold text-xs text-[#1C1917]">
+                          <span className="font-bold text-xs text-[#111526]">
                             {formatTicker(item.symbol)}
                           </span>
-                          <span className="truncate text-xs text-[#6B665E] max-w-[160px]">
+                          <span className="truncate text-xs text-[#5C647D] max-w-[160px]">
                             {item.name}
                           </span>
-                          <span className="rounded bg-[#F3F1EC] px-1.5 py-0.5 font-mono text-xs text-[#6B665E]">
+                          <span className="rounded bg-[#F1F3F8] px-1.5 py-0.5 font-mono text-xs text-[#5C647D]">
                             {item.dex}
                           </span>
                           {item.verifiedAssetLabel ? (
-                            <span className="rounded-md bg-[#F0FDFA] border border-[#99F6E4] px-1.5 py-0.5 text-xs font-semibold text-[#0F766E]">
+                            <span className="rounded-md bg-[#EEF0FF] border border-[#C7CEFF] px-1.5 py-0.5 text-xs font-semibold text-[#4F5BFF]">
                               {item.verifiedAssetLabel}
                             </span>
                           ) : null}
@@ -1237,17 +1237,17 @@ export function ParallaxApp({
                             </span>
                           ) : null}
                         </div>
-                        <div className="font-mono text-xs text-[#6B665E]">
+                        <div className="font-mono text-xs text-[#5C647D]">
                           {item.tokenAddress.slice(0, 6)}...
                           {item.tokenAddress.slice(-6)}
                         </div>
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="text-xs font-bold text-[#1C1917]">
+                      <div className="text-xs font-bold text-[#111526]">
                         LP {formatCompactUsd(item.reserveUsd)}
                       </div>
-                      <div className="text-xs text-[#6B665E]">
+                      <div className="text-xs text-[#5C647D]">
                         Vol {formatCompactUsd(item.h24VolumeUsd)}
                       </div>
                     </div>
@@ -1295,7 +1295,7 @@ export function ParallaxApp({
             className="flex items-center gap-2 text-left group"
           >
             <ParallaxLogo size={28} />
-            <span className="text-sm font-bold tracking-tight text-[#1C1917]">
+            <span className="text-sm font-bold tracking-tight text-[#111526]">
               Parallax
             </span>
           </button>
@@ -1304,7 +1304,7 @@ export function ParallaxApp({
               type="button"
               onClick={() => setMobileNavOpen(false)}
               aria-label="Close navigation menu"
-              className="rounded-lg p-1 text-[#6B665E] hover:bg-black/5 hover:text-[#1C1917]"
+              className="rounded-lg p-1 text-[#5C647D] hover:bg-black/5 hover:text-[#111526]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -1314,7 +1314,7 @@ export function ParallaxApp({
               onClick={() => setSidebarOpen(false)}
               title="Collapse sidebar"
               aria-label="Collapse sidebar"
-              className="rounded-lg p-1 text-[#6B665E] hover:bg-black/5 hover:text-[#1C1917] transition"
+              className="rounded-lg p-1 text-[#5C647D] hover:bg-black/5 hover:text-[#111526] transition"
             >
               <PanelLeft className="h-4 w-4" />
             </button>
@@ -1328,7 +1328,7 @@ export function ParallaxApp({
             setMobileNavOpen(false);
             setTimeout(() => searchInputRef.current?.focus(), 60);
           }}
-          className="w-full inline-flex items-center gap-2 rounded-lg border border-[#D6D3CB] bg-white px-3 py-2 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E] transition"
+          className="w-full inline-flex items-center gap-2 rounded-lg border border-[#D5D9E6] bg-white px-3 py-2 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
         >
           <Plus className="h-3.5 w-3.5" />
           New Wallet Audit
@@ -1354,13 +1354,13 @@ export function ParallaxApp({
                 aria-current={active ? "page" : undefined}
                 className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-left text-xs transition ${
                   active
-                    ? "bg-white border border-[#E6E3DC] font-semibold text-[#1C1917]"
-                    : "border border-transparent text-[#57534E] hover:bg-white/70 hover:text-[#1C1917]"
+                    ? "bg-white border border-[#E4E7F0] font-semibold text-[#111526]"
+                    : "border border-transparent text-[#474F66] hover:bg-white/70 hover:text-[#111526]"
                 }`}
               >
                 <Icon
                   className={`h-3.5 w-3.5 shrink-0 ${
-                    active ? "text-[#0F766E]" : "text-[#6B665E]"
+                    active ? "text-[#4F5BFF]" : "text-[#5C647D]"
                   }`}
                 />
                 <span className="truncate">{item.label}</span>
@@ -1369,8 +1369,8 @@ export function ParallaxApp({
           })}
         </nav>
 
-        <div className="space-y-1.5 pt-3 border-t border-[#E6E3DC]">
-          <div className="px-2 text-xs font-medium text-[#6B665E]">
+        <div className="space-y-1.5 pt-3 border-t border-[#E4E7F0]">
+          <div className="px-2 text-xs font-medium text-[#5C647D]">
             Pinned Cases
           </div>
           {defaultShowdownAddrs.map((addr) => {
@@ -1379,7 +1379,7 @@ export function ParallaxApp({
             const active = tab === "wallet" && walletAudit?.walletAddress === addr;
             const scoreToneCls =
               score !== null && score >= 70
-                ? "text-[#0F766E]"
+                ? "text-[#059669]"
                 : score !== null && score >= 45
                   ? "text-[#B45309]"
                   : "text-[#BE123C]";
@@ -1390,8 +1390,8 @@ export function ParallaxApp({
                 onClick={() => openWalletFromOverview(addr, { preferSnapshot: true })}
                 className={`w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs transition tabular-nums ${
                   active
-                    ? "bg-white border border-[#E6E3DC] font-semibold text-[#1C1917]"
-                    : "border border-transparent text-[#57534E] hover:bg-white/70 hover:text-[#1C1917]"
+                    ? "bg-white border border-[#E4E7F0] font-semibold text-[#111526]"
+                    : "border border-transparent text-[#474F66] hover:bg-white/70 hover:text-[#111526]"
                 }`}
               >
                 <span className="font-mono truncate">
@@ -1406,8 +1406,8 @@ export function ParallaxApp({
         </div>
       </div>
 
-      <div className="pt-3 border-t border-[#E6E3DC] flex items-center justify-between px-1 text-xs text-[#6B665E]">
-        <Link href="/method" className="hover:text-[#1C1917] hover:underline">
+      <div className="pt-3 border-t border-[#E4E7F0] flex items-center justify-between px-1 text-xs text-[#5C647D]">
+        <Link href="/method" className="hover:text-[#111526] hover:underline">
           Methodology
         </Link>
         <button
@@ -1416,7 +1416,7 @@ export function ParallaxApp({
             setXrayOpen(true);
             setMobileNavOpen(false);
           }}
-          className="hover:text-[#1C1917] hover:underline"
+          className="hover:text-[#111526] hover:underline"
         >
           Trace ({xrayTraces.length})
         </button>
@@ -1425,10 +1425,10 @@ export function ParallaxApp({
   );
 
   return (
-    <div className="min-h-screen flex bg-[#FAF9F6] text-[#1C1917]">
+    <div className="min-h-screen flex bg-[#F8F9FB] text-[#111526]">
       {/* Desktop Warm Editorial Left Sidebar */}
       {sidebarOpen ? (
-        <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-[#E6E3DC] bg-[#F3F1EC] sticky top-0 h-screen">
+        <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-[#E4E7F0] bg-[#F1F3F8] sticky top-0 h-screen">
           {renderSidebarContent(false)}
         </aside>
       ) : null}
@@ -1436,14 +1436,14 @@ export function ParallaxApp({
       {/* Mobile Navigation Drawer */}
       {mobileNavOpen ? (
         <div
-          className="fixed inset-0 z-50 flex md:hidden bg-[#1C1917]/35 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex md:hidden bg-[#111526]/35 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-label="Mobile navigation"
           onClick={() => setMobileNavOpen(false)}
         >
           <aside
-            className="w-72 max-w-[82vw] h-full bg-[#F3F1EC] border-r border-[#E6E3DC] flex flex-col"
+            className="w-72 max-w-[82vw] h-full bg-[#F1F3F8] border-r border-[#E4E7F0] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             {renderSidebarContent(true)}
@@ -1454,14 +1454,14 @@ export function ParallaxApp({
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Clean Single-Row Top Bar (No Solana Mainnet Pill, No API Trace) */}
-        <header className="sticky top-0 z-30 h-14 border-b border-[#E6E3DC] bg-[#FAF9F6]/95 backdrop-blur-sm">
+        <header className="sticky top-0 z-30 h-14 border-b border-[#E4E7F0] bg-[#F8F9FB]/95 backdrop-blur-sm">
           <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(true)}
                 aria-label="Open menu"
-                className="inline-flex md:hidden items-center justify-center rounded-lg border border-[#D6D3CB] bg-white p-1.5 text-[#1C1917] hover:border-[#0F766E]"
+                className="inline-flex md:hidden items-center justify-center rounded-lg border border-[#D5D9E6] bg-white p-1.5 text-[#111526] hover:border-[#4F5BFF]"
               >
                 <Menu className="h-4 w-4" />
               </button>
@@ -1472,7 +1472,7 @@ export function ParallaxApp({
                   onClick={() => setSidebarOpen(true)}
                   title="Expand sidebar"
                   aria-label="Expand sidebar"
-                  className="hidden md:inline-flex items-center justify-center rounded-lg border border-[#D6D3CB] bg-white p-1.5 text-[#6B665E] hover:border-[#0F766E] hover:text-[#1C1917] transition"
+                  className="hidden md:inline-flex items-center justify-center rounded-lg border border-[#D5D9E6] bg-white p-1.5 text-[#5C647D] hover:border-[#4F5BFF] hover:text-[#111526] transition"
                 >
                   <PanelLeft className="h-4 w-4" />
                 </button>
@@ -1486,7 +1486,7 @@ export function ParallaxApp({
                 }`}
               >
                 <ParallaxLogo size={26} />
-                <span className="text-sm font-bold tracking-tight text-[#1C1917]">
+                <span className="text-sm font-bold tracking-tight text-[#111526]">
                   Parallax
                 </span>
               </button>
@@ -1495,12 +1495,12 @@ export function ParallaxApp({
                 <div ref={searchContainerRef} className="relative flex-1 max-w-md hidden sm:block">
                   <form
                     onSubmit={handleSearchSubmit}
-                    className="flex items-center gap-2 rounded-lg border border-[#D6D3CB] bg-white px-2.5 py-1 focus-within:border-[#0F766E] transition"
+                    className="flex items-center gap-2 rounded-lg border border-[#D5D9E6] bg-white px-2.5 py-1 focus-within:border-[#4F5BFF] transition"
                   >
                     {searchLoading ? (
-                      <Loader2 className="h-3.5 w-3.5 text-[#0F766E] shrink-0 animate-spin" />
+                      <Loader2 className="h-3.5 w-3.5 text-[#4F5BFF] shrink-0 animate-spin" />
                     ) : (
-                      <Search className="h-3.5 w-3.5 text-[#6B665E] shrink-0" />
+                      <Search className="h-3.5 w-3.5 text-[#5C647D] shrink-0" />
                     )}
                     <input
                       ref={searchInputRef}
@@ -1510,12 +1510,12 @@ export function ParallaxApp({
                       onFocus={handleInputFocus}
                       aria-label="Search Solana wallet, .sol domain, or token"
                       placeholder="Audit wallet, .sol domain, or token..."
-                      className="w-full bg-transparent font-mono text-xs text-[#1C1917] placeholder:text-[#6B665E]/70 focus:outline-none"
+                      className="w-full bg-transparent font-mono text-xs text-[#111526] placeholder:text-[#5C647D]/70 focus:outline-none"
                     />
                     <button
                       type="submit"
                       disabled={loading || !inputAddress.trim()}
-                      className="rounded-md bg-[#0F766E] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#0D655E] disabled:opacity-45 transition shrink-0"
+                      className="rounded-md bg-[#4F5BFF] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#3E4AE8] disabled:opacity-45 transition shrink-0"
                     >
                       Audit
                     </button>
@@ -1549,7 +1549,7 @@ export function ParallaxApp({
           {tab === "token" && trending.length > 0 ? (
             <div className="relative">
               <div className="flex items-center gap-1.5 overflow-x-auto pr-10 pb-0.5 scrollbar-none">
-                <span className="inline-flex items-center gap-1 shrink-0 text-xs font-semibold text-[#6B665E] mr-1">
+                <span className="inline-flex items-center gap-1 shrink-0 text-xs font-semibold text-[#5C647D] mr-1">
                   <Flame className="h-3.5 w-3.5 text-orange-500" /> Trending:
                 </span>
                 {trending.map((item) => {
@@ -1563,12 +1563,12 @@ export function ParallaxApp({
                       onClick={() => void executeAudit("token", item.tokenAddress)}
                       className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition tabular-nums ${
                         active
-                          ? "border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]"
-                          : "border-[#E6E3DC] bg-white text-[#1C1917] hover:border-[#0F766E]"
+                          ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
+                          : "border-[#E4E7F0] bg-white text-[#111526] hover:border-[#4F5BFF]"
                       }`}
                     >
                       <span>{formatTicker(item.symbol)}</span>
-                      <span className="text-xs font-normal text-[#6B665E]">
+                      <span className="text-xs font-normal text-[#5C647D]">
                         Vol {formatCompactUsd(item.h24VolumeUsd)}
                       </span>
                     </button>
@@ -1577,29 +1577,29 @@ export function ParallaxApp({
               </div>
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-[#FAF9F6] via-[#FAF9F6]/85 to-transparent"
+                className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-[#F8F9FB] via-[#F8F9FB]/85 to-transparent"
               />
             </div>
           ) : null}
 
           {/* Queued Compare Selection Strip */}
           {compareQueue.length > 0 && tab !== "compare" ? (
-            <div className="rounded-xl border border-[#E6E3DC] bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="rounded-xl border border-[#E4E7F0] bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="inline-flex items-center gap-1 font-semibold text-[#0F766E]">
+                <span className="inline-flex items-center gap-1 font-semibold text-[#4F5BFF]">
                   <Scale className="h-3.5 w-3.5" /> Compare Queue ({compareQueue.length}/3):
                 </span>
                 {compareQueue.map((addr) => (
                   <span
                     key={addr}
-                    className="inline-flex items-center gap-1 rounded-md border border-[#E6E3DC] bg-[#FAF9F6] px-2 py-0.5 font-mono text-xs font-medium text-[#1C1917]"
+                    className="inline-flex items-center gap-1 rounded-md border border-[#E4E7F0] bg-[#F8F9FB] px-2 py-0.5 font-mono text-xs font-medium text-[#111526]"
                   >
                     {addr.slice(0, 5)}...{addr.slice(-4)}
                     <button
                       type="button"
                       onClick={() => toggleCompareWallet(addr)}
                       aria-label={`Remove ${addr} from compare queue`}
-                      className="text-[#6B665E] hover:text-[#BE123C]"
+                      className="text-[#5C647D] hover:text-[#BE123C]"
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -1610,14 +1610,14 @@ export function ParallaxApp({
                 <button
                   type="button"
                   onClick={() => setCompareQueue([])}
-                  className="text-xs font-medium text-[#6B665E] hover:text-[#1C1917] px-2 py-1"
+                  className="text-xs font-medium text-[#5C647D] hover:text-[#111526] px-2 py-1"
                 >
                   Clear
                 </button>
                 <button
                   type="button"
                   onClick={() => openCompareWith(compareQueue)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#0F766E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0D655E] transition"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#4F5BFF] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#3E4AE8] transition"
                 >
                   Compare Selected ({compareQueue.length}/3) &rarr;
                 </button>
@@ -1627,9 +1627,9 @@ export function ParallaxApp({
 
           {/* Active Workspace */}
           {loading ? (
-            <div className="rounded-xl border border-[#E6E3DC] bg-white p-12 flex flex-col items-center justify-center gap-3 text-[#6B665E]">
-              <Loader2 className="h-7 w-7 animate-spin text-[#0F766E]" />
-              <p className="text-sm font-semibold text-[#1C1917]">
+            <div className="rounded-xl border border-[#E4E7F0] bg-white p-12 flex flex-col items-center justify-center gap-3 text-[#5C647D]">
+              <Loader2 className="h-7 w-7 animate-spin text-[#4F5BFF]" />
+              <p className="text-sm font-semibold text-[#111526]">
                 {demoMode
                   ? "Loading verified CoinGecko snapshot..."
                   : "Running live CoinGecko + Solana RPC pre-trade checks..."}
@@ -1642,21 +1642,21 @@ export function ParallaxApp({
                 <button
                   type="button"
                   onClick={() => void executeAudit("token", FEATURED_STONK_TOKEN)}
-                  className="rounded-lg bg-[#0F766E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0D655E] transition"
+                  className="rounded-lg bg-[#4F5BFF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3E4AE8] transition"
                 >
                   Check Coin: $STONK
                 </button>
                 <button
                   type="button"
                   onClick={() => openWalletFromOverview(FEATURED_HUMAN_WALLET, { preferSnapshot: true })}
-                  className="rounded-lg border border-[#D6D3CB] bg-white px-4 py-2 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E] transition"
+                  className="rounded-lg border border-[#D5D9E6] bg-white px-4 py-2 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF] transition"
                 >
                   Check Snapshot: Caution Wallet
                 </button>
                 <button
                   type="button"
                   onClick={() => switchTab("watchlist")}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D3CB] bg-white px-4 py-2 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E] transition"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D5D9E6] bg-white px-4 py-2 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF] transition"
                 >
                   <Users className="h-3.5 w-3.5" />
                   Browse Watchlist ({initialIndex.cleanHumanWallets.length})
@@ -1666,16 +1666,16 @@ export function ParallaxApp({
           ) : tab === "overview" ? (
             <div className="space-y-6">
               {/* Single Clean Hero (Above the fold with 3 Showdown cards) */}
-              <section className="rounded-xl border border-[#E6E3DC] bg-white p-5 sm:p-6 space-y-4">
+              <section className="rounded-xl border border-[#E4E7F0] bg-white p-5 sm:p-6 space-y-4">
                 <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
                   <div className="space-y-2 max-w-3xl">
-                    <h1 className="text-2xl sm:text-[28px] font-bold tracking-[-0.025em] leading-[1.2] text-[#1C1917]">
+                    <h1 className="text-2xl sm:text-[28px] font-bold tracking-[-0.025em] leading-[1.2] text-[#111526]">
                       <span className="text-[#BE123C] tabular-nums">
                         {overviewStats.memesUncopyablePnlPct.toFixed(1)}%
                       </span>{" "}
                       of top-20 memecoin profit went to wallets that fail copy checks.
                     </h1>
-                    <p className="text-sm text-[#6B665E] leading-relaxed">
+                    <p className="text-sm text-[#5C647D] leading-relaxed">
                       Pre-copy filter for Solana. Check delay drag, relayers, and pool size before you follow.
                     </p>
                   </div>
@@ -1688,7 +1688,7 @@ export function ParallaxApp({
                           preferSnapshot: true,
                         })
                       }
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0D655E] transition"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#4F5BFF] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#3E4AE8] transition"
                     >
                       Compare Side-by-Side
                       <ArrowRight className="h-3.5 w-3.5" />
@@ -1701,11 +1701,11 @@ export function ParallaxApp({
                     onSubmit={handleSearchSubmit}
                     className="flex flex-col sm:flex-row gap-2"
                   >
-                    <div className="relative flex-1 flex items-center rounded-lg border border-[#D6D3CB] bg-[#FAF9F6] focus-within:border-[#0F766E] focus-within:bg-white transition">
+                    <div className="relative flex-1 flex items-center rounded-lg border border-[#D5D9E6] bg-[#F8F9FB] focus-within:border-[#4F5BFF] focus-within:bg-white transition">
                       {searchLoading ? (
-                        <Loader2 className="h-4 w-4 text-[#0F766E] ml-3 shrink-0 animate-spin" />
+                        <Loader2 className="h-4 w-4 text-[#4F5BFF] ml-3 shrink-0 animate-spin" />
                       ) : (
-                        <Search className="h-4 w-4 text-[#6B665E] ml-3 shrink-0" />
+                        <Search className="h-4 w-4 text-[#5C647D] ml-3 shrink-0" />
                       )}
                       <input
                         ref={searchInputRef}
@@ -1718,13 +1718,13 @@ export function ParallaxApp({
                             ? "Paste a Solana wallet/mint, or search BONK, SPCXx..."
                             : "Paste a Solana wallet, .sol domain, mint, or search BONK, NVDAx..."
                         }
-                        className="w-full bg-transparent px-3 py-2.5 font-mono text-xs sm:text-sm text-[#1C1917] placeholder:text-[#6B665E]/70 focus:outline-none"
+                        className="w-full bg-transparent px-3 py-2.5 font-mono text-xs sm:text-sm text-[#111526] placeholder:text-[#5C647D]/70 focus:outline-none"
                       />
                     </div>
                     <button
                       type="submit"
                       disabled={loading || !inputAddress.trim()}
-                      className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#0F766E] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0D655E] disabled:opacity-50 transition shrink-0"
+                      className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#4F5BFF] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#3E4AE8] disabled:opacity-50 transition shrink-0"
                     >
                       {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Audit Wallet"}
                     </button>
@@ -1741,12 +1741,12 @@ export function ParallaxApp({
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[#6B665E]">Quick check:</span>
+                    <span className="text-[#5C647D]">Quick check:</span>
                     {connectedAddress ? (
                       <button
                         type="button"
                         onClick={() => void executeAudit("wallet", connectedAddress)}
-                        className="rounded-md border border-[#99F6E4] bg-[#F0FDFA] px-2.5 py-1 font-semibold text-[#0F766E] hover:bg-[#CCFBF1] transition"
+                        className="rounded-md border border-[#C7CEFF] bg-[#EEF0FF] px-2.5 py-1 font-semibold text-[#4F5BFF] hover:bg-[#E0E4FF] transition"
                       >
                         My Wallet
                       </button>
@@ -1754,7 +1754,7 @@ export function ParallaxApp({
                     <button
                       type="button"
                       onClick={() => void executeAudit("token", FEATURED_STONK_TOKEN)}
-                      className="rounded-md border border-[#E6E3DC] bg-[#FAF9F6] px-2.5 py-1 font-medium text-[#1C1917] hover:border-[#0F766E] transition"
+                      className="rounded-md border border-[#E4E7F0] bg-[#F8F9FB] px-2.5 py-1 font-medium text-[#111526] hover:border-[#4F5BFF] transition"
                     >
                       $STONK Pool
                     </button>
@@ -1768,14 +1768,14 @@ export function ParallaxApp({
                             : FEATURED_LIVE_EQUITY_TOKEN
                         )
                       }
-                      className="rounded-md border border-[#E6E3DC] bg-[#FAF9F6] px-2.5 py-1 font-medium text-[#1C1917] hover:border-[#0F766E] transition"
+                      className="rounded-md border border-[#E4E7F0] bg-[#F8F9FB] px-2.5 py-1 font-medium text-[#111526] hover:border-[#4F5BFF] transition"
                     >
                       {demoMode ? "$SPCXx Stock" : "$NVDAx Stock"}
                     </button>
                     <button
                       type="button"
                       onClick={() => switchTab("watchlist")}
-                      className="rounded-md border border-[#E6E3DC] bg-[#FAF9F6] px-2.5 py-1 font-medium text-[#1C1917] hover:border-[#0F766E] transition"
+                      className="rounded-md border border-[#E4E7F0] bg-[#F8F9FB] px-2.5 py-1 font-medium text-[#111526] hover:border-[#4F5BFF] transition"
                     >
                       Watchlist ({initialIndex.cleanHumanWallets.length})
                     </button>
@@ -1785,7 +1785,7 @@ export function ParallaxApp({
                     type="button"
                     onClick={() => setSampleDetailsOpen((prev) => !prev)}
                     aria-expanded={sampleDetailsOpen}
-                    className="inline-flex items-center gap-1 font-medium text-[#6B665E] hover:text-[#1C1917] hover:underline"
+                    className="inline-flex items-center gap-1 font-medium text-[#5C647D] hover:text-[#111526] hover:underline"
                   >
                     <span>
                       Dec 3 Sample ({overviewStats.memesCount} Memecoins)
@@ -1799,7 +1799,7 @@ export function ParallaxApp({
                 </div>
 
                 {sampleDetailsOpen ? (
-                  <div className="pt-3 border-t border-[#E6E3DC] text-xs text-[#6B665E] leading-relaxed tabular-nums">
+                  <div className="pt-3 border-t border-[#E4E7F0] text-xs text-[#5C647D] leading-relaxed tabular-nums">
                     Dec 3 snapshot ({initialIndex.meta.snapshotAt.slice(0, 10)}):{" "}
                     {overviewStats.memesUncopyablePnlPct.toFixed(1)}% of Top-20 PnL (
                     {overviewStats.memesUncopyableSlotPct.toFixed(1)}% of trader slots ·
@@ -1810,7 +1810,7 @@ export function ParallaxApp({
                     <button
                       type="button"
                       onClick={() => switchTab("log")}
-                      className="font-semibold text-[#0F766E] hover:underline"
+                      className="font-semibold text-[#4F5BFF] hover:underline"
                     >
                       Scan Log
                     </button>{" "}
@@ -1823,10 +1823,10 @@ export function ParallaxApp({
               {/* 3-Wallet Snapshot Showdown Above the Fold (0 CoinGecko calls) */}
               <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-base font-bold tracking-tight text-[#1C1917]">
+                  <h2 className="text-base font-bold tracking-tight text-[#111526]">
                     Snapshot Showdown
                   </h2>
-                  <span className="text-xs text-[#6B665E]">
+                  <span className="text-xs text-[#5C647D]">
                     Dec 3 verified cohort · 0 live CoinGecko calls
                   </span>
                 </div>
@@ -1862,7 +1862,7 @@ export function ParallaxApp({
                             badge: "Top Quality Survivor",
                             badgeCls:
                               "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]",
-                            scoreCls: "text-[#0F766E]",
+                            scoreCls: "text-[#059669]",
                             reason:
                               cap1000.status === "exceeds" &&
                               cap1000.shareOf1mVolPct !== null
@@ -1870,7 +1870,7 @@ export function ParallaxApp({
                                 : "Balanced human DEX cadence with positive Ex-Top1 PnL.",
                             cta: "Inspect #1 Survivor",
                             ctaCls:
-                              "bg-[#0F766E] text-white hover:bg-[#0D655E]",
+                              "bg-[#4F5BFF] text-white hover:bg-[#3E4AE8]",
                           }
                         : idx === 1
                           ? {
@@ -1882,7 +1882,7 @@ export function ParallaxApp({
                                 "Prior inbound transfers matched sold tokens (ZEC, TTWO, ANT). STONK accounts for 74% of positive PnL in the sampled top 30.",
                               cta: "Inspect Caution Wallet",
                               ctaCls:
-                                "border border-[#D6D3CB] bg-white text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E]",
+                                "border border-[#D5D9E6] bg-white text-[#111526] hover:border-[#4F5BFF] hover:text-[#4F5BFF]",
                             }
                           : {
                               badge: "Shared Relayer Trap",
@@ -1899,7 +1899,7 @@ export function ParallaxApp({
                     return (
                       <article
                         key={addr}
-                        className="rounded-xl border border-[#E6E3DC] bg-white p-5 flex flex-col justify-between gap-4 tabular-nums"
+                        className="rounded-xl border border-[#E4E7F0] bg-white p-5 flex flex-col justify-between gap-4 tabular-nums"
                       >
                         <div className="space-y-3">
                           <div className="flex items-center justify-between gap-2">
@@ -1908,7 +1908,7 @@ export function ParallaxApp({
                             >
                               {cardConfig.badge}
                             </span>
-                            <span className="font-mono text-xs text-[#6B665E]">
+                            <span className="font-mono text-xs text-[#5C647D]">
                               {addr.slice(0, 6)}...{addr.slice(-4)}
                             </span>
                           </div>
@@ -1917,17 +1917,17 @@ export function ParallaxApp({
                             <div>
                               <div className={`text-3xl font-bold tracking-tight ${cardConfig.scoreCls}`}>
                                 {score !== null ? score : "N/A"}
-                                <span className="text-sm font-normal text-[#6B665E]">
+                                <span className="text-sm font-normal text-[#5C647D]">
                                   /100
                                 </span>
                               </div>
-                              <div className="text-xs font-semibold text-[#1C1917] mt-0.5">
+                              <div className="text-xs font-semibold text-[#111526] mt-0.5">
                                 {snapAudit?.verdictLabel ?? "Snapshot Ready"}
                               </div>
                             </div>
 
                             <div className="text-right">
-                              <div className="text-xs text-[#6B665E]">
+                              <div className="text-xs text-[#5C647D]">
                                 +30s median drag
                               </div>
                               <div className="text-base font-bold text-[#BE123C]">
@@ -1937,18 +1937,18 @@ export function ParallaxApp({
                               </div>
                               {typeof preset30?.exactCandleCount === "number" &&
                               typeof preset30?.modeledCount === "number" ? (
-                                <div className="text-xs font-mono text-[#6B665E]">
+                                <div className="text-xs font-mono text-[#5C647D]">
                                   {preset30.exactCandleCount}/{preset30.modeledCount} exact
                                 </div>
                               ) : null}
                             </div>
                           </div>
 
-                          <div className="pt-3 border-t border-[#E6E3DC] text-xs space-y-1">
+                          <div className="pt-3 border-t border-[#E4E7F0] text-xs space-y-1">
                             {idx === 0 && maxOrder10 !== null ? (
-                              <div className="font-semibold text-[#1C1917]">
+                              <div className="font-semibold text-[#111526]">
                                 Max ~${maxOrder10}/order{" "}
-                                <span className="font-normal text-[#6B665E]">
+                                <span className="font-normal text-[#5C647D]">
                                   (10% of 1m flow
                                   {bucketStats && bucketStats.zeroExternalFlowBuckets > 0
                                     ? ` · ${bucketStats.zeroExternalFlowBuckets}/${bucketStats.bucketCount} zero-flow min`
@@ -1957,7 +1957,7 @@ export function ParallaxApp({
                                 </span>
                               </div>
                             ) : null}
-                            <p className="text-[#6B665E] leading-relaxed">
+                            <p className="text-[#5C647D] leading-relaxed">
                               {cardConfig.reason}
                             </p>
                           </div>
@@ -2061,15 +2061,15 @@ export function ParallaxApp({
               onOpenCompare={() => openCompareWith(compareQueue)}
             />
           ) : (
-            <div className="rounded-xl border border-[#E6E3DC] bg-white p-10 text-center space-y-3">
-              <p className="text-sm font-bold text-[#1C1917]">
+            <div className="rounded-xl border border-[#E4E7F0] bg-white p-10 text-center space-y-3">
+              <p className="text-sm font-bold text-[#111526]">
                 Paste any Solana token or wallet above, or pick an example to inspect it.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => void executeAudit("token", FEATURED_STONK_TOKEN)}
-                  className="rounded-lg bg-[#0F766E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0D655E] transition"
+                  className="rounded-lg bg-[#4F5BFF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3E4AE8] transition"
                 >
                   Check Coin: $STONK
                 </button>
@@ -2080,14 +2080,14 @@ export function ParallaxApp({
                       preferSnapshot: true,
                     })
                   }
-                  className="rounded-lg border border-[#D6D3CB] bg-white px-4 py-2 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E] transition"
+                  className="rounded-lg border border-[#D5D9E6] bg-white px-4 py-2 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF] transition"
                 >
                   Inspect Caution Wallet
                 </button>
                 <button
                   type="button"
                   onClick={() => switchTab("watchlist")}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D6D3CB] bg-white px-4 py-2 text-xs font-semibold text-[#1C1917] hover:border-[#0F766E] transition"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D5D9E6] bg-white px-4 py-2 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF] transition"
                 >
                   <Users className="h-3.5 w-3.5" />
                   Browse Watchlist ({initialIndex.cleanHumanWallets.length})
@@ -2098,7 +2098,7 @@ export function ParallaxApp({
         </main>
 
         {/* Clean 1-Line Footer with API Trace + Methodology */}
-        <footer className="border-t border-[#E6E3DC] bg-[#F3F1EC] text-[#57534E]">
+        <footer className="border-t border-[#E4E7F0] bg-[#F1F3F8] text-[#474F66]">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-3 text-xs">
             <span>
               Data powered by CoinGecko API · Solana RPC · Jupiter · Pre-copy filter, not a backtester
@@ -2106,7 +2106,7 @@ export function ParallaxApp({
             <div className="flex items-center gap-4">
               <Link
                 href="/method"
-                className="font-medium text-[#1C1917] hover:text-[#0F766E] hover:underline"
+                className="font-medium text-[#111526] hover:text-[#4F5BFF] hover:underline"
               >
                 Methodology
               </Link>
@@ -2114,9 +2114,9 @@ export function ParallaxApp({
                 type="button"
                 onClick={() => setXrayOpen(true)}
                 aria-label="API Trace"
-                className="inline-flex items-center gap-1.5 font-medium text-[#1C1917] hover:text-[#0F766E] hover:underline"
+                className="inline-flex items-center gap-1.5 font-medium text-[#111526] hover:text-[#4F5BFF] hover:underline"
               >
-                <Radar className="h-3.5 w-3.5 text-[#0F766E]" />
+                <Radar className="h-3.5 w-3.5 text-[#4F5BFF]" />
                 <span>{apiTraceLabel}</span>
               </button>
             </div>
