@@ -1271,8 +1271,8 @@ export function CompareWalletsView({
             </div>
           ) : winnerAudit && winnerEntry ? (
             <div className="space-y-4">
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="space-y-2">
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                <div className="space-y-2 min-w-0 lg:flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   {winnerCapacity?.status === "exceeds" ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
@@ -1324,7 +1324,31 @@ export function CompareWalletsView({
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-5 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowWinnerProvenance((prev) => !prev)}
+                    aria-expanded={showWinnerProvenance}
+                    className="inline-flex items-center gap-1 rounded-xl border border-white/20 bg-white/10 px-3 py-2.5 text-xs font-bold text-slate-100 hover:bg-white/20 transition"
+                  >
+                    <span>Source &amp; Math</span>
+                    {showWinnerProvenance ? (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onInspectWallet(winnerAudit.walletAddress)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#3E4AE8] transition"
+                  >
+                    Inspect Full Wallet <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 border-t border-white/10 pt-3">
                 <div>
                   <div className="text-[11px] uppercase tracking-wider text-slate-400">
                     Copyability Score
@@ -1402,29 +1426,6 @@ export function CompareWalletsView({
                     </div>
                   </div>
                 ) : null}
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowWinnerProvenance((prev) => !prev)}
-                    aria-expanded={showWinnerProvenance}
-                    className="inline-flex items-center gap-1 rounded-xl border border-white/20 bg-white/10 px-3 py-2.5 text-xs font-bold text-slate-100 hover:bg-white/20 transition"
-                  >
-                    <span>Source &amp; Math</span>
-                    {showWinnerProvenance ? (
-                      <ChevronUp className="h-3.5 w-3.5" />
-                    ) : (
-                      <ChevronDown className="h-3.5 w-3.5" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onInspectWallet(winnerAudit.walletAddress)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#4F5BFF] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#3E4AE8] transition"
-                  >
-                    Inspect Full Wallet <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
               </div>
               {showWinnerProvenance ? (() => {
                 const buckets = summarizePoolFlowBuckets(winnerAudit.replays);
