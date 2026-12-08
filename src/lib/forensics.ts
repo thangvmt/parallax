@@ -865,6 +865,12 @@ export const KNOWN_AUTOMATED_BOTS: Record<string, KnownOperatorInfo> = {
     canUnmaskRelayer: false,
     totalSwaps: 338,
   },
+  FHpcNSe6tb2n15bAdq4BkeYWGyZKFD7yLYrH92ng7wCT: {
+    label: "Multi-Token Automated Bot",
+    kind: "repeat_bot",
+    canUnmaskRelayer: false,
+    totalSwaps: 6_540_000,
+  },
 };
 
 export type LatencyPresetSeconds = 10 | 30 | 60 | 180;
@@ -996,9 +1002,11 @@ export interface WalletCadenceSummary {
   hasBurst: boolean;
   buyTxCount?: number;
   sellTxCount?: number;
+  pricedSellCount?: number;
   distinctTokenCount?: number;
   latestTradeAt?: string | null;
   isSmallRecentSample?: boolean;
+  isExitUnverified?: boolean;
 }
 
 export interface WalletAuditResult {
@@ -1251,13 +1259,19 @@ export function formatTokenPriceUsd(price: number | null): string {
     return `$${price.toFixed(4)}`;
   }
   if (price >= 0.0001) {
-    return `$${price.toFixed(5)}`;
+    const decimals = Math.min(8, Math.max(5, 4 - Math.floor(Math.log10(price))));
+    const formatted = price
+      .toFixed(decimals)
+      .replace(/(\.\d*?[1-9])0+$/, "$1")
+      .replace(/\.0+$/, "");
+    return `$${formatted}`;
   }
   if (price >= 0.00000001) {
-    const fixed = price.toFixed(8).replace(/0+$/, "");
+    const decimals = Math.min(10, Math.max(8, 3 - Math.floor(Math.log10(price))));
+    const fixed = price.toFixed(decimals).replace(/0+$/, "");
     return `$${fixed}`;
   }
-  return `$${price.toExponential(2)}`;
+  return `$${price.toExponential(3)}`;
 }
 
 export function classifyTopTrader(
@@ -3806,6 +3820,22 @@ export function simulateWalletCopyLatency(params: {
       };
     });
 
+  const allWalletTrades = Array.isArray(params.walletTrades?.data)
+    ? params.walletTrades.data
+    : [];
+  const dexReceivedByTxMint = new Map<string, number>();
+  for (const item of allWalletTrades) {
+    const a = item?.attributes;
+    if (!a) continue;
+    const txHash = typeof a.tx_hash === "string" ? a.tx_hash.trim() : "";
+    const toMint =
+      typeof a.to_token_address === "string" ? a.to_token_address.trim() : "";
+    const toAmt = Math.max(0, parseNum(a.to_token_amount));
+    if (!txHash || !toMint || BENCHMARK_MINTS.has(toMint) || toAmt <= 0) continue;
+    const key = `${txHash}:${toMint}`;
+    dexReceivedByTxMint.set(key, (dexReceivedByTxMint.get(key) ?? 0) + toAmt);
+  }
+
   const recentTrades = selectRecentValidWalletTrades(params.walletTrades?.data, 20);
 
   // Track sold non-benchmark tokens (latest sell timestamp + sold amount) for transfer matching
@@ -3847,10 +3877,26 @@ export function simulateWalletCopyLatency(params: {
     ) {
       continue;
     }
+    const transferAmt = Math.max(0, parseNum(t.attributes.amount));
+    if (transferAmt <= 0) continue;
+    const txHash =
+      typeof t.attributes.tx_hash === "string" ? t.attributes.tx_hash.trim() : "";
+    const key = txHash ? `${txHash}:${addr}` : "";
+    const dexCredit = key ? (dexReceivedByTxMint.get(key) ?? 0) : 0;
+    let unexplainedAmt = transferAmt;
+    if (dexCredit > 0) {
+      if (transferAmt <= dexCredit * 1.01) {
+        unexplainedAmt = 0;
+        dexReceivedByTxMint.set(key, Math.max(0, dexCredit - transferAmt));
+      } else {
+        unexplainedAmt = Math.max(0, transferAmt - dexCredit);
+        dexReceivedByTxMint.set(key, 0);
+      }
+    }
+    if (unexplainedAmt <= 0) continue;
     inboundAmountPriorByToken.set(
       addr,
-      (inboundAmountPriorByToken.get(addr) ?? 0) +
-        Math.max(0, parseNum(t.attributes.amount))
+      (inboundAmountPriorByToken.get(addr) ?? 0) + unexplainedAmt
     );
   }
 
@@ -4077,13 +4123,21 @@ export function simulateWalletCopyLatency(params: {
     uniqueMeasuredTxCount > 0 &&
     fillCoverageRatio < 0.4;
 
-  const isHistoricalSwingOnly =
+  const hasNoRecentSwaps =
     effectivePnlStatus === "ok" &&
     realizedPnlUsd !== null &&
     tradesStatus === "ok" &&
-    pricedReplays.length === 0 &&
+    recentTrades.length === 0 &&
     totalLifetimeSwaps > 0 &&
     !isAutomatedOperator;
+  const hasUnpricedRecentSwaps =
+    effectivePnlStatus === "ok" &&
+    realizedPnlUsd !== null &&
+    tradesStatus === "ok" &&
+    recentTrades.length > 0 &&
+    pricedReplays.length === 0 &&
+    !isAutomatedOperator;
+  const isHistoricalOnlyUnavailable = hasNoRecentSwaps || hasUnpricedRecentSwaps;
 
   const missingSources: string[] = [];
   if (effectivePnlStatus !== "ok")
@@ -4123,8 +4177,12 @@ export function simulateWalletCopyLatency(params: {
       `1m OHLCV Fill Coverage (${uniqueMeasuredTxCount}/${uniqueRecentTxCount} unique txs)`
     );
   }
-  if (isHistoricalSwingOnly) {
-    missingSources.push("Recent DEX Swaps (0 swaps in recent live window)");
+  if (hasNoRecentSwaps) {
+    missingSources.push("Recent DEX Swaps (No recent swaps in live window)");
+  } else if (hasUnpricedRecentSwaps) {
+    missingSources.push(
+      "Recent DEX Swaps (Recent swaps found, execution price unavailable)"
+    );
   }
 
   const coverage: WalletCoverage = {
@@ -4195,6 +4253,14 @@ export function simulateWalletCopyLatency(params: {
   const isSmallRecentSample = Boolean(
     uniqueRecentTxCount > 0 && (isTooFewTxs || isSingleTokenNarrow)
   );
+  const pricedSellCount = uniqueOhlcvReplays.filter(
+    (r) => r.kind === "sell"
+  ).length;
+  const isExitUnverified = Boolean(
+    !isAutomatedOperator &&
+      uniqueRecentTxCount > 0 &&
+      (sellTxCount === 0 || pricedSellCount === 0)
+  );
 
   const cadence: WalletCadenceSummary = {
     uniqueTxCount: txTimestampsMs.length,
@@ -4208,9 +4274,11 @@ export function simulateWalletCopyLatency(params: {
     hasBurst,
     buyTxCount,
     sellTxCount,
+    pricedSellCount,
     distinctTokenCount,
     latestTradeAt,
     isSmallRecentSample,
+    isExitUnverified,
   };
 
   const buildPreCopyChecks = (
@@ -4254,10 +4322,16 @@ export function simulateWalletCopyLatency(params: {
           : replays.length === 0
             ? {
                 status: "warn",
-                headline: "Inactive in recent live window",
+                headline: "No recent swaps in live window",
                 detail: `${cadence.totalLifetimeSwaps.toLocaleString("en-US")} swaps recorded in Top-30 lifetime token stats, but 0 recent swaps returned to verify live cadence.`,
               }
-            : {
+            : pricedReplays.length === 0
+              ? {
+                  status: "warn",
+                  headline: "Recent swaps found, execution price unavailable",
+                  detail: `${replays.length} recent swap${replays.length === 1 ? "" : "s"} returned, but none carried valid USD execution pricing to model live copyability.`,
+                }
+              : {
                 status: "pass",
                 headline: "Human-paced swap cadence",
                 detail: `${cadence.totalLifetimeSwaps > 0 ? `${cadence.totalLifetimeSwaps.toLocaleString("en-US")} sampled swaps` : `${uniqueRecentTxCount} recent txs`} with no automated burst.`,
@@ -4326,6 +4400,15 @@ export function simulateWalletCopyLatency(params: {
                   ? `Approx. ${estimatedTradesPerDay.toFixed(1)} txs/day across ${distinctTokenCount} token${distinctTokenCount === 1 ? "" : "s"} — sample too narrow for green copyability.`
                   : "Recent sample is under 1 hour or has fewer than 2 txs; daily trade rate is not extrapolated.",
             }
+          : isExitUnverified
+            ? {
+                status: "warn",
+                headline: "Exit unverified (0 measured sells)",
+                detail:
+                  sellTxCount === 0
+                    ? `${buyTxCount} recent buy${buyTxCount === 1 ? "" : "s"} and 0 sells; exit slippage and profit realization cannot be verified.`
+                    : "Recent sells lacked aligned 1m pool candles; exit slippage cannot be verified.",
+              }
           : spanSeconds !== null
             ? {
                 status: "pass",
@@ -4379,18 +4462,26 @@ export function simulateWalletCopyLatency(params: {
   };
 
   // Fail-closed Copyability Score: require valid PnL, valid Trades, finite realized PnL,
-  // and either >=1 priced swap, historical lifetime swap history, OR an automated bot/relayer flag
+  // and either >=1 priced swap OR an automated bot/relayer flag
   const hasCoreCoverage =
     effectivePnlStatus === "ok" &&
     realizedPnlUsd !== null &&
     tradesStatus === "ok" &&
-    (pricedReplays.length > 0 || isAutomatedOperator || totalLifetimeSwaps > 0);
+    (pricedReplays.length > 0 || isAutomatedOperator);
 
   if (!hasCoreCoverage) {
     const insufficientFlags: string[] = [];
     if (effectivePnlStatus !== "ok" || tradesStatus !== "ok") {
       insufficientFlags.push(
         `Insufficient upstream data (${missingSources.join(", ")}) to score copyability safely`
+      );
+    } else if (hasNoRecentSwaps) {
+      insufficientFlags.push(
+        "No recent swaps in live window; current copyability unavailable (historical PnL shown below)"
+      );
+    } else if (hasUnpricedRecentSwaps) {
+      insufficientFlags.push(
+        "Recent swaps found, execution price unavailable; current copyability unavailable"
       );
     } else if (replays.length === 0) {
       insufficientFlags.push(
@@ -4411,7 +4502,9 @@ export function simulateWalletCopyLatency(params: {
       walletAddress: params.walletAddress,
       fetchedAt: params.fetchedAt ?? new Date().toISOString(),
       copyabilityScore: null,
-      verdictLabel: "Insufficient Data",
+      verdictLabel: isHistoricalOnlyUnavailable
+        ? "Current copyability unavailable · Historical Only"
+        : "Insufficient Data",
       verdictTone: "neutral",
       knownOperator: effectiveOperator,
       coverage,
@@ -4584,26 +4677,21 @@ export function simulateWalletCopyLatency(params: {
         : `Automated operator: ${cadence.totalLifetimeSwaps.toLocaleString("en-US")} sampled swaps cannot be copied manually.`
     );
   } else if (coverage.degraded) {
-    const maxCap = isHistoricalSwingOnly ? 64 : 69;
+    const maxCap = 69;
     copyabilityScore = Math.min(maxCap, clampedScore);
     if (clampedScore > maxCap) {
       scoreBreakdown.push({
-        label: isHistoricalSwingOnly
-          ? "Historical-only cap (0 recent swaps)"
-          : "Partial coverage cap (incomplete 1m candle / upstream checks)",
+        label: "Partial coverage cap (incomplete 1m candle / upstream checks)",
         delta: copyabilityScore - clampedScore,
       });
     }
     verdictTone = copyabilityScore >= 45 ? "amber" : "red";
-    verdictLabel = isHistoricalSwingOnly
-      ? "Inactive Recently · Historical Only"
-      : copyabilityScore >= 45
+    verdictLabel =
+      copyabilityScore >= 45
         ? "Partial Coverage · Verify Manually"
         : "Uncopyable / High Risk";
     flags.unshift(
-      isHistoricalSwingOnly
-        ? `No recent swaps returned in CoinGecko's live window (${cadence.totalLifetimeSwaps.toLocaleString("en-US")} lifetime swaps scored at capped confidence).`
-        : `Partial upstream coverage (${coverage.missingSources.join(", ")}); green Copyable status withheld`
+      `Partial upstream coverage (${coverage.missingSources.join(", ")}); green Copyable status withheld`
     );
   } else if (
     exTop1.isOneHitWonder &&
@@ -4629,6 +4717,21 @@ export function simulateWalletCopyLatency(params: {
     }
     verdictTone = copyabilityScore >= 45 ? "amber" : "red";
     verdictLabel = "Narrow Sample · Verify Before Copying";
+  } else if (isExitUnverified) {
+    copyabilityScore = Math.min(68, clampedScore);
+    if (copyabilityScore < clampedScore) {
+      scoreBreakdown.push({
+        label: "Amber cap: Exit unverified (0 measured sells)",
+        delta: copyabilityScore - clampedScore,
+      });
+    }
+    verdictTone = copyabilityScore >= 45 ? "amber" : "red";
+    verdictLabel = "Exit Unverified · Verify Before Copying";
+    flags.push(
+      sellTxCount === 0
+        ? `Exit unverified (0 measured sells across ${buyTxCount} recent buy${buyTxCount === 1 ? "" : "s"})`
+        : "Exit unverified (0 measured sell fills with 1m OHLCV candles)"
+    );
   } else {
     verdictTone =
       copyabilityScore >= 70 ? "green" : copyabilityScore >= 45 ? "amber" : "red";
@@ -4873,8 +4976,14 @@ export function rankComparedWallets(
         audit.exTop1.realizedPnlExTop1Usd !== null &&
         audit.exTop1.realizedPnlExTop1Usd <= 0;
       const isNarrowCapped = Boolean(audit.cadence.isSmallRecentSample);
+      const isExitUnverifiedCapped = Boolean(
+        audit.cadence.isExitUnverified ||
+          (audit.cadence.sellTxCount === 0 && (audit.cadence.buyTxCount ?? 0) > 0)
+      );
       delayAdjustedScore =
-        isOneHitCapped || isNarrowCapped ? Math.min(68, shifted) : shifted;
+        isOneHitCapped || isNarrowCapped || isExitUnverifiedCapped
+          ? Math.min(68, shifted)
+          : shifted;
       if (effectiveTone !== "neutral") {
         effectiveTone =
           delayAdjustedScore >= 70
@@ -5004,7 +5113,10 @@ export function rankComparedWallets(
   let winnerReason: string;
   if (!entries[1].eligibleWinner) {
     const topScore = top.delayAdjustedScore ?? top.copyabilityScore;
-    winnerReason = `Only clean copyable candidate (${topScore}/100 ${top.verdictLabel}); other compared wallet(s) disqualified (${entries[1].disqualifyReason}).`;
+    winnerReason =
+      top.effectiveTone === "green"
+        ? `Only clean copyable candidate (${topScore}/100 ${top.verdictLabel}); other compared wallet(s) disqualified (${entries[1].disqualifyReason}).`
+        : `Highest non-disqualified score in this set (${topScore}/100 ${top.verdictLabel}, amber caution); other compared wallet(s) disqualified (${entries[1].disqualifyReason}).`;
   } else {
     const runner = entries[1];
     const topScore = top.delayAdjustedScore ?? top.copyabilityScore;

@@ -1158,8 +1158,13 @@ test("v2.1 regressions: formatTicker, LMEOW 1.0-1.5x wording, deep LP/uniqueBuye
     walletBalances: null,
     ohlcvByPool: {},
   });
-  assert.equal(swingCheck.verdictTone, "amber");
-  assert.ok(swingCheck.copyabilityScore !== null && swingCheck.copyabilityScore <= 64);
+  assert.equal(swingCheck.verdictTone, "neutral");
+  assert.equal(swingCheck.copyabilityScore, null);
+  assert.equal(
+    swingCheck.verdictLabel,
+    "Current copyability unavailable · Historical Only"
+  );
+  assert.equal(swingCheck.lifetime.realizedPnlUsd, 1_000_000);
 });
 
 test("verified bridged/issuer mints ($HYPE, $cbBTC, $MET) avoid false red trap verdicts while fake clones still fail", () => {
@@ -2335,6 +2340,7 @@ test("August TKT-00880 Finding 1: narrow-sample cap catches <5 txs and 1-token <
       const offsetSec =
         txCount <= 1 ? 0 : Math.round((spanSec * idx) / (txCount - 1));
       const tsIso = new Date(baseMs - offsetSec * 1_000).toISOString();
+      const isSell = idx % 2 === 1;
       return {
         id: `tr-${idx}`,
         type: "trade",
@@ -2345,13 +2351,13 @@ test("August TKT-00880 Finding 1: narrow-sample cap catches <5 txs and 1-token <
           block_timestamp: tsIso,
           tx_hash: `tx_narrow_${txCount}_${spanSec}_${idx}`,
           tx_from_address: wallet,
-          kind: "buy",
-          from_token_address: solMint,
-          to_token_address: tok.mint,
-          from_token_amount: "1",
-          to_token_amount: "100",
-          price_from_in_usd: "100",
-          price_to_in_usd: "0.10",
+          kind: isSell ? "sell" : "buy",
+          from_token_address: isSell ? tok.mint : solMint,
+          to_token_address: isSell ? solMint : tok.mint,
+          from_token_amount: isSell ? "100" : "1",
+          to_token_amount: isSell ? "1" : "100",
+          price_from_in_usd: isSell ? "0.10" : "100",
+          price_to_in_usd: isSell ? "100" : "0.10",
           volume_in_usd: "100",
           is_anomalous: false,
         },
@@ -3645,4 +3651,544 @@ test("V3.0 P3: $25 vs $1,000 sizing shares and summarizePoolFlowBuckets $0 exter
   assert.equal(buckets.bucketCount, 10);
   assert.equal(buckets.medianExternalVolUsd, 352.56);
   assert.equal(buckets.zeroExternalFlowBuckets, 1);
+});
+
+test("V3.3 E1: inbound transfer matching same tx_hash + mint DEX buy leg is excluded while genuine funding triggers penalty", () => {
+  const wallet = "862TYSvRYoiHAK3F3WwTRYAfuGiQaGdxedN9AGvRGWo2";
+  const solMint = "So11111111111111111111111111111111111111112";
+  const mintA = "TokE1MintA1111111111111111111111111111111111";
+  const mintB = "TokE1MintB1111111111111111111111111111111111";
+  const mintHop = "TokE1Hop111111111111111111111111111111111111";
+  const poolA = "PoolE1A1111111111111111111111111111111111111";
+  const poolB = "PoolE1B1111111111111111111111111111111111111";
+  const poolHop = "PoolE1H1111111111111111111111111111111111111";
+  const baseSec = 1_796_255_400;
+
+  const flatCandles = Array.from({ length: 85 }, (_, m) => [
+    baseSec + m * 60,
+    0.1,
+    0.1003,
+    0.0998,
+    0.1001,
+    15_000,
+  ]);
+
+  const basePnl = {
+    data: {
+      id: wallet,
+      type: "wallet_pnl",
+      attributes: {
+        wallet_address: wallet,
+        total_realized_pnl_usd: "40000",
+        total_unrealized_pnl_usd: "0",
+        win_rate: 60,
+        total_tokens: 6,
+        networks: [],
+        token_stats: [
+          {
+            network: "solana",
+            address: mintA,
+            name: "HUMA",
+            symbol: "HUMA",
+            decimals: 6,
+            realized_pnl_usd: "15000",
+            unrealized_pnl_usd: "0",
+            average_buy_price_usd: "0.10",
+            average_sell_price_usd: "0.15",
+            total_buy_count: 5,
+            total_sell_count: 5,
+            total_buy_token_amount: "1000",
+            total_sell_token_amount: "1000",
+            total_buy_usd: "100",
+            total_sell_usd: "150",
+          },
+          {
+            network: "solana",
+            address: mintB,
+            name: "HUMB",
+            symbol: "HUMB",
+            decimals: 6,
+            realized_pnl_usd: "13000",
+            unrealized_pnl_usd: "0",
+            average_buy_price_usd: "0.10",
+            average_sell_price_usd: "0.15",
+            total_buy_count: 5,
+            total_sell_count: 5,
+            total_buy_token_amount: "1000",
+            total_sell_token_amount: "1000",
+            total_buy_usd: "100",
+            total_sell_usd: "150",
+          },
+          {
+            network: "solana",
+            address: mintHop,
+            name: "HOPX",
+            symbol: "HOPX",
+            decimals: 6,
+            realized_pnl_usd: "12000",
+            unrealized_pnl_usd: "0",
+            average_buy_price_usd: "0.10",
+            average_sell_price_usd: "0.15",
+            total_buy_count: 5,
+            total_sell_count: 5,
+            total_buy_token_amount: "1000",
+            total_sell_token_amount: "1000",
+            total_buy_usd: "100",
+            total_sell_usd: "150",
+          },
+        ],
+      },
+    },
+  };
+
+  // 10 diverse swaps across A, B & HOPX inside 60 min (sells NEWER than buys so inbound checks run!)
+  const recent10 = Array.from({ length: 10 }, (_, idx) => {
+    const isSell = idx <= 2;
+    const buyOrdinal = idx - 3;
+    const mint =
+      idx === 2
+        ? mintHop
+        : isSell
+          ? idx % 2 === 1
+            ? mintB
+            : mintA
+          : buyOrdinal % 2 === 1
+            ? mintB
+            : mintA;
+    const pool =
+      idx === 2
+        ? poolHop
+        : mint === mintB
+          ? poolB
+          : poolA;
+    const tsSec = baseSec + (9 - idx) * 240 + 15;
+    return {
+      id: `e1-tr-${idx}`,
+      type: "trade",
+      attributes: {
+        tx_hash: isSell ? `txSell${idx}` : `txBuy${buyOrdinal}`,
+        block_number: 200 + idx,
+        block_timestamp: new Date(tsSec * 1_000).toISOString(),
+        tx_from_address: wallet,
+        kind: isSell ? "sell" : "buy",
+        volume_in_usd: "500",
+        pool_address: pool,
+        pool_dex: "pump-fun",
+        from_token_address: isSell ? mint : solMint,
+        to_token_address: isSell ? solMint : mint,
+        from_token_amount: isSell ? "500" : "5",
+        to_token_amount: isSell ? "5" : "1000",
+        price_from_in_usd: isSell ? "0.10" : "100",
+        price_to_in_usd: isSell ? "100" : "0.10",
+        is_anomalous: false,
+      },
+    };
+  });
+
+  // Multi-hop router swap (SOL -> HOPX -> HUMB) older than slice 20 (still inspected via allWalletTrades)
+  const extraTrades = Array.from({ length: 14 }, (_, j) => ({
+    id: `e1-extra-${j}`,
+    type: "trade",
+    attributes: {
+      tx_hash: j === 13 ? "txMultiHopOlder" : `txFillPadding${j}`,
+      block_number: 50 + j,
+      block_timestamp: new Date((baseSec - (j + 1) * 300) * 1_000).toISOString(),
+      tx_from_address: wallet,
+      kind: "buy",
+      volume_in_usd: "200",
+      pool_address: poolA,
+      pool_dex: "meteora",
+      from_token_address: solMint,
+      to_token_address: j === 13 ? mintHop : mintA,
+      from_token_amount: "2",
+      to_token_amount: "1000",
+      price_from_in_usd: "100",
+      price_to_in_usd: "0.10",
+      is_anomalous: false,
+    },
+  }));
+
+  const ohlcvByPool = {
+    [poolA]: { baseAddress: mintA, candles: flatCandles },
+    [poolB]: { baseAddress: mintB, candles: flatCandles },
+    [poolHop]: { baseAddress: mintHop, candles: flatCandles },
+  };
+  const walletBalances = {
+    data: {
+      id: wallet,
+      type: "wallet_balance",
+      attributes: { wallet_address: wallet, total_value_usd: "0", total_holdings: 0, balances: [] },
+    },
+  };
+  const sourceStatus = {
+    pnl: "ok",
+    trades: "ok",
+    transfers: "ok",
+    balances: "ok",
+    ohlcvRequested: 3,
+    ohlcvRequestedPools: [poolA, poolB, poolHop],
+    ohlcvErroredPools: 0,
+    ohlcvSkippedBudget: false,
+  };
+
+  // Case 1 & 4: Matching DEX buy legs (txBuy0 for HUMA, txMultiHopOlder for HOPX -> HUMB route) are excluded -> score stays 90
+  const cleanDexReceive = simulateWalletCopyLatency({
+    walletAddress: wallet,
+    walletPnl: basePnl,
+    walletTrades: { data: [...recent10, ...extraTrades] },
+    walletTransfers: {
+      data: [
+        {
+          id: "tf-buy-match",
+          type: "transfer",
+          attributes: {
+            tx_hash: "txBuy0",
+            block_timestamp: new Date((baseSec + 6 * 240 + 15) * 1_000).toISOString(),
+            from_address: "PoolVault11111111111111111111111111111111111",
+            to_address: wallet,
+            token_address: mintA,
+            amount: "1000",
+            direction: "in",
+          },
+        },
+        {
+          id: "tf-multihop-match",
+          type: "transfer",
+          attributes: {
+            tx_hash: "txMultiHopOlder",
+            block_timestamp: new Date((baseSec - 14 * 300) * 1_000).toISOString(),
+            from_address: "RouterHop11111111111111111111111111111111111",
+            to_address: wallet,
+            token_address: mintHop,
+            amount: "1000",
+            direction: "in",
+          },
+        },
+      ],
+    },
+    walletBalances,
+    ohlcvByPool,
+    sourceStatus,
+  });
+  assert.equal(cleanDexReceive.transfers.inboundFundedSymbols.length, 0);
+  assert.equal(cleanDexReceive.copyabilityScore, 90);
+  assert.equal(cleanDexReceive.verdictTone, "green");
+
+  // Case 2: Independent inbound transfers (different tx_hash) still trigger full -30 penalty (90 -> 60)
+  const genuineFunded = simulateWalletCopyLatency({
+    walletAddress: wallet,
+    walletPnl: basePnl,
+    walletTrades: { data: recent10 },
+    walletTransfers: {
+      data: [
+        {
+          id: "tf-indep-a",
+          type: "transfer",
+          attributes: {
+            tx_hash: "txExternalDepositA",
+            block_timestamp: new Date((baseSec + 20) * 1_000).toISOString(),
+            from_address: "Funder11111111111111111111111111111111111111",
+            to_address: wallet,
+            token_address: mintA,
+            amount: "1000",
+            direction: "in",
+          },
+        },
+        {
+          id: "tf-indep-b",
+          type: "transfer",
+          attributes: {
+            tx_hash: "txExternalDepositB",
+            block_timestamp: new Date((baseSec + 25) * 1_000).toISOString(),
+            from_address: "Funder11111111111111111111111111111111111111",
+            to_address: wallet,
+            token_address: mintB,
+            amount: "1000",
+            direction: "in",
+          },
+        },
+      ],
+    },
+    walletBalances,
+    ohlcvByPool,
+    sourceStatus,
+  });
+  assert.equal(genuineFunded.transfers.inboundFundedSymbols.length, 2);
+  assert.equal(genuineFunded.copyabilityScore, 60);
+
+  // Case 3: Same tx_hash with different mint OR material excess (>1.01x) still triggers penalty
+  const mismatchOrExcess = simulateWalletCopyLatency({
+    walletAddress: wallet,
+    walletPnl: basePnl,
+    walletTrades: { data: recent10 },
+    walletTransfers: {
+      data: [
+        {
+          id: "tf-diff-mint",
+          type: "transfer",
+          attributes: {
+            tx_hash: "txBuy0",
+            block_timestamp: new Date((baseSec + 20) * 1_000).toISOString(),
+            from_address: "Funder11111111111111111111111111111111111111",
+            to_address: wallet,
+            token_address: mintB,
+            amount: "1000",
+            direction: "in",
+          },
+        },
+        {
+          id: "tf-excess-amt",
+          type: "transfer",
+          attributes: {
+            tx_hash: "txBuy0",
+            block_timestamp: new Date((baseSec + 25) * 1_000).toISOString(),
+            from_address: "Funder11111111111111111111111111111111111111",
+            to_address: wallet,
+            token_address: mintA,
+            amount: "1500",
+            direction: "in",
+          },
+        },
+      ],
+    },
+    walletBalances,
+    ohlcvByPool,
+    sourceStatus,
+  });
+  assert.equal(mismatchOrExcess.transfers.inboundFundedSymbols.length, 2);
+  assert.equal(mismatchOrExcess.copyabilityScore, 60);
+});
+
+test("V3.3 E3 & E2 & U3: buy-only exits are capped amber, 0-swap/unpriced wallets return null, and sub-cent precision differentiates drag", () => {
+  const solMint = "So11111111111111111111111111111111111111112";
+  const mint1 = "TokE3Mint11111111111111111111111111111111111";
+  const mint2 = "TokE3Mint21111111111111111111111111111111111";
+  const pool1 = "PoolE311111111111111111111111111111111111111";
+  const pool2 = "PoolE321111111111111111111111111111111111111";
+  const baseSec = 1_796_255_400;
+  const flatCandles = Array.from({ length: 70 }, (_, m) => [
+    baseSec + m * 60,
+    0.1,
+    0.1003,
+    0.0998,
+    0.1001,
+    15_000,
+  ]);
+  const pnlMulti = (wallet, totalRealized, exTop1Second) => ({
+    data: {
+      id: wallet,
+      type: "wallet_pnl",
+      attributes: {
+        wallet_address: wallet,
+        total_realized_pnl_usd: String(totalRealized),
+        total_unrealized_pnl_usd: "0",
+        win_rate: 62,
+        total_tokens: 4,
+        networks: [],
+        token_stats: [
+          {
+            network: "solana",
+            address: mint1,
+            name: "M1",
+            symbol: "M1",
+            decimals: 6,
+            realized_pnl_usd: "30000",
+            unrealized_pnl_usd: "0",
+            average_buy_price_usd: "0.1",
+            average_sell_price_usd: "0.2",
+            total_buy_count: 5,
+            total_sell_count: 2,
+            total_buy_token_amount: "100",
+            total_sell_token_amount: "100",
+            total_buy_usd: "100",
+            total_sell_usd: "200",
+          },
+          {
+            network: "solana",
+            address: mint2,
+            name: "M2",
+            symbol: "M2",
+            decimals: 6,
+            realized_pnl_usd: String(exTop1Second),
+            unrealized_pnl_usd: "0",
+            average_buy_price_usd: "0.1",
+            average_sell_price_usd: "0.2",
+            total_buy_count: 5,
+            total_sell_count: 2,
+            total_buy_token_amount: "100",
+            total_sell_token_amount: "100",
+            total_buy_usd: "100",
+            total_sell_usd: "200",
+          },
+        ],
+      },
+    },
+  });
+
+  // E3: 10 buy / 0 sell / 10 priced / 2 mints must NOT get green 90
+  const buyOnlyWallet = "BvovBuyOnly111111111111111111111111111111111";
+  const buyOnlyRes = simulateWalletCopyLatency({
+    walletAddress: buyOnlyWallet,
+    walletPnl: pnlMulti(buyOnlyWallet, 50000, 20000),
+    walletTrades: {
+      data: Array.from({ length: 10 }, (_, idx) => {
+        const isSecond = idx % 2 === 1;
+        return {
+          id: `e3-buy-${idx}`,
+          type: "trade",
+          attributes: {
+            tx_hash: `txE3Buy${idx}`,
+            block_number: 300 + idx,
+            block_timestamp: new Date((baseSec + (9 - idx) * 240 + 15) * 1_000).toISOString(),
+            tx_from_address: buyOnlyWallet,
+            kind: "buy",
+            volume_in_usd: "400",
+            pool_address: isSecond ? pool2 : pool1,
+            pool_dex: "meteora",
+            from_token_address: solMint,
+            to_token_address: isSecond ? mint2 : mint1,
+            from_token_amount: "4",
+            to_token_amount: "400",
+            price_from_in_usd: "100",
+            price_to_in_usd: "0.10",
+            is_anomalous: false,
+          },
+        };
+      }),
+    },
+    walletTransfers: { data: [] },
+    walletBalances: {
+      data: {
+        id: buyOnlyWallet,
+        type: "wallet_balance",
+        attributes: { wallet_address: buyOnlyWallet, total_value_usd: "0", total_holdings: 0, balances: [] },
+      },
+    },
+    ohlcvByPool: {
+      [pool1]: { baseAddress: mint1, candles: flatCandles },
+      [pool2]: { baseAddress: mint2, candles: flatCandles },
+    },
+    sourceStatus: {
+      pnl: "ok",
+      trades: "ok",
+      transfers: "ok",
+      balances: "ok",
+      ohlcvRequested: 2,
+      ohlcvRequestedPools: [pool1, pool2],
+      ohlcvErroredPools: 0,
+      ohlcvSkippedBudget: false,
+    },
+  });
+  assert.equal(buyOnlyRes.cadence.buyTxCount, 10);
+  assert.equal(buyOnlyRes.cadence.sellTxCount, 0);
+  assert.equal(buyOnlyRes.cadence.isExitUnverified, true);
+  assert.equal(buyOnlyRes.verdictTone, "amber");
+  assert.ok(buyOnlyRes.copyabilityScore !== null && buyOnlyRes.copyabilityScore <= 68);
+  assert.equal(buyOnlyRes.verdictLabel, "Exit Unverified · Verify Before Copying");
+  assert.equal(
+    buyOnlyRes.preCopyChecks.cadenceAndFunding.headline,
+    "Exit unverified (0 measured sells)"
+  );
+
+  const relayerDummy = simulateWalletCopyLatency({
+    walletAddress: "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51",
+    walletPnl: pnlMulti("AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51", 5000000, 1000000),
+    walletTrades: { data: [] },
+    walletTransfers: { data: [] },
+    walletBalances: null,
+    ohlcvByPool: {},
+  });
+  const buyOnlyCompare = rankComparedWallets([buyOnlyRes, relayerDummy], 30);
+  assert.ok(!/Only clean copyable candidate/i.test(buyOnlyCompare.winnerReason));
+
+  // E2 Case 1: 0 swaps + -$40K ex-Top1 -> null score, neutral, Historical Only
+  const zeroSwapWallet = "7YxsZeroSwap11111111111111111111111111111111";
+  const zeroSwapRes = simulateWalletCopyLatency({
+    walletAddress: zeroSwapWallet,
+    walletPnl: pnlMulti(zeroSwapWallet, -10000, -40000),
+    walletTrades: { data: [] },
+    walletTransfers: { data: [] },
+    walletBalances: {
+      data: {
+        id: zeroSwapWallet,
+        type: "wallet_balance",
+        attributes: { wallet_address: zeroSwapWallet, total_value_usd: "0", total_holdings: 0, balances: [] },
+      },
+    },
+    ohlcvByPool: {},
+    sourceStatus: { pnl: "ok", trades: "ok", transfers: "ok", balances: "ok" },
+  });
+  assert.equal(zeroSwapRes.copyabilityScore, null);
+  assert.equal(zeroSwapRes.verdictTone, "neutral");
+  assert.equal(
+    zeroSwapRes.verdictLabel,
+    "Current copyability unavailable · Historical Only"
+  );
+  assert.equal(zeroSwapRes.exTop1.realizedPnlExTop1Usd, -40000);
+  assert.ok(
+    zeroSwapRes.coverage.missingSources.some((s) => /No recent swaps/i.test(s))
+  );
+
+  // E2 Case 2: 10 valid swaps with 0 priced candles -> accurate unpriced message (NOT "0 swaps")
+  const unpricedWallet = "4UkDUnpriced11111111111111111111111111111111";
+  const unpricedRes = simulateWalletCopyLatency({
+    walletAddress: unpricedWallet,
+    walletPnl: pnlMulti(unpricedWallet, 40000, 10000),
+    walletTrades: {
+      data: Array.from({ length: 10 }, (_, idx) => ({
+        id: `unpriced-${idx}`,
+        type: "trade",
+        attributes: {
+          tx_hash: `txUnpriced${idx}`,
+          block_number: 400 + idx,
+          block_timestamp: new Date((baseSec + idx * 600) * 1_000).toISOString(),
+          tx_from_address: unpricedWallet,
+          kind: "buy",
+          volume_in_usd: "0",
+          pool_address: pool1,
+          pool_dex: "meteora",
+          from_token_address: solMint,
+          to_token_address: mint1,
+          from_token_amount: "1",
+          to_token_amount: "100",
+          price_from_in_usd: "0",
+          price_to_in_usd: "0",
+          is_anomalous: false,
+        },
+      })),
+    },
+    walletTransfers: { data: [] },
+    walletBalances: {
+      data: {
+        id: unpricedWallet,
+        type: "wallet_balance",
+        attributes: { wallet_address: unpricedWallet, total_value_usd: "0", total_holdings: 0, balances: [] },
+      },
+    },
+    ohlcvByPool: {},
+    sourceStatus: { pnl: "ok", trades: "ok", transfers: "ok", balances: "ok" },
+  });
+  assert.equal(unpricedRes.copyabilityScore, null);
+  assert.equal(unpricedRes.verdictTone, "neutral");
+  assert.equal(
+    unpricedRes.verdictLabel,
+    "Current copyability unavailable · Historical Only"
+  );
+  assert.ok(
+    unpricedRes.coverage.missingSources.some((s) =>
+      /Recent swaps found, execution price unavailable/i.test(s)
+    )
+  );
+  assert.ok(
+    !unpricedRes.coverage.missingSources.some((s) => /0 swaps/i.test(s))
+  );
+
+  // U3 Precision: distinct prices despite small sub-cent differences
+  assert.notEqual(
+    forensics.formatTokenPriceUsd(0.00033539),
+    forensics.formatTokenPriceUsd(0.00034354)
+  );
+  assert.equal(forensics.formatTokenPriceUsd(0.00033539), "$0.00033539");
+  assert.equal(forensics.formatTokenPriceUsd(0.00034354), "$0.00034354");
+  assert.equal(forensics.formatTokenPriceUsd(0.0000000214), "$0.0000000214");
 });
