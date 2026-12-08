@@ -143,6 +143,7 @@ export function TokenAuditView({
     audit.humanCount > 0 ? "HUMAN" : "ALL"
   );
   const [copiedAddr, setCopiedAddr] = useState<string | null>(null);
+  const [erroredImageSrc, setErroredImageSrc] = useState<string | null>(null);
   const [quoteSizeUsd, setQuoteSizeUsd] = useState<number>(1000);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
@@ -235,12 +236,42 @@ export function TokenAuditView({
       ? "Snapshot"
       : "Fetched";
 
+  const dexNorm = (audit.safety.dexId ?? "").toLowerCase();
+  const isBondingCurvePool =
+    dexNorm === "pump-fun" ||
+    dexNorm === "pumpfun" ||
+    dexNorm.includes("bonding");
+  const primaryLpUsd =
+    audit.safety.poolReserveUsd > 0
+      ? audit.safety.poolReserveUsd
+      : (audit.safety.totalLiquidityUsd ?? 0);
+  const hasKnownPoolLp =
+    Boolean(audit.safety.poolAddress) ||
+    audit.safety.poolReserveUsd > 0 ||
+    (audit.safety.totalLiquidityUsd ?? 0) > 0;
+  const isShallowPool =
+    hasKnownPoolLp &&
+    primaryLpUsd < 10_000 &&
+    !audit.assetProfile?.expectedManagedAuthority;
+  const displayVerdict =
+    checks.verdict.tone === "green" && (isBondingCurvePool || isShallowPool)
+      ? {
+          tone: "amber" as const,
+          title: "Shallow / Bonding-Curve Pool · Check Individual Wallets",
+          summary: `${
+            isBondingCurvePool
+              ? "Pump.fun bonding-curve pool"
+              : `Primary pool LP under $10K (${formatCompactUsd(primaryLpUsd)})`
+          } · ${checks.verdict.summary}`,
+        }
+      : checks.verdict;
+
   const verdictBadge =
-    checks.verdict.tone === "red"
+    displayVerdict.tone === "red"
       ? "bg-[#FFF1F2] text-[#9F1239] border-[#FECDD3]"
-      : checks.verdict.tone === "amber"
+      : displayVerdict.tone === "amber"
         ? "bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]"
-        : checks.verdict.tone === "neutral"
+        : displayVerdict.tone === "neutral"
           ? "bg-[#F1F3F8] text-[#474F66] border-[#E4E7F0]"
           : "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]";
 
@@ -269,10 +300,18 @@ export function TokenAuditView({
     }
   }
 
+  const leaderboardDisplayItem = {
+    ...checks.leaderboardQuality,
+    headline: checks.leaderboardQuality.headline.replace(
+      /top traders look human/i,
+      "show human-scale swap counts (click Check Wallet for full audit)"
+    ),
+  };
+
   const checkCards = [
     { title: "1. Recent Buys: Real vs Maker-Bot", item: checks.makerBot },
     { title: "2. Main Pool vs Clones & Authority", item: checks.cloneAndLiquidity },
-    { title: "3. Top 20 Traders Breakdown", item: checks.leaderboardQuality },
+    { title: "3. Top 20 Traders Breakdown", item: leaderboardDisplayItem },
     { title: "4. Are Top Humans Still Holding?", item: checks.humanHolding },
   ];
 
@@ -293,12 +332,13 @@ export function TokenAuditView({
         <div className="ceramic-card rounded-[22px] p-6 flex flex-col gap-4">
           <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-3">
             <div className="flex items-start gap-3.5 min-w-0">
-              {safeImageUrl ? (
+              {safeImageUrl && erroredImageSrc !== safeImageUrl ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
                   src={safeImageUrl}
                   alt={audit.symbol}
                   referrerPolicy="no-referrer"
+                  onError={() => setErroredImageSrc(safeImageUrl)}
                   className="h-12 w-12 rounded-2xl border border-slate-200 object-cover bg-slate-100 shrink-0"
                 />
               ) : (
@@ -690,17 +730,17 @@ export function TokenAuditView({
               <span
                 className={`rounded-md border px-2.5 py-0.5 text-xs font-semibold uppercase ${verdictBadge}`}
               >
-                {checks.verdict.tone === "neutral" ? "INFO" : checks.verdict.tone}
+                {displayVerdict.tone === "neutral" ? "INFO" : displayVerdict.tone}
               </span>
             </div>
 
             <div>
               <div className="flex items-center gap-2 text-lg sm:text-xl font-bold text-[#111526]">
                 <ShieldAlert className="h-5 w-5 shrink-0 text-[#4F5BFF]" />
-                <span>{checks.verdict.title}</span>
+                <span>{displayVerdict.title}</span>
               </div>
               <p className="mt-1.5 text-xs text-[#5C647D] leading-relaxed">
-                {checks.verdict.summary}
+                {displayVerdict.summary}
               </p>
             </div>
 
@@ -1138,10 +1178,16 @@ export function TokenAuditView({
                             {onToggleCompare ? (
                               (() => {
                                 const inCompare = compareQueue.includes(trader.address);
+                                const isQueueFull = !inCompare && compareQueue.length >= 3;
                                 return (
                                   <button
                                     type="button"
-                                    disabled={!inCompare && compareQueue.length >= 3}
+                                    disabled={isQueueFull}
+                                    title={
+                                      isQueueFull
+                                        ? "Compare queue full (3/3). Remove a slot in Compare to add."
+                                        : undefined
+                                    }
                                     onClick={() => onToggleCompare(trader.address)}
                                     className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition disabled:opacity-40 ${
                                       inCompare
@@ -1153,6 +1199,8 @@ export function TokenAuditView({
                                       <>
                                         <Check className="h-3 w-3" /> Added
                                       </>
+                                    ) : isQueueFull ? (
+                                      "+ Compare (3/3)"
                                     ) : (
                                       "+ Compare"
                                     )}

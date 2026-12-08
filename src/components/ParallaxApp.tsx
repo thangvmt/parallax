@@ -6,6 +6,8 @@ import { useSearchParams } from "next/navigation";
 import {
   ArrowRight,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Flame,
   Layers,
   LayoutGrid,
@@ -257,6 +259,7 @@ export function ParallaxApp({
   const searchAbortRef = useRef<AbortController | null>(null);
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const trendingStripRef = useRef<HTMLDivElement | null>(null);
   const tabBtnRefs = useRef<Partial<Record<ActiveTab, HTMLButtonElement | null>>>({});
   const mountedRef = useRef(false);
   const tokenXrayRef = useRef<ApiXrayTrace[]>(
@@ -401,6 +404,7 @@ export function ParallaxApp({
       activeAbortRef.current?.abort();
       setLoading(false);
       setError(null);
+      setInputAddress("");
       setSearchOpen(false);
       setSearchHint(null);
       const clean = addresses.filter((a) => a.trim().length > 0).slice(0, 3);
@@ -1021,6 +1025,8 @@ export function ParallaxApp({
 
       if (compareAddrs.length > 0) {
         const useSnap = sourceParam === "snapshot";
+        setInputAddress("");
+        setSearchHint(null);
         setCompareQueue(
           compareAddrs.filter((a) => isBase58String(a, 32, 44)).slice(0, 3)
         );
@@ -1058,6 +1064,10 @@ export function ParallaxApp({
         tabParam === "log" ||
         tabParam === "compare"
       ) {
+        if (tabParam === "compare") {
+          setInputAddress("");
+          setSearchHint(null);
+        }
         setTab(tabParam);
         return;
       }
@@ -1792,38 +1802,71 @@ export function ParallaxApp({
 
         <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-6 space-y-5">
           {tab === "token" && trending.length > 0 ? (
-            <div className="relative">
-              <div className="flex items-center gap-1.5 overflow-x-auto pr-10 pb-0.5 scrollbar-none">
-                <span className="inline-flex items-center gap-1 shrink-0 text-xs font-semibold text-[#5C647D] mr-1">
-                  <Flame className="h-3.5 w-3.5 text-orange-500" /> Trending:
-                </span>
-                {trending.map((item) => {
-                  const active =
-                    tab === "token" &&
-                    tokenAudit?.tokenAddress === item.tokenAddress;
-                  return (
-                    <button
-                      key={item.tokenAddress}
-                      type="button"
-                      onClick={() => void executeAudit("token", item.tokenAddress)}
-                      className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition tabular-nums ${
-                        active
-                          ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
-                          : "border-[#E4E7F0] bg-white text-[#111526] hover:border-[#4F5BFF]"
-                      }`}
-                    >
-                      <span>{formatTicker(item.symbol)}</span>
-                      <span className="text-xs font-normal text-[#5C647D]">
-                        Vol {formatCompactUsd(item.h24VolumeUsd)}
-                      </span>
-                    </button>
-                  );
-                })}
+            <div className="relative flex items-center gap-1.5">
+              <div className="relative flex-1 min-w-0">
+                <div
+                  ref={trendingStripRef}
+                  className="flex items-center gap-1.5 overflow-x-auto pr-8 pb-0.5 scrollbar-none"
+                >
+                  <span className="inline-flex items-center gap-1 shrink-0 text-xs font-semibold text-[#5C647D] mr-1">
+                    <Flame className="h-3.5 w-3.5 text-orange-500" /> Trending:
+                  </span>
+                  {trending.map((item) => {
+                    const active =
+                      tab === "token" &&
+                      tokenAudit?.tokenAddress === item.tokenAddress;
+                    return (
+                      <button
+                        key={item.tokenAddress}
+                        type="button"
+                        onClick={() => void executeAudit("token", item.tokenAddress)}
+                        className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition tabular-nums ${
+                          active
+                            ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
+                            : "border-[#E4E7F0] bg-white text-[#111526] hover:border-[#4F5BFF]"
+                        }`}
+                      >
+                        <span>{formatTicker(item.symbol)}</span>
+                        <span className="text-xs font-normal text-[#5C647D]">
+                          Vol {formatCompactUsd(item.h24VolumeUsd)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[#F8F9FB] via-[#F8F9FB]/85 to-transparent"
+                />
               </div>
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-[#F8F9FB] via-[#F8F9FB]/85 to-transparent"
-              />
+              <div className="inline-flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  aria-label="Scroll trending tokens left"
+                  onClick={() =>
+                    trendingStripRef.current?.scrollBy({
+                      left: -260,
+                      behavior: "smooth",
+                    })
+                  }
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[#E4E7F0] bg-white text-[#5C647D] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Scroll trending tokens right"
+                  onClick={() =>
+                    trendingStripRef.current?.scrollBy({
+                      left: 260,
+                      behavior: "smooth",
+                    })
+                  }
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[#E4E7F0] bg-white text-[#5C647D] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           ) : null}
 

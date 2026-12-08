@@ -1322,12 +1322,55 @@ export function CompareWalletsView({
                 Another wallet slot failed above, so Parallax withholds a comparison winner until 2 or more valid Solana wallets complete.
               </p>
             </div>
-          ) : winnerAudit && winnerEntry ? (
+          ) : winnerAudit && winnerEntry ? (() => {
+            const winnerIsGreen = winnerEntry.effectiveTone === "green";
+            const displayWinnerReason = winnerIsGreen
+              ? ranking.winnerReason
+              : ranking.winnerReason.replace(
+                  /^Only clean copyable candidate/i,
+                  "Highest non-disqualified score in this set (amber caution)"
+                );
+            const winnerSizePillLabel =
+              winnerSafeCopySizeUsd !== null
+                ? `Size-capped ${formatSafeSizeApprox(winnerSafeCopySizeUsd)}/order`
+                : winnerPoolFlow?.medianCandleVolumeUsd === 0 &&
+                    (winnerPoolFlow?.sampleCount ?? 0) > 0
+                  ? "Size-capped $0/order"
+                  : null;
+            const showWinnerSizePill = Boolean(
+              winnerSizePillLabel &&
+                (winnerCapacity?.status === "exceeds" ||
+                  winnerCapacity?.status === "tight" ||
+                  (winnerSafeCopySizeUsd !== null &&
+                    winnerSafeCopySizeUsd < copySizeUsd))
+            );
+            return (
             <div className="space-y-4">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                 <div className="space-y-2 min-w-0 lg:flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    {winnerCapacity?.status === "exceeds" ? (
+                    {!winnerIsGreen ? (
+                      winnerCapacity?.status === "exceeds" ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-md bg-[#FFFBEB] border border-[#FDE68A] px-2.5 py-0.5 text-xs font-semibold text-[#92400E]">
+                          <AlertTriangle className="h-3.5 w-3.5" />
+                          Best in Set (Amber) · Exceeds 10% Flow · Max{" "}
+                          {winnerSafeCopySizeUsd !== null
+                            ? `${formatSafeSizeApprox(winnerSafeCopySizeUsd)}/order`
+                            : "<$10/order"}
+                        </span>
+                      ) : winnerCapacity?.status === "tight" ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-md bg-[#FFFBEB] border border-[#FDE68A] px-2.5 py-0.5 text-xs font-semibold text-[#92400E]">
+                          <AlertTriangle className="h-3.5 w-3.5" />
+                          Best in Set (Amber) · Size-Constrained at $
+                          {copySizeUsd.toLocaleString("en-US")}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 rounded-md bg-[#FFFBEB] border border-[#FDE68A] px-2.5 py-0.5 text-xs font-semibold text-[#92400E]">
+                          <AlertTriangle className="h-3.5 w-3.5" />
+                          Best in Set · Verify Before Copying ({selectedDelayLabel})
+                        </span>
+                      )
+                    ) : winnerCapacity?.status === "exceeds" ? (
                       <span className="inline-flex items-center gap-1.5 rounded-md bg-[#FFFBEB] border border-[#FDE68A] px-2.5 py-0.5 text-xs font-semibold text-[#92400E]">
                         <AlertTriangle className="h-3.5 w-3.5" />
                         Exceeds 10% Flow · Max{" "}
@@ -1350,6 +1393,17 @@ export function CompareWalletsView({
                     <span className="rounded-md border border-[#E4E7F0] bg-[#F8F9FB] px-2.5 py-0.5 text-xs font-semibold text-[#474F66]">
                       {winnerAudit.verdictLabel}
                     </span>
+                    {showWinnerSizePill ? (
+                      <span
+                        className={`rounded-md border px-2.5 py-0.5 text-xs font-semibold ${
+                          winnerCapacity?.status === "exceeds"
+                            ? "border-[#FECDD3] bg-[#FFF1F2] text-[#9F1239]"
+                            : "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]"
+                        }`}
+                      >
+                        {winnerSizePillLabel}
+                      </span>
+                    ) : null}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -1373,7 +1427,7 @@ export function CompareWalletsView({
                   </div>
 
                   <p className="text-xs sm:text-sm text-[#5C647D] leading-relaxed max-w-2xl">
-                    {ranking.winnerReason}
+                    {displayWinnerReason}
                   </p>
                 </div>
 
@@ -1410,7 +1464,11 @@ export function CompareWalletsView({
                   <div className="text-xs text-[#5C647D]">
                     Copyability Score
                   </div>
-                  <div className="text-2xl font-bold text-[#059669]">
+                  <div
+                    className={`text-2xl font-bold ${
+                      winnerIsGreen ? "text-[#059669]" : "text-[#B45309]"
+                    }`}
+                  >
                     {winnerEntry.delayAdjustedScore ?? winnerEntry.copyabilityScore ?? "N/A"}
                     <span className="text-sm font-normal text-[#5C647D]">/100</span>
                     {winnerEntry.delayAdjustedScore !== null &&
@@ -1540,7 +1598,8 @@ export function CompareWalletsView({
                 );
               })() : null}
             </div>
-          ) : (
+            );
+          })() : (
             <div className="space-y-2">
               <span className="inline-flex items-center gap-1.5 rounded-md bg-[#FFF1F2] border border-[#FECDD3] px-2.5 py-0.5 text-xs font-semibold text-[#9F1239]">
                 <AlertTriangle className="h-3.5 w-3.5" />

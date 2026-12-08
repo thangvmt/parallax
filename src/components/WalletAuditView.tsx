@@ -28,6 +28,8 @@ import type { ApiXrayTrace } from "@/lib/coingecko-types";
 import {
   BASE_EXECUTION_FEE_BPS,
   BENCHMARK_MINTS,
+  KNOWN_AUTOMATED_BOTS,
+  KNOWN_SOLANA_RELAYERS,
   type LatencyPresetSeconds,
   type PreBuyCheckStatus,
   type TickDelayHorizon,
@@ -226,6 +228,30 @@ function formatSafeSizeApprox(usd: number): string {
 
 function normalizeSwapDetailCopy(text: string): string {
   return text.replace(/\bsampled swaps\b/gi, "lifetime swaps");
+}
+
+function getKnownExecutionOperator(address: string): {
+  badge: string;
+  detail: string;
+  cls: string;
+} | null {
+  const relayer = KNOWN_SOLANA_RELAYERS[address];
+  if (relayer) {
+    return {
+      badge: "Known App Relayer",
+      detail: relayer.label,
+      cls: "border-[#FECDD3] bg-[#FFF1F2] text-[#9F1239]",
+    };
+  }
+  const bot = KNOWN_AUTOMATED_BOTS[address];
+  if (bot || address === "FHpcNSe6tb2n15bAdq4BkeYWGyZKFD7yLYrH92ng7wCT") {
+    return {
+      badge: "Known Automated Bot",
+      detail: bot?.label ?? "Automated Multi-Pool Bot",
+      cls: "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]",
+    };
+  }
+  return null;
 }
 
 export function WalletAuditView({
@@ -885,11 +911,16 @@ export function WalletAuditView({
                   <button
                     type="button"
                     disabled={compareCount >= 3}
+                    title={
+                      compareCount >= 3
+                        ? "Compare queue full (3/3). Remove a slot in Compare to add."
+                        : undefined
+                    }
                     onClick={() => onToggleCompare(audit.walletAddress)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-[#D5D9E6] bg-white px-3.5 py-2 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF] hover:text-[#4F5BFF] disabled:opacity-40 transition"
                   >
                     <Scale className="h-3.5 w-3.5" />
-                    + Compare
+                    {compareCount >= 3 ? "+ Compare (3/3)" : "+ Compare"}
                   </button>
                 )
               ) : null}
@@ -1000,6 +1031,32 @@ export function WalletAuditView({
               <div className="text-xs font-semibold text-[#111526] mt-0.5">
                 {audit.verdictLabel}
               </div>
+              {copyCapacity.status === "exceeds" ||
+              (poolFlow.medianCandleVolumeUsd === 0 &&
+                poolFlow.sampleCount > 0) ? (
+                <div className="mt-1 inline-flex items-center gap-1 rounded-md border border-[#FECDD3] bg-[#FFF1F2] px-2 py-0.5 text-[11px] font-semibold text-[#9F1239]">
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                  <span>
+                    Size-capped{" "}
+                    {safeCopySizeUsd !== null
+                      ? `${formatSafeSizeApprox(safeCopySizeUsd)}/order`
+                      : "$0/order"}{" "}
+                    · ${copySizeUsd.toLocaleString("en-US")} exceeds 10% 1m flow
+                  </span>
+                </div>
+              ) : copyCapacity.status === "tight" ||
+                (safeCopySizeUsd !== null && safeCopySizeUsd < copySizeUsd) ? (
+                <div className="mt-1 inline-flex items-center gap-1 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[11px] font-semibold text-[#92400E]">
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                  <span>
+                    Size-capped{" "}
+                    {safeCopySizeUsd !== null
+                      ? `${formatSafeSizeApprox(safeCopySizeUsd)}/order`
+                      : "<$10/order"}{" "}
+                    · tight for ${copySizeUsd.toLocaleString("en-US")}
+                  </span>
+                </div>
+              ) : null}
               {audit.uniqueMeasuredTxCount > 0 ? (
                 <div className="text-xs text-[#5C647D] mt-0.5">
                   Based on {audit.uniqueMeasuredTxCount} measured swaps
@@ -1371,22 +1428,31 @@ export function WalletAuditView({
                     <div className="flex flex-wrap items-center gap-1.5 text-xs">
                       {execSummary.feePayerSponsors.slice(0, 2).map((fp) => {
                         const fpUrl = buildSolscanAccountUrl(fp);
+                        const op = getKnownExecutionOperator(fp);
+                        const labelText = op
+                          ? `Fee Payer: ${fp.slice(0, 4)}...${fp.slice(-4)} · ${op.badge}`
+                          : `Fee Payer: ${fp.slice(0, 4)}...${fp.slice(-4)}`;
+                        const pillCls = op
+                          ? op.cls
+                          : "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]";
                         return fpUrl ? (
                           <a
                             key={`fp-${fp}`}
                             href={fpUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="rounded border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 font-mono text-xs text-[#92400E] hover:underline"
+                            title={op ? op.detail : "External transaction fee payer"}
+                            className={`rounded border px-2 py-0.5 font-mono text-xs hover:underline ${pillCls}`}
                           >
-                            Fee Payer: {fp.slice(0, 4)}...{fp.slice(-4)}
+                            {labelText}
                           </a>
                         ) : (
                           <span
                             key={`fp-${fp}`}
-                            className="rounded border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 font-mono text-xs text-[#92400E]"
+                            title={op ? op.detail : undefined}
+                            className={`rounded border px-2 py-0.5 font-mono text-xs ${pillCls}`}
                           >
-                            Fee Payer: {fp.slice(0, 4)}...{fp.slice(-4)}
+                            {labelText}
                           </span>
                         );
                       })}
@@ -1414,22 +1480,31 @@ export function WalletAuditView({
                       })}
                       {execSummary.coSigners.slice(0, 3).map((cs) => {
                         const csUrl = buildSolscanAccountUrl(cs);
+                        const op = getKnownExecutionOperator(cs);
+                        const labelText = op
+                          ? `Co-Signer: ${cs.slice(0, 4)}...${cs.slice(-4)} · ${op.badge}`
+                          : `Co-Signer: ${cs.slice(0, 4)}...${cs.slice(-4)}`;
+                        const pillCls = op
+                          ? op.cls
+                          : "border-[#C7CEFF] bg-[#EEF0FF] text-[#4F5BFF]";
                         return csUrl ? (
                           <a
                             key={`cs-${cs}`}
                             href={csUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="rounded border border-[#C7CEFF] bg-[#EEF0FF] px-2 py-0.5 font-mono text-xs text-[#4F5BFF] hover:underline"
+                            title={op ? op.detail : "Additional transaction signer"}
+                            className={`rounded border px-2 py-0.5 font-mono text-xs hover:underline ${pillCls}`}
                           >
-                            Co-Signer: {cs.slice(0, 4)}...{cs.slice(-4)}
+                            {labelText}
                           </a>
                         ) : (
                           <span
                             key={`cs-${cs}`}
-                            className="rounded border border-[#C7CEFF] bg-[#EEF0FF] px-2 py-0.5 font-mono text-xs text-[#4F5BFF]"
+                            title={op ? op.detail : undefined}
+                            className={`rounded border px-2 py-0.5 font-mono text-xs ${pillCls}`}
                           >
-                            Co-Signer: {cs.slice(0, 4)}...{cs.slice(-4)}
+                            {labelText}
                           </span>
                         );
                       })}
@@ -1465,6 +1540,22 @@ export function WalletAuditView({
                                 {row.dexPrograms.slice(0, 2).join(" · ")}
                               </span>
                             ) : null}
+                            {(() => {
+                              const fpAddr = row.feePayerSponsor || row.feePayer;
+                              const fpOp =
+                                fpAddr && fpAddr !== audit.walletAddress
+                                  ? getKnownExecutionOperator(fpAddr)
+                                  : null;
+                              if (!fpOp) return null;
+                              return (
+                                <span
+                                  title={fpOp.detail}
+                                  className={`rounded border px-1.5 py-0.5 font-sans text-[10px] font-bold ${fpOp.cls}`}
+                                >
+                                  Fee Payer: {fpOp.badge}
+                                </span>
+                              );
+                            })()}
                           </div>
                           {row.errorReason ? (
                             <span className="font-sans text-xs text-[#5C647D]">
@@ -1518,7 +1609,7 @@ export function WalletAuditView({
               <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
                 <Clock className="h-3.5 w-3.5 text-[#4F5BFF]" /> Modeled Copy Delay (1m Candles)
               </span>
-              <span className="font-mono text-[11px] text-slate-500">
+              <span className="font-mono text-[11px] text-slate-500 whitespace-nowrap shrink-0">
                 {audit.uniqueMeasuredTxCount} / {audit.uniqueRecentTxCount} txs OHLCV 1m
               </span>
             </div>
@@ -2416,10 +2507,22 @@ export function WalletAuditView({
                         <td className="py-3 px-3 text-right font-bold text-[#111526]">
                           {formatCompactUsd(r.volumeUsd)}
                         </td>
-                        <td className="py-3 px-3 text-right text-slate-600">
+                        <td
+                          className="py-3 px-3 text-right text-slate-600"
+                          title={
+                            r.walletPriceUsd !== null
+                              ? `$${r.walletPriceUsd}`
+                              : undefined
+                          }
+                        >
                           {formatTokenPriceUsd(r.walletPriceUsd)}
                         </td>
-                        <td className="py-3 px-3 text-right font-bold text-[#111526]">
+                        <td
+                          className="py-3 px-3 text-right font-bold text-[#111526]"
+                          title={
+                            delayedPrice !== null ? `$${delayedPrice}` : undefined
+                          }
+                        >
                           {delayedPrice !== null
                             ? formatTokenPriceUsd(delayedPrice)
                             : "-"}
@@ -2606,6 +2709,25 @@ export function WalletAuditView({
                                     );
                                   })}
                                 </div>
+                                {(() => {
+                                  const h2 = tickRes.horizons[2];
+                                  const h5 = tickRes.horizons[5];
+                                  const h10 = tickRes.horizons[10];
+                                  if (
+                                    h2?.refTxHash &&
+                                    h2.refTxHash === h5?.refTxHash &&
+                                    h2.refTxHash === h10?.refTxHash &&
+                                    h2.actualLagSec !== null &&
+                                    h2.actualLagSec > 10
+                                  ) {
+                                    return (
+                                      <p className="text-[10px] font-medium text-slate-500">
+                                        No external swap within +10s; all 3 horizons show the next pool fill at +{h2.actualLagSec}s.
+                                      </p>
+                                    );
+                                  }
+                                  return null;
+                                })()}
                               </div>
                             ) : null}
 
