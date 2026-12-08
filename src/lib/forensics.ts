@@ -869,7 +869,7 @@ export const KNOWN_AUTOMATED_BOTS: Record<string, KnownOperatorInfo> = {
     label: "Multi-Token Automated Bot",
     kind: "repeat_bot",
     canUnmaskRelayer: false,
-    totalSwaps: 6_540_000,
+    totalSwaps: 557_517,
   },
 };
 
@@ -3824,9 +3824,15 @@ export function simulateWalletCopyLatency(params: {
     ? params.walletTrades.data
     : [];
   const dexReceivedByTxMint = new Map<string, number>();
+  const seenCreditTradeIds = new Set<string>();
   for (const item of allWalletTrades) {
     const a = item?.attributes;
-    if (!a) continue;
+    if (!a || a.is_anomalous) continue;
+    const itemId = typeof item.id === "string" ? item.id.trim() : "";
+    if (itemId) {
+      if (seenCreditTradeIds.has(itemId)) continue;
+      seenCreditTradeIds.add(itemId);
+    }
     const txHash = typeof a.tx_hash === "string" ? a.tx_hash.trim() : "";
     const toMint =
       typeof a.to_token_address === "string" ? a.to_token_address.trim() : "";
@@ -4254,7 +4260,10 @@ export function simulateWalletCopyLatency(params: {
     uniqueRecentTxCount > 0 && (isTooFewTxs || isSingleTokenNarrow)
   );
   const pricedSellCount = uniqueOhlcvReplays.filter(
-    (r) => r.kind === "sell"
+    (r) =>
+      r.kind === "sell" &&
+      typeof r.dragBpsBySec[30] === "number" &&
+      Number.isFinite(r.dragBpsBySec[30])
   ).length;
   const isExitUnverified = Boolean(
     !isAutomatedOperator &&
@@ -4954,6 +4963,14 @@ export function rankComparedWallets(
         ? Math.round((selectedDelayDragBps / 100) * 100) / 100
         : preset?.dragPct ?? null;
 
+    const horizonSellModeledCount: number | null =
+      typeof preset?.sellModeledCount === "number"
+        ? preset.sellModeledCount
+        : replaySummary.measuredCount > 0
+          ? summarizeUniqueTradeReplays(audit.replays, delaySec, "sell").measuredCount
+          : null;
+    const isHorizonExitUnverified = horizonSellModeledCount === 0;
+
     let delayAdjustedScore: number | null = audit.copyabilityScore;
     let effectiveTone = audit.verdictTone;
     if (
@@ -4978,6 +4995,7 @@ export function rankComparedWallets(
       const isNarrowCapped = Boolean(audit.cadence.isSmallRecentSample);
       const isExitUnverifiedCapped = Boolean(
         audit.cadence.isExitUnverified ||
+          isHorizonExitUnverified ||
           (audit.cadence.sellTxCount === 0 && (audit.cadence.buyTxCount ?? 0) > 0)
       );
       delayAdjustedScore =
@@ -4993,6 +5011,14 @@ export function rankComparedWallets(
               : "red";
       }
     }
+
+    const effectiveVerdictLabel =
+      isHorizonExitUnverified &&
+      !audit.knownOperator &&
+      !audit.coverage.degraded &&
+      audit.verdictTone === "green"
+        ? "Exit Unverified · Verify Before Copying"
+        : audit.verdictLabel;
 
     const effectiveScore = delayAdjustedScore ?? audit.copyabilityScore;
     const eligibleWinner =
@@ -5036,7 +5062,7 @@ export function rankComparedWallets(
       delayAdjustedScore,
       effectiveTone,
       verdictTone: audit.verdictTone,
-      verdictLabel: audit.verdictLabel,
+      verdictLabel: effectiveVerdictLabel,
       selectedDelayDragBps,
       selectedDelayMeanDragBps,
       selectedDelayDragPct,

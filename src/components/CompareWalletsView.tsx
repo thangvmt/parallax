@@ -1339,8 +1339,8 @@ export function CompareWalletsView({
                   : null;
             const showWinnerSizePill = Boolean(
               winnerSizePillLabel &&
-                (winnerCapacity?.status === "exceeds" ||
-                  winnerCapacity?.status === "tight" ||
+                winnerCapacity?.status !== "exceeds" &&
+                (winnerCapacity?.status === "tight" ||
                   (winnerSafeCopySizeUsd !== null &&
                     winnerSafeCopySizeUsd < copySizeUsd))
             );
@@ -1391,7 +1391,7 @@ export function CompareWalletsView({
                       </span>
                     )}
                     <span className="rounded-md border border-[#E4E7F0] bg-[#F8F9FB] px-2.5 py-0.5 text-xs font-semibold text-[#474F66]">
-                      {winnerAudit.verdictLabel}
+                      {winnerEntry.verdictLabel}
                     </span>
                     {showWinnerSizePill ? (
                       <span

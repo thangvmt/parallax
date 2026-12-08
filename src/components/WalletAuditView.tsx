@@ -244,10 +244,10 @@ function getKnownExecutionOperator(address: string): {
     };
   }
   const bot = KNOWN_AUTOMATED_BOTS[address];
-  if (bot || address === "FHpcNSe6tb2n15bAdq4BkeYWGyZKFD7yLYrH92ng7wCT") {
+  if (bot) {
     return {
       badge: "Known Automated Bot",
-      detail: bot?.label ?? "Automated Multi-Pool Bot",
+      detail: bot.label,
       cls: "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]",
     };
   }

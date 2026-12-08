@@ -4192,3 +4192,244 @@ test("V3.3 E3 & E2 & U3: buy-only exits are capped amber, 0-swap/unpriced wallet
   assert.equal(forensics.formatTokenPriceUsd(0.00034354), "$0.00034354");
   assert.equal(forensics.formatTokenPriceUsd(0.0000000214), "$0.0000000214");
 });
+
+test("V3.3 Closure P1: E1 ignores anomalous & duplicate-ID credits, E3 caps horizon with 0 modeled sells in Compare", () => {
+  const wallet = "ClosureRegress1111111111111111111111111111111";
+  const solMint = "So11111111111111111111111111111111111111112";
+  const mintA = "TokClosA111111111111111111111111111111111111";
+  const mintB = "TokClosB111111111111111111111111111111111111";
+  const poolA = "PoolClosA11111111111111111111111111111111111";
+  const poolB = "PoolClosB11111111111111111111111111111111111";
+  const baseSec = 1_796_255_400;
+
+  // Build candles so first 10 buys+sells are covered at +10s/+30s, while SELL trades miss +60s/+180s candles
+  const candles = [];
+  for (let m = 0; m < 70; m += 1) {
+    // Skip +60/+180 candles after sell minutes (idx 0..3 -> offsets 9*240, 8*240, 7*240, 6*240)
+    const sec = baseSec + m * 60;
+    const isSellPlus1Or3 =
+      sec === baseSec + 9 * 240 + 60 ||
+      sec === baseSec + 9 * 240 + 180 ||
+      sec === baseSec + 8 * 240 + 60 ||
+      sec === baseSec + 8 * 240 + 180 ||
+      sec === baseSec + 7 * 240 + 60 ||
+      sec === baseSec + 7 * 240 + 180 ||
+      sec === baseSec + 6 * 240 + 60 ||
+      sec === baseSec + 6 * 240 + 180;
+    if (!isSellPlus1Or3) {
+      candles.push([sec, 0.1, 0.1003, 0.0998, 0.1001, 15_000]);
+    }
+  }
+
+  const pnlObj = {
+    data: {
+      id: wallet,
+      type: "wallet_pnl",
+      attributes: {
+        wallet_address: wallet,
+        total_realized_pnl_usd: "45000",
+        total_unrealized_pnl_usd: "0",
+        win_rate: 60,
+        total_tokens: 4,
+        networks: [],
+        token_stats: [
+          {
+            network: "solana",
+            address: mintA,
+            name: "CA",
+            symbol: "CA",
+            decimals: 6,
+            realized_pnl_usd: "25000",
+            unrealized_pnl_usd: "0",
+            average_buy_price_usd: "0.10",
+            average_sell_price_usd: "0.15",
+            total_buy_count: 5,
+            total_sell_count: 5,
+            total_buy_token_amount: "1000",
+            total_sell_token_amount: "1000",
+            total_buy_usd: "100",
+            total_sell_usd: "150",
+          },
+          {
+            network: "solana",
+            address: mintB,
+            name: "CB",
+            symbol: "CB",
+            decimals: 6,
+            realized_pnl_usd: "20000",
+            unrealized_pnl_usd: "0",
+            average_buy_price_usd: "0.10",
+            average_sell_price_usd: "0.15",
+            total_buy_count: 5,
+            total_sell_count: 5,
+            total_buy_token_amount: "1000",
+            total_sell_token_amount: "1000",
+            total_buy_usd: "100",
+            total_sell_usd: "150",
+          },
+        ],
+      },
+    },
+  };
+
+  // 10 valid swaps: 4 sells (newest, at offsets 9..6 * 240) + 6 buys (offsets 5..0 * 240)
+  // Note buys at offsets 5..0*240: make sure idx=4..5 (+4*240/+5*240) stay full candles
+  const makeTrade = (id, txHash, idx, kind, mint, toAmt, isAnomalous = false) => ({
+    id,
+    type: "trade",
+    attributes: {
+      tx_hash: txHash,
+      block_number: 400 + idx,
+      block_timestamp: new Date((baseSec + (9 - idx) * 240 + 5) * 1_000).toISOString(),
+      tx_from_address: wallet,
+      kind,
+      volume_in_usd: "500",
+      pool_address: mint === mintB ? poolB : poolA,
+      pool_dex: "meteora",
+      from_token_address: kind === "sell" ? mint : solMint,
+      to_token_address: kind === "sell" ? solMint : mint,
+      from_token_amount: kind === "sell" ? String(toAmt) : "5",
+      to_token_amount: kind === "sell" ? "5" : String(toAmt),
+      price_from_in_usd: kind === "sell" ? "0.10" : "100",
+      price_to_in_usd: kind === "sell" ? "100" : "0.10",
+      is_anomalous: isAnomalous,
+    },
+  });
+
+  const valid10 = [
+    makeTrade("s0", "txS0", 0, "sell", mintA, 500),
+    makeTrade("s1", "txS1", 1, "sell", mintB, 500),
+    makeTrade("s2", "txS2", 2, "sell", mintA, 500),
+    makeTrade("s3", "txS3", 3, "sell", mintB, 500),
+    makeTrade("b0", "txB0", 12, "buy", mintA, 500),
+    makeTrade("b1", "txB1", 13, "buy", mintB, 500),
+    makeTrade("b2", "txB2", 14, "buy", mintA, 500),
+    makeTrade("b3", "txB3", 15, "buy", mintB, 500),
+    makeTrade("b4", "txB4", 16, "buy", mintA, 500),
+    makeTrade("b5", "txB5", 17, "buy", mintB, 500),
+  ];
+  // Adjust timestamps of b0..b5 to use clean positive baseSec offsets (baseSec + k*240 where k=0..5 -> indices 9..4)
+  for (let i = 4; i < 10; i += 1) {
+    valid10[i].attributes.block_timestamp = new Date((baseSec + (9 - i) * 240 + 5) * 1_000).toISOString();
+  }
+  // Ensure buy mint offsets 5..0 do not overlap with skipped sell candles (sell candles skip +60/+180 of 9*240, 8*240, 7*240, 6*240):
+  // Since 5*240 + 60 = 1260 and 6*240 = 1440, 4*240 + 180 = 1140, 5*240 + 180 = 1380 < 1440 -> zero overlap!
+
+  const runWithTransfersAndTrades = (tradesList, transfersList) =>
+    simulateWalletCopyLatency({
+      walletAddress: wallet,
+      walletPnl: pnlObj,
+      walletTrades: { data: tradesList },
+      walletTransfers: { data: transfersList },
+      walletBalances: {
+        data: {
+          id: wallet,
+          type: "wallet_balance",
+          attributes: { wallet_address: wallet, total_value_usd: "0", total_holdings: 0, balances: [] },
+        },
+      },
+      ohlcvByPool: {
+        [poolA]: { baseAddress: mintA, candles },
+        [poolB]: { baseAddress: mintB, candles },
+      },
+      sourceStatus: {
+        pnl: "ok",
+        trades: "ok",
+        transfers: "ok",
+        balances: "ok",
+        ohlcvRequested: 2,
+        ohlcvRequestedPools: [poolA, poolB],
+        ohlcvErroredPools: 0,
+        ohlcvSkippedBudget: false,
+      },
+    });
+
+  // P1-1a: Duplicate trade item ID (same id "b0", amount 500) must NOT double credit against inbound 750 -> leaves 250 unexplained (>=5% of 1000 sold) -> score 75, NOT 90
+  const transfer750 = [
+    {
+      id: "tf-in-750",
+      type: "transfer",
+      attributes: {
+        tx_hash: "txB0",
+        block_timestamp: new Date((baseSec + 5 * 240 + 5) * 1_000).toISOString(),
+        from_address: "Sender1111111111111111111111111111111111111",
+        to_address: wallet,
+        token_address: mintA,
+        amount: "750",
+        direction: "in",
+      },
+    },
+  ];
+  const dupTradeRes = runWithTransfersAndTrades([valid10[4], ...valid10], transfer750);
+  assert.equal(dupTradeRes.transfers.inboundFundedSymbols.length, 1);
+  assert.equal(dupTradeRes.copyabilityScore, 75);
+
+  // Separate multi-hop leg with distinct item ID ("b0-leg2", 250) summing to 750 IS legitimately credited -> 90
+  const distinctLeg = makeTrade("b0-leg2", "txB0", 4, "buy", mintA, 250);
+  distinctLeg.attributes.block_timestamp = valid10[4].attributes.block_timestamp;
+  const distinctLegRes = runWithTransfersAndTrades([distinctLeg, ...valid10], transfer750);
+  assert.equal(distinctLegRes.transfers.inboundFundedSymbols.length, 0);
+  assert.equal(distinctLegRes.copyabilityScore, 90);
+
+  // P1-1b: Anomalous DEX buy trades matching inbound transfers must NOT erase funding penalty (both anomalous & omitted -> 60)
+  const anomA = makeTrade("anom-a", "txAnomA", 4, "buy", mintA, 1000, true);
+  const anomB = makeTrade("anom-b", "txAnomB", 5, "buy", mintB, 1000, true);
+  const twoInbounds = [
+    {
+      id: "tf-anom-a",
+      type: "transfer",
+      attributes: {
+        tx_hash: "txAnomA",
+        block_timestamp: new Date((baseSec + 20) * 1_000).toISOString(),
+        from_address: "Funder1111111111111111111111111111111111111",
+        to_address: wallet,
+        token_address: mintA,
+        amount: "1000",
+        direction: "in",
+      },
+    },
+    {
+      id: "tf-anom-b",
+      type: "transfer",
+      attributes: {
+        tx_hash: "txAnomB",
+        block_timestamp: new Date((baseSec + 25) * 1_000).toISOString(),
+        from_address: "Funder1111111111111111111111111111111111111",
+        to_address: wallet,
+        token_address: mintB,
+        amount: "1000",
+        direction: "in",
+      },
+    },
+  ];
+  const anomRes = runWithTransfersAndTrades([...valid10, anomA, anomB], twoInbounds);
+  const omittedRes = runWithTransfersAndTrades(valid10, twoInbounds);
+  assert.equal(anomRes.transfers.inboundFundedSymbols.length, 2);
+  assert.equal(anomRes.copyabilityScore, 60);
+  assert.equal(omittedRes.copyabilityScore, 60);
+
+  // P1-2: In clean wallet (6 buys + 4 sells), +30s has 4 modeled sells -> 90 green; at +3m (0 modeled sells), Compare caps <=68 amber & no "Only clean"
+  const cleanHorizonWallet = runWithTransfersAndTrades(valid10, []);
+  assert.equal(cleanHorizonWallet.copyabilityScore, 90);
+  assert.equal(cleanHorizonWallet.verdictTone, "green");
+  assert.equal(cleanHorizonWallet.latencyPresets.find((p) => p.delaySec === 30)?.sellModeledCount, 4);
+  assert.equal(cleanHorizonWallet.latencyPresets.find((p) => p.delaySec === 180)?.sellModeledCount, 0);
+
+  const relayerCmp = simulateWalletCopyLatency({
+    walletAddress: "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51",
+    walletPnl: pnlObj,
+    walletTrades: { data: [] },
+    walletTransfers: { data: [] },
+    walletBalances: null,
+    ohlcvByPool: {},
+  });
+  const cmpAt30 = rankComparedWallets([cleanHorizonWallet, relayerCmp], 30);
+  assert.equal(cmpAt30.entries[0].effectiveTone, "green");
+  assert.match(cmpAt30.winnerReason, /Only clean copyable candidate/i);
+
+  const cmpAt180 = rankComparedWallets([cleanHorizonWallet, relayerCmp], 180);
+  assert.equal(cmpAt180.entries[0].effectiveTone, "amber");
+  assert.ok(cmpAt180.entries[0].delayAdjustedScore !== null && cmpAt180.entries[0].delayAdjustedScore <= 68);
+  assert.equal(cmpAt180.entries[0].verdictLabel, "Exit Unverified · Verify Before Copying");
+  assert.ok(!/Only clean copyable candidate/i.test(cmpAt180.winnerReason));
+});

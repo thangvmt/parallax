@@ -746,7 +746,7 @@ export function TokenAuditView({
 
             <div className="grid grid-cols-3 gap-3 border-t border-[#E4E7F0] pt-3 text-xs">
               <div>
-                <span className="text-[#5C647D] block">Real Humans</span>
+                <span className="text-[#5C647D] block">Human-Paced</span>
                 {audit.totalTradersAnalyzed === 0 ? (
                   <span className="text-sm font-bold text-[#5C647D]">N/A</span>
                 ) : (
@@ -1020,7 +1020,7 @@ export function TokenAuditView({
           <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
             {(
               [
-                ["HUMAN", `Real Humans (${checks.leaderboardQuality.realHumanCount})`],
+                ["HUMAN", `Human-Paced (${checks.leaderboardQuality.realHumanCount})`],
                 ["ALL", `All ${audit.totalTradersAnalyzed}`],
                 ["BOTS", `Bots & Apps (${checks.leaderboardQuality.botsAndAppsCount})`],
                 ["DUMPERS", `Non-DEX / Anomalies (${checks.leaderboardQuality.noDexBuyCount})`],
@@ -1055,7 +1055,7 @@ export function TokenAuditView({
         ) : filteredTraders.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 space-y-2">
             <p>
-              No wallets in the Top 20 passed the Real Human filter for {ticker}.
+              No wallets in the Top 20 passed the Human-Paced filter for {ticker}.
             </p>
             <button
               type="button"
