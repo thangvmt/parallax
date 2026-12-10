@@ -4,7 +4,7 @@
 
 # Parallax · Solana Pre-Copy Filter
 
-**89.3% of top-20 memecoin profit went to wallets that fail copy checks** in our Dec 3 sample across 17 Solana memecoins. Parallax is a pre-copy filter for Solana (not a PnL backtester) that measures delay drag, relayers, and 1m pool size before you copy.
+**89.3% of top-20 memecoin profit went to wallets that fail copy checks** in our Dec 3 sample across 17 Solana memecoins. Parallax is a Solana pre-copy filter (not a PnL backtester) that supports **instant 0-call Snapshot Demo Mode AND Live Solana Mainnet audits for any wallet, `.sol` domain, memecoin, or xStock** before you copy.
 
 | Role | Wallet | Score & Verdict | +30s Drag | Key Decision Check |
 |---|---|---|---|---|
@@ -13,7 +13,7 @@
 | **#3 Trap** | `AgmLJB...zN51` | **12/100** · `Shared Relayer` | **-1.57%** (`0/8 exact`) | Shared FOMO app relayer across `10/30` pools (`2.11M+` lifetime swaps) |
 
 - **Live App:** https://parallax.tatthang.io · **Methodology:** https://parallax.tatthang.io/method
-- **Demo Video (<3 min):** Pending final recording before Dec 14 submission
+- **Demo Video (1:50):** [Watch Live Demo on YouTube](https://youtu.be/KpTgMW0C6DQ)
 
 Verify all numbers locally from the pinned processed snapshots (`0` CoinGecko calls, `0` unexplained drift):
 
@@ -57,6 +57,19 @@ Full ledger: [retest/RESULTS.md](./retest/RESULTS.md) · Machine-readable proof:
 
 ---
 
+## System Architecture
+
+```mermaid
+flowchart LR
+  CG["CoinGecko API (14 Endpoint Families)"] --> Proxy["Server-Side Proxy & Guardrails (Key Isolation · Same-Origin · Upstash Redis L2 Cache/Budget)"]
+  RPC["Solana Mainnet RPC (getAccountInfo & getTransaction v1)"] --> Proxy
+  JUP["Jupiter Swap v1 (Two-Quote Round-Trip)"] --> Proxy
+  Proxy --> Engine["Deterministic Forensics Engine (1m OHLCV Replay · 10% Flow Guard · 62/62 Tests · verify:retest)"]
+  Engine --> UI["Next.js UI (Zero-Key Snapshot Mode · Live Mainnet Desk · Read-Only Wallet Standard)"]
+```
+
+---
+
 ## What Was Built from December 1, 2026 Onwards
 
 Parallax is a **100% greenfield build created during the December 1–15, 2026 hackathon window**:
@@ -65,7 +78,7 @@ Parallax is a **100% greenfield build created during the December 1–15, 2026 h
 - **Deterministic Scoring & Latency Engine (`src/lib/forensics.ts`):** Implemented CoinGecko 1m OHLCV swap-window replay (`limit=1000`, multi-hop transaction deduplication), worst-case slippage drag curves (`+10s`/`+30s`/`+60s`/`+3m`), transfer-dumper cross-checks, clone-token warnings, and head-to-head wallet ranking.
 - **Full-Stack Next.js App (`src/components/*`, `src/app/api/*`):** Shipped Clean `Overview` landing, Head-to-Head Compare, Deep Wallet Audit + PNG/CSV/JSON exporters, Token Top-20 Risk Inspector + Global RWA Benchmark, Pre-Screened Watchlist (`Still Holding` first, `Ex-$TRUMP Outliers` default), `30-Pool Scan Log`, Methodology page (`/method`), and an in-app `API Trace` drawer showing live endpoints and latencies.
 - **Read-Only Wallet Connect (`src/lib/wallet-connect.ts`, `src/components/WalletConnectButton.tsx`):** Authored a strictly read-only Wallet Standard + injected Phantom/Solflare/Backpack fallback module portaled cleanly outside sticky blur containers, enforcing Solana chain filtering and manual Base58 fallback.
-- **Security Hardening & Quota Protection (`src/lib/rate-limit.ts`):** Added server-only API key isolation, host/RPC/Jupiter SSRF egress validation, Same-Origin request guards (`403 no-store` on direct external API scrapes across all 10 protected API routes), Upstash Redis SHA-256 L2 response caching + atomic minute budgets, `0`-call Overview & snapshot hydration (`Refresh Live Data` on demand), keyed-HMAC anonymized route telemetry on admitted API requests (`USAGE_METRIC_SALT`, zero writes on pre-handler Same-Origin `403` / per-IP `429` blocks and zero search queries persisted), and a `59`-case automated Node test suite (`npm test`) plus offline `600`-slot deterministic verifier (`npm run verify:retest`).
+- **Security Hardening & Quota Protection (`src/lib/rate-limit.ts`):** Added server-only API key isolation, host/RPC/Jupiter SSRF egress validation, Same-Origin request guards (`403 no-store` on direct external API scrapes across all 10 protected API routes), Upstash Redis SHA-256 L2 response caching + atomic minute budgets, `0`-call Overview & snapshot hydration (`Refresh Live Data` on demand), keyed-HMAC anonymized route telemetry on admitted API requests (`USAGE_METRIC_SALT`, zero writes on pre-handler Same-Origin `403` / per-IP `429` blocks and zero search queries persisted), and a `62`-case automated Node test suite (`npm test`) plus offline `600`-slot deterministic verifier (`npm run verify:retest`).
 
 ---
 
@@ -85,6 +98,16 @@ Captured live on **December 3, 2026** (`methodologyVersion 1.0.0`, reproducible 
 - **Top Multi-Pool Operator:** `AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51` (*FOMO App Relayer Co-Signer*) appears in **10 of 30 pools** with **2,114,655 lifetime swaps**.
 - **Watchlist Screening (`22` Meme & Protocol Pools):** Removed `348` flagged slots (`265` unique addresses) plus `21` hidden automated/burst/transfer-seeded wallets (`91` raw candidates -> **70 watchlist candidates** verified against on-chain RPC holdings).
 
+### Live Mainnet Stress-Test Catches (Beyond the 3 Pinned Cases)
+
+| Target / Wallet | Context | Verified Verdict & Forensic Catch |
+|---|---|---|
+| `$BOME` Top #1 (`AcLH...ST8z`) | Live token Top-20 audit | Flagged `+$7.21M` headline PnL: 1 buy at `$0.01385` vs 14 sells dumping `530M` tokens (`$7.23M` lower) |
+| `Bvov...npfr` | Live Watchlist audit (`$CLAUDIA`) | Capped amber **`68/100 · Exit Unverified · Verify Before Copying`** (`0` modeled sells, fail-closed `E3`) |
+| `Wugi` (`862T...`) | Live Dec 8 Pump.fun / trending stress test | Audited **`43/100`**: verified `E1` excludes same-tx DEX buy outputs so swaps never trigger false transfer penalties |
+| `neo` | Live trending stress test (`$mihao`) | **`90/100`** green cadence surfaced with inline **`Size-capped ~$19/order`** pool-flow warning |
+| `FHpc...7wCT` | Multi-pool automated bot stress test | **`557,517` swaps** across pinned pools caught by `KNOWN_AUTOMATED_BOTS` registry & RPC co-signer classification |
+
 ---
 
 ## Zero-Key Demo Mode vs. Live Mode
@@ -103,7 +126,7 @@ Parallax runs out of the box with **no API keys required**, and behaves **fail-c
 
 ```bash
 npm install
-npm test            # 59 automated unit & route tests (forensics, hardening, API routes)
+npm test            # 62 automated unit & route tests (forensics, hardening, API routes)
 npm run verify:retest  # Deterministic 0-key recomputation of 600 slots, buckets & RWA fixture
 npm run lint
 npm run dev
