@@ -268,8 +268,10 @@ export default function MethodPage() {
               <code className="font-mono">&gt; 10%</code> (<em>tight</em>) or reaches{" "}
               <code className="font-mono">&gt;= 35%</code> (<em>high participation</em>)
               of sampled 1m external pool volume, Parallax warns that linear
-              dollar drag understates real price impact. This is a historical
-              1m volume participation guard, not real-time order-book depth or fill simulation.
+              dollar drag understates real price impact. This{" "}
+              <code className="font-mono">~${heroMaxOrder}</code> figure is the 10%
+              threshold of sampled median 1m external pool volume, not a guaranteed
+              fill size or real-time order-book depth guarantee.
             </li>
             <li>
               <strong>Solana Execution Fingerprint &amp; Classic .sol SNS Resolution (0 CoinGecko Calls):</strong>{" "}
@@ -305,11 +307,14 @@ export default function MethodPage() {
             <span>
               <strong>Fail-Closed Coverage Guarantee:</strong> Empty/non-wallet
               addresses show N/A with zero PASS cards. Wallets with 0 recent
-              swaps returned in CoinGecko&apos;s live swap window (but positive
-              lifetime swap history) are scored at a capped historical tier
-              (&lt;=64 amber), and any multi-pool/low-fill wallet with &lt;40%
-              unique transactions matched to 1m OHLCV candles has green status
-              withheld (&lt;=69) with <code className="font-mono">Cache-Control: no-store</code>.
+              swaps (or 0 priced swaps) returned in CoinGecko&apos;s live swap
+              window return{" "}
+              <code className="font-mono">N/A · Historical Only</code>{" "}
+              (<code className="font-mono">copyabilityScore: null</code>,
+              preserving lifetime &amp; ex-Top1 PnL without inventing a score).
+              Multi-pool/low-fill wallets with &lt;40% unique transactions matched
+              to 1m OHLCV candles have green status withheld (&lt;=69 amber) with{" "}
+              <code className="font-mono">Cache-Control: no-store</code>.
             </span>
           </div>
 
@@ -374,8 +379,8 @@ export default function MethodPage() {
                   </tr>
                   <tr>
                     <td className="py-1.5 px-3 font-semibold">Historical-Only / Partial Coverage</td>
-                    <td className="py-1.5 px-3">0 recent swaps vs incomplete OHLCV/upstream coverage</td>
-                    <td className="py-1.5 px-3 font-mono font-bold text-amber-700">Cap &lt;= 64 / &lt;= 69 (Amber)</td>
+                    <td className="py-1.5 px-3">0 recent or 0 priced swaps vs incomplete OHLCV/upstream coverage</td>
+                    <td className="py-1.5 px-3 font-mono font-bold text-amber-700">N/A (Historical Only) / Cap &lt;= 69 (Amber)</td>
                   </tr>
                   <tr>
                     <td className="py-1.5 px-3 font-semibold">Per-Swap Drag Cap</td>

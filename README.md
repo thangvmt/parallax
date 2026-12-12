@@ -64,7 +64,7 @@ flowchart LR
   CG["CoinGecko API (14 Endpoint Families)"] --> Proxy["Server-Side Proxy & Guardrails (Key Isolation · Same-Origin · Upstash Redis L2 Cache/Budget)"]
   RPC["Solana Mainnet RPC (getAccountInfo & getTransaction v1)"] --> Proxy
   JUP["Jupiter Swap v1 (Two-Quote Round-Trip)"] --> Proxy
-  Proxy --> Engine["Deterministic Forensics Engine (1m OHLCV Replay · 10% Flow Guard · 62/62 Tests · verify:retest)"]
+  Proxy --> Engine["Deterministic Forensics Engine (1m OHLCV Replay · 10% Flow Guard · 64/64 Tests · verify:retest)"]
   Engine --> UI["Next.js UI (Zero-Key Snapshot Mode · Live Mainnet Desk · Read-Only Wallet Standard)"]
 ```
 
@@ -95,7 +95,7 @@ Captured live on **December 3, 2026** (`methodologyVersion 1.0.0`, reproducible 
 
 - **Live Cohort Benchmark:** Leading headline focuses on the **17 Pure Solana Memecoins (`89.3%` uncopyable PnL · `73.2%` slots · `88.8%` ex-`$TRUMP`)**, while **All 30 Qualifying Pools** (`95.1%`) is preserved as full control context (`49.5%` of its headline denominator is bridged majors, stables, and tokenized equities).
 - **Repeat Cross-Token Non-Human Wallets:** **73 repeat addresses** (`>= 2` tokens) occupy **224 / 600 slots (37.3%)** and **$2,294.77M (60.0%)** of total headline PnL.
-- **Top Multi-Pool Operator:** `AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51` (*FOMO App Relayer Co-Signer*) appears in **10 of 30 pools** with **2,114,655 lifetime swaps**.
+- **Top Multi-Pool Operator:** `AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51` (*FOMO App Relayer Co-Signer*) appears in **10 of 30 pools** (**2,114,655** swaps inside those 10 pools; **7,262,685** lifetime swaps on Solana per CoinGecko Dec 6 wallet PnL).
 - **Watchlist Screening (`22` Meme & Protocol Pools):** Removed `348` flagged slots (`265` unique addresses) plus `21` hidden automated/burst/transfer-seeded wallets (`91` raw candidates -> **70 watchlist candidates** verified against on-chain RPC holdings).
 
 ### Live Mainnet Stress-Test Catches (Beyond the 3 Pinned Cases)
@@ -126,7 +126,7 @@ Parallax runs out of the box with **no API keys required**, and behaves **fail-c
 
 ```bash
 npm install
-npm test            # 62 automated unit & route tests (forensics, hardening, API routes)
+npm test            # 64 automated unit & route tests (forensics, hardening, API routes)
 npm run verify:retest  # Deterministic 0-key recomputation of 600 slots, buckets & RWA fixture
 npm run lint
 npm run dev
@@ -194,6 +194,6 @@ All `COINGECKO_API_KEY` traffic across the 14 CoinGecko API endpoint families be
 
 ## Data Attribution & Disclaimer
 
-**Data by CoinGecko API.**
+**Data by [CoinGecko API](https://www.coingecko.com/en/api).**
 
 All copy-delay survival scores, bot/relayer detections, transfer-dumper alerts, and heuristics in Parallax are computed deterministically by Parallax and are **not** official CoinGecko metrics. Parallax is a pre-trade analytics tool and does not provide financial advice or guarantee future returns.

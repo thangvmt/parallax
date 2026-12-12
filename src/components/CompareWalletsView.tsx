@@ -1498,27 +1498,46 @@ export function CompareWalletsView({
                       ? `-${winnerEntry.selectedDelayDragPct.toFixed(2)}%`
                       : "N/A"}
                   </div>
-                  <div
-                    className={`text-xs font-mono ${
-                      winnerCapacity?.status === "exceeds"
-                        ? "text-[#B45309]"
-                        : "text-[#5C647D]"
-                    }`}
-                  >
-                    {formatDragDollarCost(
-                      copySizeUsd,
-                      winnerEntry.selectedDelayDragBps
-                    )}{" "}
-                    on ${copySizeUsd.toLocaleString("en-US")}
-                    {winnerCapacity?.status === "exceeds"
-                      ? ` (${formatParticipationShare(winnerCapacity.shareOf1mVolPct)} flow)`
-                      : winnerCapacity?.status === "tight"
-                        ? ` (~${Math.round(winnerCapacity.shareOf1mVolPct ?? 0)}% flow)`
-                        : winnerCapacity?.status === "ok" &&
-                            typeof winnerCapacity.shareOf1mVolPct === "number"
-                          ? ` (${winnerCapacity.shareOf1mVolPct.toFixed(1)}% flow)`
-                          : ""}
-                  </div>
+                    {(() => {
+                      const winnerSelectedPreset = winnerAudit.latencyPresets.find(
+                        (p) => p.delaySec === selectedDelaySec
+                      );
+                      const buyDragPct = winnerSelectedPreset?.buyMedianDragPct ?? null;
+                      const showBuyDivergence =
+                        buyDragPct !== null &&
+                        winnerEntry.selectedDelayDragPct !== null &&
+                        buyDragPct >= Math.max(winnerEntry.selectedDelayDragPct + 3, 5);
+                      return (
+                        <>
+                          <div
+                            className={`text-xs font-mono ${
+                              winnerCapacity?.status === "exceeds"
+                                ? "text-[#B45309]"
+                                : "text-[#5C647D]"
+                            }`}
+                          >
+                            {formatDragDollarCost(
+                              copySizeUsd,
+                              winnerEntry.selectedDelayDragBps
+                            )}{" "}
+                            on ${copySizeUsd.toLocaleString("en-US")}
+                            {winnerCapacity?.status === "exceeds"
+                              ? ` (${formatParticipationShare(winnerCapacity.shareOf1mVolPct)} flow)`
+                              : winnerCapacity?.status === "tight"
+                                ? ` (~${Math.round(winnerCapacity.shareOf1mVolPct ?? 0)}% flow)`
+                                : winnerCapacity?.status === "ok" &&
+                                    typeof winnerCapacity.shareOf1mVolPct === "number"
+                                  ? ` (${winnerCapacity.shareOf1mVolPct.toFixed(1)}% flow)`
+                                  : ""}
+                          </div>
+                          {showBuyDivergence ? (
+                            <div className="mt-0.5 text-[11px] font-semibold text-[#B45309]">
+                              Buy entry median: -{buyDragPct.toFixed(2)}% ({winnerSelectedPreset?.buyModeledCount ?? 0} buys)
+                            </div>
+                          ) : null}
+                        </>
+                      );
+                    })()}
                 </div>
                 <div>
                   <div className="text-xs text-[#5C647D]">
@@ -1962,7 +1981,9 @@ export function CompareWalletsView({
                             {isWinner ? (
                               <span className="inline-flex items-center gap-1 rounded-full bg-[#111526] px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-300">
                                 <Trophy className="h-2.5 w-2.5" />
-                                #1 Pick
+                                {entry.effectiveTone === "green" && winnerCapacity?.status !== "exceeds"
+                                  ? "#1 Pick"
+                                  : "#1 in Set"}
                               </span>
                             ) : !entry.eligibleWinner ? (
                               <span className="rounded-full bg-rose-100 border border-rose-300 px-2 py-0.5 text-[10px] font-extrabold uppercase text-rose-800">

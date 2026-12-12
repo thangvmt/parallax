@@ -8,6 +8,12 @@ import { CoalescedCache } from "./rate-limit";
 
 const DEFAULT_SOLANA_RPC = "https://api.mainnet-beta.solana.com";
 const SYSTEM_PROGRAM_ID = "11111111111111111111111111111111";
+
+export function isActiveSplAuthority(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed !== SYSTEM_PROGRAM_ID;
+}
 const ATA_PROGRAM_ID = new PublicKey(
   "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
 );
@@ -460,8 +466,8 @@ export async function inspectSolanaAccount(
         kind: "mint",
         tokenProgramId: info.owner,
         ...(decimals !== undefined ? { decimals } : {}),
-        mintAuthorityPresent: Boolean(parsedInfo?.mintAuthority),
-        freezeAuthorityPresent: Boolean(parsedInfo?.freezeAuthority),
+        mintAuthorityPresent: isActiveSplAuthority(parsedInfo?.mintAuthority),
+        freezeAuthorityPresent: isActiveSplAuthority(parsedInfo?.freezeAuthority),
         ...(info.owner === TOKEN_2022_PROGRAM_ID
           ? { tokenExtensions: parseToken2022Extensions(parsedInfo?.extensions) }
           : {}),

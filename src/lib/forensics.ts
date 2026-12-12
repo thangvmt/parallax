@@ -734,7 +734,7 @@ export const KNOWN_SOLANA_RELAYERS: Record<string, KnownOperatorInfo> = {
     kind: "app_relayer",
     canUnmaskRelayer: true,
     poolCount: 10,
-    totalSwaps: 2_114_655,
+    totalSwaps: 7_262_685,
   },
 };
 
@@ -2623,10 +2623,10 @@ export function summarizeTokenAudit(params: {
     "unknown",
     16
   );
-  if (
-    mintAuthority === "unknown" &&
-    typeof params.rpcMintCheck?.mintAuthorityPresent === "boolean"
-  ) {
+  if (infoAttrs?.mint_authority?.trim() === "11111111111111111111111111111111") {
+    mintAuthority = "no";
+  }
+  if (typeof params.rpcMintCheck?.mintAuthorityPresent === "boolean") {
     mintAuthority = params.rpcMintCheck.mintAuthorityPresent ? "yes" : "no";
   }
 
@@ -2635,10 +2635,10 @@ export function summarizeTokenAudit(params: {
     "unknown",
     16
   );
-  if (
-    freezeAuthority === "unknown" &&
-    typeof params.rpcMintCheck?.freezeAuthorityPresent === "boolean"
-  ) {
+  if (infoAttrs?.freeze_authority?.trim() === "11111111111111111111111111111111") {
+    freezeAuthority = "no";
+  }
+  if (typeof params.rpcMintCheck?.freezeAuthorityPresent === "boolean") {
     freezeAuthority = params.rpcMintCheck.freezeAuthorityPresent ? "yes" : "no";
   }
 

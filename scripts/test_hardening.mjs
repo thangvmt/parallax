@@ -1683,3 +1683,41 @@ test("recordUsageMetric skips when unconfigured, hashes IPs, strips control char
     }
   }
 });
+
+test("F4: System Program 1111...1111 mint/freeze authority is treated as revoked", async () => {
+  const prevFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            value: {
+              executable: false,
+              owner: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              data: {
+                parsed: {
+                  type: "mint",
+                  info: {
+                    decimals: 9,
+                    mintAuthority: "11111111111111111111111111111111",
+                    freezeAuthority: "11111111111111111111111111111111",
+                  },
+                },
+              },
+            },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    const inspected = await solana.inspectSolanaAccount(
+      "5z3EqYQo9HiCEs3R84RCDMu2n7anpDMxRhdK8PSWmrRC"
+    );
+    assert.equal(inspected.kind, "mint");
+    assert.equal(inspected.mintAuthorityPresent, false);
+    assert.equal(inspected.freezeAuthorityPresent, false);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});

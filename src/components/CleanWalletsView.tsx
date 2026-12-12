@@ -167,6 +167,7 @@ export function CleanWalletsView({
             type="button"
             disabled={exportableWallets.length === 0}
             onClick={handleCopyAddresses}
+            title="Exports cohort candidates not flagged <70/100; run Pre-Copy Check before copying"
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#D5D9E6] bg-white px-3.5 py-2 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF] hover:text-[#4F5BFF] disabled:opacity-40 transition"
           >
             {copiedType === "addresses" ? (
@@ -176,13 +177,14 @@ export function CleanWalletsView({
             )}
             {copiedType === "addresses"
               ? `Copied ${exportableWallets.length}`
-              : `Copy Addresses (${exportableWallets.length})`}
+              : `Copy Candidates (${exportableWallets.length})`}
           </button>
 
           <button
             type="button"
             disabled={exportableWallets.length === 0}
             onClick={handleCopyGmgnJson}
+            title="Exports cohort candidates not flagged <70/100; run Pre-Copy Check before copying"
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#4F5BFF] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#3E4AE8] disabled:opacity-40 transition"
           >
             {copiedType === "gmgn" ? (
@@ -192,7 +194,7 @@ export function CleanWalletsView({
             )}
             {copiedType === "gmgn"
               ? "Copied GMGN JSON"
-              : `Copy GMGN / Axiom JSON (${exportableWallets.length})`}
+              : `GMGN / Axiom Candidates (${exportableWallets.length})`}
           </button>
         </div>
       </section>

@@ -2173,7 +2173,10 @@ export function ParallaxApp({
                     const cardConfig =
                       idx === 0
                         ? {
-                            badge: "Top Quality Survivor",
+                            badge:
+                              cap1000.status === "exceeds" && maxOrder10 !== null
+                                ? `Cleanest Cadence · ~$${Math.round(maxOrder10).toLocaleString("en-US")}/order max`
+                                : "Cleanest Cadence",
                             badgeCls:
                               "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]",
                             scoreCls: "text-[#059669]",
@@ -2416,7 +2419,16 @@ export function ParallaxApp({
         <footer className="border-t border-[#E4E7F0] bg-[#F1F3F8] text-[#474F66]">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-3 text-xs">
             <span>
-              Data powered by CoinGecko API · Solana RPC · Jupiter · Pre-copy filter, not a backtester
+              Data powered by{" "}
+              <a
+                href="https://www.coingecko.com/en/api"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-[#111526] underline decoration-[#D5D9E6] underline-offset-2 hover:text-[#4F5BFF]"
+              >
+                CoinGecko API
+              </a>{" "}
+              · Solana RPC · Jupiter · Pre-copy filter, not a backtester
             </span>
             <div className="flex items-center gap-4">
               <Link

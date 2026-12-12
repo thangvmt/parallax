@@ -4433,3 +4433,42 @@ test("V3.3 Closure P1: E1 ignores anomalous & duplicate-ID credits, E3 caps hori
   assert.equal(cmpAt180.entries[0].verdictLabel, "Exit Unverified · Verify Before Copying");
   assert.ok(!/Only clean copyable candidate/i.test(cmpAt180.winnerReason));
 });
+
+test("F4: rpcMintCheck overrides stale CoinGecko mint_authority=yes when System Program authority is burned", () => {
+  const ponkeRes = summarizeTokenAudit({
+    tokenAddress: "5z3EqYQo9HiCEs3R84RCDMu2n7anpDMxRhdK8PSWmrRC",
+    tokenOverview: {
+      data: {
+        id: "solana_5z3EqYQo9HiCEs3R84RCDMu2n7anpDMxRhdK8PSWmrRC",
+        type: "token",
+        attributes: {
+          address: "5z3EqYQo9HiCEs3R84RCDMu2n7anpDMxRhdK8PSWmrRC",
+          name: "PONKE",
+          symbol: "PONKE",
+          price_usd: "0.05",
+          total_reserve_in_usd: "250000",
+        },
+      },
+    },
+    tokenInfo: {
+      data: {
+        id: "solana_5z3EqYQo9HiCEs3R84RCDMu2n7anpDMxRhdK8PSWmrRC",
+        type: "token",
+        attributes: {
+          mint_authority: "yes",
+          freeze_authority: "no",
+        },
+      },
+    },
+    topHolders: null,
+    topTraders: null,
+    rpcMintCheck: { mintAuthorityPresent: false, freezeAuthorityPresent: false },
+  });
+
+  assert.equal(ponkeRes.safety.mintAuthority, "no");
+  assert.equal(ponkeRes.safety.freezeAuthority, "no");
+  assert.notEqual(
+    ponkeRes.preBuyChecks.cloneAndLiquidity.headline,
+    "Contract authority risk (mint/freeze active)"
+  );
+});
