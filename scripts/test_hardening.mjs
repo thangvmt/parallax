@@ -58,6 +58,13 @@ const jupiterHref = transpileToTemp("src/lib/jupiter.ts", "jupiter.mjs", [
 ]);
 
 transpileToTemp("src/lib/forensics.ts", "forensics.mjs");
+
+const simulateHref = transpileToTemp("src/lib/simulate.ts", "simulate.mjs", [
+  [/import\s+"server-only";/, ""],
+  [/from "\.\/forensics";/, 'from "./forensics.mjs";'],
+  [/from "\.\/jupiter";/, 'from "./jupiter.mjs";'],
+  [/from "\.\/solana";/, 'from "./solana.mjs";'],
+]);
 const schemasHref = transpileToTemp("src/lib/schemas.ts", "schemas.mjs", [
   [/from "\.\/forensics";/, 'from "./forensics.mjs";'],
 ]);
@@ -1753,4 +1760,46 @@ test("F4 + TKT-01022 P1: System Program 1111...1111 & null revoke authority whil
   } finally {
     globalThis.fetch = prevFetch;
   }
+});
+
+test("simulate hardening: SSRF Jupiter swap URL validation, SPL Token u64 offset decoder, and base64 log redaction", async () => {
+  const simulate = await import(simulateHref);
+
+  assert.equal(
+    simulate.validateJupiterSwapUrl("https://api.jup.ag/swap/v1/swap"),
+    "https://api.jup.ag/swap/v1/swap"
+  );
+  assert.equal(
+    simulate.validateJupiterSwapUrl("https://lite-api.jup.ag/swap/v1/swap"),
+    "https://lite-api.jup.ag/swap/v1/swap"
+  );
+  assert.throws(() => simulate.validateJupiterSwapUrl("http://api.jup.ag/swap/v1/swap"));
+  assert.throws(() => simulate.validateJupiterSwapUrl("https://evil.example/swap/v1/swap"));
+  assert.throws(() => simulate.validateJupiterSwapUrl("https://user:pass@api.jup.ag/swap/v1/swap"));
+  assert.throws(() => simulate.validateJupiterSwapUrl("https://api.jup.ag/swap/v1/swap?x=1"));
+  assert.throws(() => simulate.validateJupiterSwapUrl("https://api.jup.ag/swap/v1/other"));
+
+  // u64 LE at byte offset 64..72
+  const buf72 = Buffer.alloc(72);
+  buf72.writeBigUInt64LE(987_654_321_012n, 64);
+  assert.equal(simulate.decodeSplTokenAccountAmount(buf72.toString("base64")), "987654321012");
+  assert.equal(simulate.decodeSplTokenAccountAmount(Buffer.alloc(63).toString("base64")), null);
+  assert.equal(simulate.decodeSplTokenAccountAmount(""), null);
+
+  // Sanitized log excerpt: max 3 lines & redacts >=64-char base64 blobs
+  const bigBlob = "A".repeat(72);
+  const classified = simulate.classifySimulationOutcome(
+    { InstructionError: [0, { Custom: 6001 }] },
+    [
+      `Program log: error SlippageToleranceExceeded ${bigBlob}`,
+      "Program log: failed instruction 1",
+      "Program log: custom program error: 0x1771",
+      "Program log: error line 4 should be truncated",
+    ]
+  );
+  assert.equal(classified.verdict, "REVERT");
+  assert.equal(classified.errorCode, "6001");
+  assert.equal(classified.logExcerpt.length, 3);
+  assert.equal(classified.logExcerpt[0].includes(bigBlob), false);
+  assert.equal(classified.logExcerpt[0].includes("[redacted]"), true);
 });

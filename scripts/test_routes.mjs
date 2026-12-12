@@ -74,8 +74,10 @@ function transpileFile(relSrc, outRel) {
     .replace(/from\s+"@\/lib\/rate-limit";/g, 'from "./rate-limit.mjs";')
     .replace(/from\s+"@\/lib\/reality-index";/g, 'from "./reality-index.mjs";')
     .replace(/from\s+"@\/lib\/schemas";/g, 'from "./schemas.mjs";')
+    .replace(/from\s+"@\/lib\/simulate";/g, 'from "./simulate.mjs";')
     .replace(/from\s+"@\/lib\/solana";/g, 'from "./solana.mjs";')
     .replace(/from\s+"\.\/rate-limit";/g, 'from "./rate-limit.mjs";')
+    .replace(/from\s+"\.\/jupiter";/g, 'from "./jupiter.mjs";')
     .replace(/from\s+"\.\/solana";/g, 'from "./solana.mjs";')
     .replace(/from\s+"\.\/forensics";/g, 'from "./forensics.mjs";');
 
@@ -89,6 +91,7 @@ transpileFile("src/lib/forensics.ts", "forensics.mjs");
 transpileFile("src/lib/schemas.ts", "schemas.mjs");
 const solanaLibHref = transpileFile("src/lib/solana.ts", "solana.mjs");
 const jupiterLibHref = transpileFile("src/lib/jupiter.ts", "jupiter.mjs");
+const simulateLibHref = transpileFile("src/lib/simulate.ts", "simulate.mjs");
 const coingeckoLibHref = transpileFile("src/lib/coingecko.ts", "coingecko.mjs");
 const realityIndexHref = transpileFile("src/lib/reality-index.ts", "reality-index.mjs");
 const walletRouteHref = transpileFile("src/app/api/audit/wallet/route.ts", "wallet-route.mjs");
@@ -102,6 +105,7 @@ const solanaExecRouteHref = transpileFile(
   "solana-exec-route.mjs"
 );
 const quoteRouteHref = transpileFile("src/app/api/quote/route.ts", "quote-route.mjs");
+const simulateRouteHref = transpileFile("src/app/api/simulate/route.ts", "simulate-route.mjs");
 const tickReplayRouteHref = transpileFile("src/app/api/tick-replay/route.ts", "tick-replay-route.mjs");
 const txVerifyRouteHref = transpileFile("src/app/api/tx-verify/route.ts", "tx-verify-route.mjs");
 const actionsJsonRouteHref = transpileFile("src/app/actions.json/route.ts", "actions-json-route.mjs");
@@ -109,6 +113,7 @@ const actionsAuditRouteHref = transpileFile("src/app/api/actions/audit/route.ts"
 
 const solanaLib = await import(solanaLibHref);
 const jupiterLib = await import(jupiterLibHref);
+const simulateLib = await import(simulateLibHref);
 const coingeckoLib = await import(coingeckoLibHref);
 const realityIndex = await import(realityIndexHref);
 const walletRoute = await import(walletRouteHref);
@@ -119,6 +124,7 @@ const resolveRoute = await import(resolveRouteHref);
 const unmaskRoute = await import(unmaskRouteHref);
 const solanaExecRoute = await import(solanaExecRouteHref);
 const quoteRoute = await import(quoteRouteHref);
+const simulateRoute = await import(simulateRouteHref);
 const tickReplayRoute = await import(tickReplayRouteHref);
 const txVerifyRoute = await import(txVerifyRouteHref);
 const actionsJsonRoute = await import(actionsJsonRouteHref);
@@ -2909,5 +2915,257 @@ test("Path 2 route checks: wallet/trades cursor pagination merges unique swaps a
     globalThis.fetch = prevFetch;
     if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
     else process.env.COINGECKO_API_KEY = prevKey;
+  }
+});
+
+test("POST /api/simulate enforces size-gate-first 0-fetch, decodes Token-2022 ATA PASS, never leaks swapTransaction, classifies 6001 & unfunded, and enforces 403/400/429", async () => {
+  const prevFetch = globalThis.fetch;
+  const MINT = new PublicKey(new Uint8Array(32).fill(21)).toBase58();
+  const PAYER = new PublicKey(new Uint8Array(32).fill(22)).toBase58();
+  const RAW_TX_SENTINEL = "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==";
+
+  const makePostReq = (urlStr, bodyObj, ip = "203.0.113.240", extraHeaders = {}) => {
+    const base = makeMockRequest(urlStr, ip, {
+      origin: "https://parallax.tatthang.io",
+      host: "parallax.tatthang.io",
+      "content-type": "application/json",
+      ...extraHeaders,
+    });
+    return {
+      ...base,
+      json: async () => bodyObj,
+    };
+  };
+
+  function assertNoSwapTxLeak(obj, rawSentinel) {
+    const serialized = JSON.stringify(obj);
+    assert.equal(serialized.includes("swapTransaction"), false);
+    assert.equal(serialized.includes(rawSentinel), false);
+  }
+
+  let fetchCalls = 0;
+  let simOutcomeMode = "pass";
+  globalThis.fetch = async (url, init) => {
+    fetchCalls += 1;
+    const u = String(url);
+    assert.equal(init?.redirect, "error");
+    if (u.includes("/swap/v1/quote")) {
+      return new Response(
+        JSON.stringify({
+          outAmount: "450000000",
+          priceImpactPct: "0.0085",
+          routePlan: [{ swapInfo: { label: "PumpSwap" } }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    }
+    if (u.includes("/swap/v1/swap")) {
+      return new Response(
+        JSON.stringify({ swapTransaction: RAW_TX_SENTINEL }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    }
+    if (u.includes("mainnet-beta")) {
+      const rpcBody = JSON.parse(String(init?.body ?? "{}"));
+      if (rpcBody.method === "getAccountInfo") {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              value: {
+                owner: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+              },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (rpcBody.method === "simulateTransaction") {
+        assert.equal(rpcBody.params?.[1]?.sigVerify, false);
+        assert.equal(rpcBody.params?.[1]?.replaceRecentBlockhash, true);
+
+        const inBuf = Buffer.alloc(72);
+        inBuf.writeBigUInt64LE(125_000_000n, 64);
+        const outBuf = Buffer.alloc(72);
+        outBuf.writeBigUInt64LE(450_000_000n, 64);
+
+        if (simOutcomeMode === "pass") {
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 2,
+              result: {
+                context: { slot: 389_001_234 },
+                value: {
+                  err: null,
+                  unitsConsumed: 142_500,
+                  logs: ["Program log: Instruction: Swap", "Program success"],
+                  accounts: [
+                    { data: [inBuf.toString("base64"), "base64"] },
+                    { data: [outBuf.toString("base64"), "base64"] },
+                  ],
+                },
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (simOutcomeMode === "revert6001") {
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 2,
+              result: {
+                context: { slot: 389_001_235 },
+                value: {
+                  err: { InstructionError: [2, { Custom: 6001 }] },
+                  unitsConsumed: 68_200,
+                  logs: ["Program JUP6 log: AnchorError occurred. Error Code: SlippageToleranceExceeded. Error Number: 6001"],
+                  accounts: [null, null],
+                },
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 2,
+            result: {
+              context: { slot: 389_001_236 },
+              value: {
+                err: { InstructionError: [1, { Custom: 1 }] },
+                unitsConsumed: 19_000,
+                logs: ["Transfer: insufficient funds", "Attempt to debit an account but found no record of a prior credit"],
+                accounts: [null, null],
+              },
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+    }
+    return new Response("{}", { status: 404 });
+  };
+
+  try {
+    simulateLib.resetSimulateCacheForTests();
+
+    // 1. Guarded mode on $1,000 when 1m pool flow is $350 => BLOCKED_BY_SIZE_GATE with 0 fetches
+    const blockedRes = await simulateRoute.POST(
+      makePostReq(
+        "https://parallax.tatthang.io/api/simulate",
+        { mint: MINT, sizeUsd: 1000, medianPoolFlowUsd1m: 350, mode: "guarded", payerAddress: PAYER },
+        "203.0.113.241"
+      )
+    );
+    assert.equal(blockedRes.status, 200);
+    const blockedJson = await blockedRes.json();
+    assert.equal(blockedJson.simulation.verdict, "BLOCKED_BY_SIZE_GATE");
+    assert.equal(blockedJson.simulation.upstreamCalls, 0);
+    assert.equal(fetchCalls, 0);
+    assertNoSwapTxLeak(blockedJson, RAW_TX_SENTINEL);
+
+    // 2. Guarded PASS path ($25 on $350/min pool flow => 7.1% <= 10%)
+    const passRes = await simulateRoute.POST(
+      makePostReq(
+        "https://parallax.tatthang.io/api/simulate",
+        { mint: MINT, sizeUsd: 25, medianPoolFlowUsd1m: 350, mode: "guarded", payerAddress: PAYER },
+        "203.0.113.241"
+      )
+    );
+    assert.equal(passRes.status, 200);
+    const passJson = await passRes.json();
+    assert.equal(passJson.simulation.verdict, "PASS");
+    assert.equal(passJson.simulation.outputTokenProgramId, "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
+    assert.equal(passJson.simulation.simulatedOutputAtaBalanceRaw, "450000000");
+    assert.equal(passJson.simulation.simulatedInputAtaBalanceRaw, "125000000");
+    assert.equal(passJson.simulation.unitsConsumed, 142_500);
+    assert.equal(passJson.simulation.slot, 389_001_234);
+    assert.deepEqual(passJson.simulation.routeLabels, ["PumpSwap"]);
+    assert.equal(passJson.simulation.readOnly, true);
+    assert.equal(passJson.simulation.nothingSigned, true);
+    assert.equal(passJson.xray.coingeckoCalls, 0);
+    assert.ok(fetchCalls >= 4);
+    assertNoSwapTxLeak(passJson, RAW_TX_SENTINEL);
+
+    // 3. REVERT (6001 SlippageToleranceExceeded)
+    simOutcomeMode = "revert6001";
+    const revertRes = await simulateLib.simulateGuardedSwap({
+      mint: MINT,
+      sizeUsd: 1000,
+      medianPoolFlowUsd1m: 350,
+      mode: "stress_compare",
+      payerAddress: PAYER,
+    });
+    assert.equal(revertRes.verdict, "REVERT");
+    assert.equal(revertRes.reason, "SLIPPAGE_REVERT");
+    assert.equal(revertRes.errorCode, "6001");
+    assert.equal(revertRes.sizeGateBypassedForStressTest, true);
+    assertNoSwapTxLeak(revertRes, RAW_TX_SENTINEL);
+
+    // 4. NOT_SIMULATED (UNFUNDED_PAYER)
+    simOutcomeMode = "unfunded";
+    const unfundedRes = await simulateLib.simulateGuardedSwap({
+      mint: MINT,
+      sizeUsd: 25,
+      payerAddress: PAYER,
+    });
+    assert.equal(unfundedRes.verdict, "NOT_SIMULATED");
+    assert.equal(unfundedRes.reason, "UNFUNDED_PAYER");
+    assertNoSwapTxLeak(unfundedRes, RAW_TX_SENTINEL);
+
+    // 5. Cross-origin => 403 (with VERCEL=1)
+    const prevVercel = process.env.VERCEL;
+    process.env.VERCEL = "1";
+    try {
+      const crossOriginRes = await simulateRoute.POST(
+        makePostReq(
+          "https://parallax.tatthang.io/api/simulate",
+          { mint: MINT, sizeUsd: 25 },
+          "203.0.113.242",
+          { origin: "https://evil.example", host: "parallax.tatthang.io" }
+        )
+      );
+      assert.equal(crossOriginRes.status, 403);
+    } finally {
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+    }
+
+    // 6. Invalid mint/size => 400
+    const badRes = await simulateRoute.POST(
+      makePostReq(
+        "https://parallax.tatthang.io/api/simulate",
+        { mint: "not-a-mint", sizeUsd: 25 },
+        "203.0.113.242"
+      )
+    );
+    assert.equal(badRes.status, 400);
+
+    // 7. 4th request/min from same IP => 429
+    const rlIp = "203.0.113.243";
+    for (let i = 0; i < 3; i += 1) {
+      const okR = await simulateRoute.POST(
+        makePostReq(
+          "https://parallax.tatthang.io/api/simulate",
+          { mint: MINT, sizeUsd: 1000, medianPoolFlowUsd1m: 350, mode: "guarded" },
+          rlIp
+        )
+      );
+      assert.equal(okR.status, 200);
+    }
+    const limitedRes = await simulateRoute.POST(
+      makePostReq(
+        "https://parallax.tatthang.io/api/simulate",
+        { mint: MINT, sizeUsd: 1000, medianPoolFlowUsd1m: 350, mode: "guarded" },
+        rlIp
+      )
+    );
+    assert.equal(limitedRes.status, 429);
+  } finally {
+    globalThis.fetch = prevFetch;
   }
 });

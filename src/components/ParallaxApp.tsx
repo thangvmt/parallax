@@ -2543,6 +2543,7 @@ export function ParallaxApp({
               audit={walletAudit}
               demoMode={demoMode}
               isSnapshot={walletIsSnapshot}
+              connectedAddress={connectedAddress}
               onRefreshLive={() =>
                 void executeAudit("wallet", walletAudit.walletAddress, true)
               }
