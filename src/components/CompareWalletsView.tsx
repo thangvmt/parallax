@@ -2532,6 +2532,12 @@ export function CompareWalletsView({
                   {ranking.entries.map((entry) => {
                     const audit = auditByAddress.get(entry.walletAddress)!;
                     const isWinner = ranking.winnerAddress === entry.walletAddress;
+                    const rawHeadline = audit.preCopyChecks.cadenceAndFunding.headline;
+                    const displayHeadline =
+                      audit.transfers.inboundFundedSymbols.length > 0 &&
+                      rawHeadline.startsWith("Inbound transfers matched sold tokens (")
+                        ? `Inbound transfers matched sold tokens (${audit.transfers.inboundFundedSymbols.slice(0, 3).join(", ")})`
+                        : rawHeadline;
                     return (
                       <td
                         key={entry.walletAddress}
@@ -2539,7 +2545,7 @@ export function CompareWalletsView({
                           isWinner ? "bg-emerald-50/30" : ""
                         }`}
                       >
-                        {audit.preCopyChecks.cadenceAndFunding.headline}
+                        {displayHeadline}
                       </td>
                     );
                   })}

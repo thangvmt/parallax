@@ -1955,14 +1955,15 @@ export function WalletAuditView({
               <div className="text-sm font-extrabold text-[#111526]">
                 {displayHeadline}
               </div>
-              <p className="text-xs text-[#5C647D] leading-relaxed">
-                {normalizeSwapDetailCopy(item.detail)}
-              </p>
               {isPreE1SnapshotGzet ? (
-                <p className="text-[11px] text-amber-800/90 leading-relaxed border-t border-amber-200/70 pt-1.5">
+                <p className="text-xs text-amber-800/95 leading-relaxed">
                   Dec 6 snapshot predates same-transaction filtering. ZEC and ANT show cross-pool buys and sells in the same transaction. Only a sell is visible for TTWO in this sample.
                 </p>
-              ) : null}
+              ) : (
+                <p className="text-xs text-[#5C647D] leading-relaxed">
+                  {normalizeSwapDetailCopy(item.detail)}
+                </p>
+              )}
             </div>
           );
         })}
@@ -1986,16 +1987,30 @@ export function WalletAuditView({
               Transfer history was unavailable from upstream during this check.
             </p>
           ) : audit.transfers.inboundFundedSymbols.length > 0 ? (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
-              <div>
-                <strong className="font-bold">
-                  Inbound transfers preceded sells:
-                </strong>{" "}
-                {audit.transfers.inboundFundedSymbols.join(", ")}. Watch for
-                transfer-funded selling.
+            isSnapshot &&
+            audit.walletAddress ===
+              "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq" ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+                <div>
+                  <strong className="font-bold">
+                    Pre-filter Dec 6 snapshot flag ({audit.transfers.inboundFundedSymbols.slice(0, 3).join(", ")}):
+                  </strong>{" "}
+                  ZEC and ANT show cross-pool buys and sells in the same transaction (captured before same-tx filtering). Only a sell is visible for TTWO in this sample.
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+                <div>
+                  <strong className="font-bold">
+                    Inbound transfers preceded sells:
+                  </strong>{" "}
+                  {audit.transfers.inboundFundedSymbols.join(", ")}. Watch for
+                  transfer-funded selling.
+                </div>
+              </div>
+            )
           ) : (
             <p className="text-xs text-slate-600">
               No significant prior inbound token transfers matched this
