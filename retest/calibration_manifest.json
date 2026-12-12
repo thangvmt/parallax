@@ -1,0 +1,192 @@
+{
+  "version": "1.0.0",
+  "planDoc": "retest/calibration_plan.md",
+  "baseFreezeSha": "cc5d34cccb3ce2506a669668602587bb9dbac251",
+  "createdAt": "2026-12-12T08:05:00Z",
+  "horizonsSec": [10, 30, 60],
+  "sizesUsd": [100, 25, 1000],
+  "toleranceMs": 3000,
+  "maxDetectionLatencySec": 7,
+  "quotas": {
+    "maxEligibleEvents": 120,
+    "maxPerPool": 12,
+    "maxPerWallet": 15,
+    "maxRpcHttpCalls": 850,
+    "maxJupiterCalls": 1120,
+    "maxCoinGeckoPostHocCalls": 50
+  },
+  "cadence": {
+    "watchlistCooldownSec": 120,
+    "poolWindowMinutes": 45,
+    "poolStaggerSec": 120
+  },
+  "watchlistWallets": [
+    {
+      "address": "3WxibuvNHxSfMY5mBXfzqmbA3svtKpWBUtCqan33PxJS",
+      "group": "green_dec6_live_amber_dec12",
+      "label": "3Wxib (#1 Dec 6 Survivor)"
+    },
+    {
+      "address": "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
+      "group": "amber_transfer",
+      "label": "GZetT3 (Caution Wallet)"
+    },
+    {
+      "address": "BvovJeBAzTLJYb4kFbpHduc5A6j36XjtENi7V4ccnpfr",
+      "group": "amber_narrow",
+      "label": "BvovJ (CLAUDIA Watchlist)"
+    },
+    {
+      "address": "EFmDSnRbFCHkUz3z9vVMahma725xe8zXoT1ru7ymwAgz",
+      "group": "watchlist_holder",
+      "label": "EFmDS (mihao Watchlist)"
+    },
+    {
+      "address": "C8FgQZbVxem7i79kyRzCmapNTKucsF5SYz3NbuDo2ah",
+      "group": "watchlist_holder",
+      "label": "C8FgQ (PQC Watchlist)"
+    },
+    {
+      "address": "8bXzTJq3sNkzD8T1mXVCaMvg1D3CL1heYJBgSPM8WVow",
+      "group": "watchlist_holder",
+      "label": "8bXzT (mihao Watchlist)"
+    }
+  ],
+  "pools": [
+    {
+      "symbol": "BEAT",
+      "poolAddress": "12y22NrWKkEM7evms59xr8VFcBoLu1aqspmtv77DQXv2",
+      "baseMint": "3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump",
+      "dex": "pumpswap",
+      "tier": "small",
+      "reserveUsdT0": 59937,
+      "isNewPoolLt24h": true
+    },
+    {
+      "symbol": "TA",
+      "poolAddress": "45YzTFoNHrkgvg2UDmCGGALhYcarVXutu3C3Y4bwBkWX",
+      "baseMint": "Hmonn6V5txqdG5sgjQs4nWLRFhqT3oySh1iC4j78urPU",
+      "dex": "pumpswap",
+      "tier": "small",
+      "reserveUsdT0": 39708,
+      "isNewPoolLt24h": true
+    },
+    {
+      "symbol": "CLAVICULAR",
+      "poolAddress": "x3XWNByWbgyPm5BzbuXizEzXJptKmzzYQnKFooncAtS",
+      "baseMint": "9PxF6VF37Pz4zmmQTsDTxxGbyjDN8WacqSieCTftpump",
+      "dex": "pumpswap",
+      "tier": "small",
+      "reserveUsdT0": 40293,
+      "isNewPoolLt24h": true
+    },
+    {
+      "symbol": "FIONA",
+      "poolAddress": "DjbLtX1HRGZZrJgJ7CwTX6SN3D7tBLiytkGwomBUwTVB",
+      "baseMint": "B34nXKzCgsJb9ChLuSHPRpXLE3WFSWyeT8Cqkzzmpump",
+      "dex": "pumpswap",
+      "tier": "small",
+      "reserveUsdT0": 66146,
+      "isNewPoolLt24h": false
+    },
+    {
+      "symbol": "PQC",
+      "poolAddress": "6qUUCwD9fyRafora8XVmdApQBxCkbUiZTMkcYD47rWsS",
+      "baseMint": "7K52aYQW9rWGjwZmQ7o2d1P6E7bji6hSMsqaLy5EcxLh",
+      "dex": "pumpswap",
+      "tier": "small",
+      "reserveUsdT0": 85449,
+      "isNewPoolLt24h": false
+    },
+    {
+      "symbol": "mihao",
+      "poolAddress": "Ho1aSG6WGH1FfXdEHrK2f4Ggt1Hoxo9s5jcLMDqeyeBz",
+      "baseMint": "4CxjZyMNoF1p6eXHXHv1TWpS2X47CuUmLwtGe18spump",
+      "dex": "pumpswap",
+      "tier": "mid",
+      "reserveUsdT0": 229756,
+      "isNewPoolLt24h": false
+    },
+    {
+      "symbol": "CLOUD",
+      "poolAddress": "F1KKNyUCsQcZLRjwQ4abX6Ri8gDAQ46nHwSHFKA5sFQv",
+      "baseMint": "CLoUDKc4Ane7HeQcPpE3YHnznRxhMimJ4MyaUqyHFzAu",
+      "dex": "meteora",
+      "tier": "mid",
+      "reserveUsdT0": 439920,
+      "isNewPoolLt24h": false
+    },
+    {
+      "symbol": "CLAUDIA",
+      "poolAddress": "Fe7bpDYCs74GqiCUF14HwgUMToPKV1d9mDYVX5BTohFr",
+      "baseMint": "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM",
+      "dex": "pumpswap",
+      "tier": "mid",
+      "reserveUsdT0": 456992,
+      "isNewPoolLt24h": false
+    },
+    {
+      "symbol": "STONK",
+      "poolAddress": "zxTpi4BtaWX3mgdAPoezkMD1hxx8CdeCfrqXMWvSCLX",
+      "baseMint": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
+      "dex": "meteora",
+      "tier": "mid",
+      "reserveUsdT0": 522863,
+      "isNewPoolLt24h": false
+    },
+    {
+      "symbol": "CHILLGUY",
+      "poolAddress": "93tjgwff5Ac5ThyMi8C4WejVVQq4tuMeMuYW1LEYZ7bu",
+      "baseMint": "Df6yfrKC8kZE3KNkrHERKzAetSxbrWeniQfyJY4Jpump",
+      "dex": "raydium",
+      "tier": "mid",
+      "reserveUsdT0": 864111,
+      "isNewPoolLt24h": false
+    },
+    {
+      "symbol": "SPCXx",
+      "poolAddress": "AHNN6JmvaGG6XUoSg7sEr38gRYDB2jTbUvqXVuqaRHpq",
+      "baseMint": "Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8",
+      "dex": "raydium-clmm",
+      "tier": "deep",
+      "reserveUsdT0": 1297781,
+      "isNewPoolLt24h": false
+    },
+    {
+      "symbol": "BIRB",
+      "poolAddress": "GUWFT7bbLphGrcpAPnnEnBbe1uErv9e6LLC2qPx2wZy1",
+      "baseMint": "G7vQWurMkMMm2dU3iZpXYFTHT9Biio4F4gZCrwFpKNwG",
+      "dex": "raydium-clmm",
+      "tier": "deep",
+      "reserveUsdT0": 1464598,
+      "isNewPoolLt24h": false
+    },
+    {
+      "symbol": "TROLL",
+      "poolAddress": "4w2cysotX6czaUGmmWg13hDpY4QEMG2CzeKYEQyK9Ama",
+      "baseMint": "5UUH9RTDiSpq6HKS6bp4NdU9PNJpXRXuiw6ShBTBhgH2",
+      "dex": "pumpswap",
+      "tier": "deep",
+      "reserveUsdT0": 1682993,
+      "isNewPoolLt24h": false
+    },
+    {
+      "symbol": "TRUMP",
+      "poolAddress": "3C5YE97HADPDxZehYq9Cis8AXr9aNyrUsczKzE1nDbW9",
+      "baseMint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+      "dex": "meteora",
+      "tier": "deep",
+      "reserveUsdT0": 3485377,
+      "isNewPoolLt24h": false
+    },
+    {
+      "symbol": "BOME",
+      "poolAddress": "DSUvc5qf5LJHHV5e2tD184ixotSnCnwj7i4jJa4Xsrmt",
+      "baseMint": "ukHH6c7mMyiWCf1b9pnWe25TSpkDDt3H5pQZgZ74J82",
+      "dex": "raydium",
+      "tier": "deep",
+      "reserveUsdT0": 9179884,
+      "isNewPoolLt24h": false
+    }
+  ]
+}
