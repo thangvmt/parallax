@@ -1684,39 +1684,72 @@ test("recordUsageMetric skips when unconfigured, hashes IPs, strips control char
   }
 });
 
-test("F4: System Program 1111...1111 mint/freeze authority is treated as revoked", async () => {
+test("F4 + TKT-01022 P1: System Program 1111...1111 & null revoke authority while missing/empty/bad-type stay undefined", async () => {
   const prevFetch = globalThis.fetch;
-  try {
-    globalThis.fetch = async () =>
-      new Response(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          result: {
-            value: {
-              executable: false,
-              owner: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-              data: {
-                parsed: {
-                  type: "mint",
-                  info: {
-                    decimals: 9,
-                    mintAuthority: "11111111111111111111111111111111",
-                    freezeAuthority: "11111111111111111111111111111111",
-                  },
-                },
+  const makeMintFetch = (info) => async () =>
+    new Response(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          value: {
+            executable: false,
+            owner: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            data: {
+              parsed: {
+                type: "mint",
+                info,
               },
             },
           },
-        }),
-        { status: 200, headers: { "content-type": "application/json" } }
-      );
-    const inspected = await solana.inspectSolanaAccount(
-      "5z3EqYQo9HiCEs3R84RCDMu2n7anpDMxRhdK8PSWmrRC"
+        },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } }
     );
-    assert.equal(inspected.kind, "mint");
-    assert.equal(inspected.mintAuthorityPresent, false);
-    assert.equal(inspected.freezeAuthorityPresent, false);
+  const mint = "5z3EqYQo9HiCEs3R84RCDMu2n7anpDMxRhdK8PSWmrRC";
+  try {
+    globalThis.fetch = makeMintFetch({
+      decimals: 9,
+      mintAuthority: "11111111111111111111111111111111",
+      freezeAuthority: "11111111111111111111111111111111",
+    });
+    const sysBurned = await solana.inspectSolanaAccount(mint);
+    assert.equal(sysBurned.kind, "mint");
+    assert.equal(sysBurned.mintAuthorityPresent, false);
+    assert.equal(sysBurned.freezeAuthorityPresent, false);
+
+    globalThis.fetch = makeMintFetch({
+      decimals: 9,
+      mintAuthority: null,
+      freezeAuthority: null,
+    });
+    const nullRevoked = await solana.inspectSolanaAccount(mint);
+    assert.equal(nullRevoked.mintAuthorityPresent, false);
+    assert.equal(nullRevoked.freezeAuthorityPresent, false);
+
+    globalThis.fetch = makeMintFetch({
+      decimals: 9,
+      mintAuthority: "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
+      freezeAuthority: "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
+    });
+    const activeAuth = await solana.inspectSolanaAccount(mint);
+    assert.equal(activeAuth.mintAuthorityPresent, true);
+    assert.equal(activeAuth.freezeAuthorityPresent, true);
+
+    globalThis.fetch = makeMintFetch({ decimals: 9 });
+    const missingAuth = await solana.inspectSolanaAccount(mint);
+    assert.equal(missingAuth.kind, "mint");
+    assert.equal(missingAuth.mintAuthorityPresent, undefined);
+    assert.equal(missingAuth.freezeAuthorityPresent, undefined);
+
+    globalThis.fetch = makeMintFetch({
+      decimals: 9,
+      mintAuthority: "",
+      freezeAuthority: 123,
+    });
+    const malformedAuth = await solana.inspectSolanaAccount(mint);
+    assert.equal(malformedAuth.mintAuthorityPresent, undefined);
+    assert.equal(malformedAuth.freezeAuthorityPresent, undefined);
   } finally {
     globalThis.fetch = prevFetch;
   }

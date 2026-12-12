@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | **#1 Survivor** | `3WxibuvN...PxJS` | **90/100** · `Copyable Cadence` | **-0.69%** (`10/10 exact`) | 10% of sampled median 1m flow ≈ `$35/order` (`1/10` zero-flow; `$25` within limit in `7/10` buckets; `$1,000` within limit in `0/10` buckets, `283.6%` of median) |
 | **#2 Caution** | `GZetT3...J2vq` | **45/100** · `Transfer-Funded Sells` | **-0.48%** (`4/8 exact`) | Prior inbound transfers matched sold tokens (`ZEC`, `TTWO`, `ANT`). `STONK` accounts for 74% of positive PnL in the sampled top 30. |
-| **#3 Trap** | `AgmLJB...zN51` | **12/100** · `Shared Relayer` | **-1.57%** (`0/8 exact`) | Shared FOMO app relayer across `10/30` pools (`2.11M+` lifetime swaps) |
+| **#3 Trap** | `AgmLJB...zN51` | **12/100** · `Shared Relayer` | **-1.57%** (`0/8 exact`) | Shared FOMO app relayer across `10/30` pools (`2.11M+` in-pool swaps; `7.26M` lifetime) |
 
 - **Live App:** https://parallax.tatthang.io · **Methodology:** https://parallax.tatthang.io/method
 - **Demo Video (1:50):** [Watch Live Demo on YouTube](https://youtu.be/KpTgMW0C6DQ)
@@ -64,7 +64,7 @@ flowchart LR
   CG["CoinGecko API (14 Endpoint Families)"] --> Proxy["Server-Side Proxy & Guardrails (Key Isolation · Same-Origin · Upstash Redis L2 Cache/Budget)"]
   RPC["Solana Mainnet RPC (getAccountInfo & getTransaction v1)"] --> Proxy
   JUP["Jupiter Swap v1 (Two-Quote Round-Trip)"] --> Proxy
-  Proxy --> Engine["Deterministic Forensics Engine (1m OHLCV Replay · 10% Flow Guard · 64/64 Tests · verify:retest)"]
+  Proxy --> Engine["Deterministic Forensics Engine (1m OHLCV Replay · 10% Flow Guard · 65/65 Tests · verify:retest)"]
   Engine --> UI["Next.js UI (Zero-Key Snapshot Mode · Live Mainnet Desk · Read-Only Wallet Standard)"]
 ```
 
@@ -126,7 +126,7 @@ Parallax runs out of the box with **no API keys required**, and behaves **fail-c
 
 ```bash
 npm install
-npm test            # 64 automated unit & route tests (forensics, hardening, API routes)
+npm test            # 65 automated unit & route tests (forensics, hardening, API routes)
 npm run verify:retest  # Deterministic 0-key recomputation of 600 slots, buckets & RWA fixture
 npm run lint
 npm run dev

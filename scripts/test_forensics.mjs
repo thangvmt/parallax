@@ -4472,3 +4472,67 @@ test("F4: rpcMintCheck overrides stale CoinGecko mint_authority=yes when System 
     "Contract authority risk (mint/freeze active)"
   );
 });
+
+test("TKT-01022 P1: missing/undefined RPC authority preserves CoinGecko yes/yes warning while explicit false revokes", () => {
+  const baseParams = {
+    tokenAddress: "5z3EqYQo9HiCEs3R84RCDMu2n7anpDMxRhdK8PSWmrRC",
+    tokenOverview: {
+      data: {
+        id: "solana_5z3EqYQo9HiCEs3R84RCDMu2n7anpDMxRhdK8PSWmrRC",
+        type: "token",
+        attributes: {
+          address: "5z3EqYQo9HiCEs3R84RCDMu2n7anpDMxRhdK8PSWmrRC",
+          name: "TEST",
+          symbol: "TEST",
+          price_usd: "0.05",
+          total_reserve_in_usd: "250000",
+        },
+      },
+    },
+    tokenInfo: {
+      data: {
+        id: "solana_5z3EqYQo9HiCEs3R84RCDMu2n7anpDMxRhdK8PSWmrRC",
+        type: "token",
+        attributes: {
+          mint_authority: "yes",
+          freeze_authority: "yes",
+        },
+      },
+    },
+    topHolders: null,
+    topTraders: null,
+  };
+
+  const missingRpcAuth = summarizeTokenAudit({
+    ...baseParams,
+    rpcMintCheck: { mintAuthorityPresent: undefined, freezeAuthorityPresent: undefined },
+  });
+  assert.equal(missingRpcAuth.safety.mintAuthority, "yes");
+  assert.equal(missingRpcAuth.safety.freezeAuthority, "yes");
+  assert.equal(
+    missingRpcAuth.preBuyChecks.cloneAndLiquidity.headline,
+    "Contract authority risk (mint/freeze active)"
+  );
+
+  const explicitNullRpc = summarizeTokenAudit({
+    ...baseParams,
+    rpcMintCheck: { mintAuthorityPresent: false, freezeAuthorityPresent: false },
+  });
+  assert.equal(explicitNullRpc.safety.mintAuthority, "no");
+  assert.equal(explicitNullRpc.safety.freezeAuthority, "no");
+  assert.notEqual(
+    explicitNullRpc.preBuyChecks.cloneAndLiquidity.headline,
+    "Contract authority risk (mint/freeze active)"
+  );
+
+  const explicitActiveRpc = summarizeTokenAudit({
+    ...baseParams,
+    rpcMintCheck: { mintAuthorityPresent: true, freezeAuthorityPresent: true },
+  });
+  assert.equal(explicitActiveRpc.safety.mintAuthority, "yes");
+  assert.equal(explicitActiveRpc.safety.freezeAuthority, "yes");
+  assert.equal(
+    explicitActiveRpc.preBuyChecks.cloneAndLiquidity.headline,
+    "Contract authority risk (mint/freeze active)"
+  );
+});

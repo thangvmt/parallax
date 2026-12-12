@@ -9,10 +9,12 @@ import { CoalescedCache } from "./rate-limit";
 const DEFAULT_SOLANA_RPC = "https://api.mainnet-beta.solana.com";
 const SYSTEM_PROGRAM_ID = "11111111111111111111111111111111";
 
-export function isActiveSplAuthority(value: unknown): boolean {
-  if (typeof value !== "string") return false;
+export function parseSplAuthorityPresence(value: unknown): boolean | undefined {
+  if (value === null) return false;
+  if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
-  return trimmed.length > 0 && trimmed !== SYSTEM_PROGRAM_ID;
+  if (trimmed.length === 0) return undefined;
+  return trimmed !== SYSTEM_PROGRAM_ID;
 }
 const ATA_PROGRAM_ID = new PublicKey(
   "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
@@ -462,12 +464,14 @@ export async function inspectSolanaAccount(
         parsedInfo.decimals <= 18
           ? parsedInfo.decimals
           : undefined;
+      const mintAuthorityPresent = parseSplAuthorityPresence(parsedInfo?.mintAuthority);
+      const freezeAuthorityPresent = parseSplAuthorityPresence(parsedInfo?.freezeAuthority);
       return {
         kind: "mint",
         tokenProgramId: info.owner,
         ...(decimals !== undefined ? { decimals } : {}),
-        mintAuthorityPresent: isActiveSplAuthority(parsedInfo?.mintAuthority),
-        freezeAuthorityPresent: isActiveSplAuthority(parsedInfo?.freezeAuthority),
+        ...(mintAuthorityPresent !== undefined ? { mintAuthorityPresent } : {}),
+        ...(freezeAuthorityPresent !== undefined ? { freezeAuthorityPresent } : {}),
         ...(info.owner === TOKEN_2022_PROGRAM_ID
           ? { tokenExtensions: parseToken2022Extensions(parsedInfo?.extensions) }
           : {}),
