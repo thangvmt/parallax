@@ -1039,7 +1039,7 @@ export function CompareWalletsView({
               Compare 2 to 3 Solana wallets before picking who to copy
             </h2>
             <p className="text-xs text-slate-500">
-              Overlays modeled +10s to +3m worst-case 1m-OHLCV fill drag curves and rejects shared relayers, bots &amp; unverified PnL.
+              Overlays modeled +10s to +3m conservative 1m-OHLCV fill drag curves and rejects shared relayers, bots &amp; unverified PnL.
             </p>
           </div>
 
@@ -1644,7 +1644,7 @@ export function CompareWalletsView({
                 Overlay Copy-Delay Model Curve (Discrete Presets: +0s to +3m)
               </h3>
               <p className="text-xs text-slate-500">
-                Higher curve = steeper worst-case adverse fill drag from 1m OHLCV candles (incl. 0.35% base fee floor; discrete presets, not linear time).
+                Higher curve = steeper conservative adverse fill drag from 1m OHLCV candles (incl. 0.35% base fee floor; discrete presets, not linear time).
               </p>
             </div>
             <span className="rounded-full bg-[#EEF0FF] border border-[#C7CEFF] px-3 py-1 font-mono text-[11px] font-bold text-[#4F5BFF]">

@@ -2878,6 +2878,20 @@ test("Path 2 route checks: wallet/trades cursor pagination merges unique swaps a
     assert.equal(snapTokenJson.demoMode, true);
     assert.equal(cgCallsOnSnapshotToken, 0);
 
+    // 1b. Unknown mint with ?source=snapshot returns 404 snapshot_unavailable with 0 live CoinGecko calls
+    const missingSnapMint = new PublicKey(new Uint8Array(32).fill(77)).toBase58();
+    const missingSnapRes = await tokenRoute.GET(
+      makeMockRequest(
+        `https://parallax.tatthang.io/api/audit/token?address=${missingSnapMint}&source=snapshot`,
+        "203.0.113.220",
+        { origin: "https://parallax.tatthang.io", host: "parallax.tatthang.io" }
+      )
+    );
+    assert.equal(missingSnapRes.status, 404);
+    const missingSnapJson = await missingSnapRes.json();
+    assert.equal(missingSnapJson.code, "snapshot_unavailable");
+    assert.equal(cgCallsOnSnapshotToken, 0);
+
     // 2. Wallet audit merges paginated trades (page 1: 8 + page 2: 6 unique = 14 unique swaps) and survives page 3 fail-open
     const walletRes = await walletRoute.GET(
       makeMockRequest(

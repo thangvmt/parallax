@@ -156,12 +156,15 @@ export function CleanWalletsView({
             </span>{" "}
             across {stats.watchlistPoolCount} pools &rarr;{" "}
             <span className="text-[#059669]">
-              {summary.cleanHumanWallets.length} candidates
+              {summary.cleanHumanWallets.length} screened
+            </span>{" "}
+            <span className="text-sm font-semibold text-[#5C647D]">
+              ({exportableWallets.length} ready to copy with active filters)
             </span>
             .
           </h2>
           <p className="text-xs text-[#5C647D]">
-            Run Pre-Copy Check on any candidate before copying; stored wallet audits under 70/100 are badged and omitted from export.{" "}
+            Run Pre-Copy Check on any candidate before copying; stored audits &lt;70/100 and &gt;=10x sell-heavy rows ({sellHeavyCount}) are excluded from default export.{" "}
             <button
               type="button"
               onClick={onOpenScanLog}

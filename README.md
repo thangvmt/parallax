@@ -36,13 +36,17 @@ Full ledger: [retest/RESULTS.md](./retest/RESULTS.md) · Machine-readable proof:
 
 ## Screenshots
 
-| Clean Overview Landing (`0` CoinGecko Calls on Load) | Head-to-Head Compare (`10% of Sampled Median 1m Flow` & Delay Curve) |
+| Clean Commercial Overview (`0` CoinGecko Calls on Load) | Head-to-Head Compare (`10% of Sampled Median 1m Flow` & Delay Curve) |
 |---|---|
 | ![Parallax Overview Landing](./docs/screenshots/overview-landing.png) | ![Compare Showdown and Delay Curve](./docs/screenshots/compare-showdown.png) |
 
-| Deep Wallet Audit (Snapshot Replay, `10% Flow Guard` & Export) | Watchlist & Caution Guard (`Audited 45/100` Flagged & Excluded from Export) |
+| Questions & What Parallax Does Not Know (`#qa`) | Deep Wallet Audit (Snapshot Replay, `10% Flow Guard` & Export) |
 |---|---|
-| ![Wallet Audit Verdict and Execution Fingerprint](./docs/screenshots/wallet-audit.png) | ![Watchlist Caution Guard and Export Filter](./docs/screenshots/watchlist.png) |
+| ![Parallax Q&A and Model Limits](./docs/screenshots/overview-qa.png) | ![Wallet Audit Verdict and Execution Fingerprint](./docs/screenshots/wallet-audit.png) |
+
+| Watchlist & Caution Guard (`53` Copyable / `70` Screened) |
+|---|
+| ![Watchlist Caution Guard and Export Filter](./docs/screenshots/watchlist.png) |
 
 ---
 
@@ -64,7 +68,7 @@ flowchart LR
   CG["CoinGecko API (14 Endpoint Families)"] --> Proxy["Server-Side Proxy & Guardrails (Key Isolation · Same-Origin · Upstash Redis L2 Cache/Budget)"]
   RPC["Solana Mainnet RPC (getAccountInfo & getTransaction v1)"] --> Proxy
   JUP["Jupiter Swap v1 (Two-Quote Round-Trip)"] --> Proxy
-  Proxy --> Engine["Deterministic Forensics Engine (1m OHLCV Replay · 10% Flow Guard · 67/67 Tests · verify:retest)"]
+  Proxy --> Engine["Deterministic Forensics Engine (1m OHLCV Replay · 10% Flow Guard · 68/68 Tests · verify:retest)"]
   Engine --> UI["Next.js UI (Zero-Key Snapshot Mode · Live Mainnet Desk · Read-Only Wallet Standard)"]
 ```
 
@@ -78,7 +82,7 @@ Parallax is a **100% greenfield build created during the December 1–15, 2026 h
 - **Deterministic Scoring & Latency Engine (`src/lib/forensics.ts`):** Implemented CoinGecko 1m OHLCV swap-window replay (`limit=1000`, cursor pagination up to 3 pages / 40 valid swap legs, multi-hop transaction deduplication), conservative intra-candle slippage curves (`+10s`/`+30s`/`+60s`/`+3m`), transfer-dumper cross-checks, clone-token warnings, and head-to-head wallet ranking.
 - **Full-Stack Next.js App (`src/components/*`, `src/app/api/*`):** Shipped Clean `Overview` landing, Head-to-Head Compare, Deep Wallet Audit + PNG/CSV/JSON exporters, Token Top-20 Risk Inspector + Global RWA Benchmark, Pre-Screened Watchlist (`Still Holding` first, `Ex-$TRUMP Outliers` & `Hide >=10x Sells` defaults), `30-Pool Scan Log`, Methodology page (`/method`), and an in-app `API Trace` drawer showing live endpoints and latencies.
 - **Read-Only Wallet Connect (`src/lib/wallet-connect.ts`, `src/components/WalletConnectButton.tsx`):** Authored a strictly read-only Wallet Standard + injected Phantom/Solflare/Backpack fallback module portaled cleanly outside sticky blur containers, enforcing Solana chain filtering and manual Base58 fallback.
-- **Security Hardening & Quota Protection (`src/lib/rate-limit.ts`):** Added server-only API key isolation, host/RPC/Jupiter SSRF egress validation, Same-Origin request guards (`403 no-store` on direct external API scrapes across all 10 protected API routes), Upstash Redis SHA-256 L2 response caching + atomic minute budgets, `0`-call Overview & snapshot hydration (`Refresh Live Data` on demand), keyed-HMAC anonymized route telemetry on admitted API requests (`USAGE_METRIC_SALT`, zero writes on pre-handler Same-Origin `403` / per-IP `429` blocks and zero search queries persisted), and a `67`-case automated Node test suite (`npm test`) plus offline `600`-slot deterministic verifier (`npm run verify:retest`).
+- **Security Hardening & Quota Protection (`src/lib/rate-limit.ts`):** Added server-only API key isolation, host/RPC/Jupiter SSRF egress validation, Same-Origin request guards (`403 no-store` on direct external API scrapes across all 10 protected API routes), Upstash Redis SHA-256 L2 response caching + atomic minute budgets, `0`-call Overview & snapshot hydration (`Refresh Live Data` / `Load Live Trending` strictly on demand), keyed-HMAC anonymized route telemetry on admitted API requests (`USAGE_METRIC_SALT`, zero writes on pre-handler Same-Origin `403` / per-IP `429` blocks and zero search queries persisted), and a `68`-case automated Node test suite (`npm test`) plus offline `600`-slot deterministic verifier (`npm run verify:retest`).
 
 ---
 
@@ -114,7 +118,16 @@ Captured live on **December 3, 2026** (`methodologyVersion 1.0.0`, reproducible 
 
 Parallax runs out of the box with **no API keys required**, and behaves **fail-closed** when live keys are configured:
 
-- **Zero-CoinGecko-Call Landing & Snapshot Compare (`/`):** Cold loads on `/` land cleanly on **Overview** (`0` preloaded wallets, `0` CoinGecko calls on initial load; browser calls `/api/health` only). Opening `Wallet Audit` or clicking `Load Sample` / `Load 3-Wallet Showdown` hydrates the 3-wallet showdown (`3WxibuvN...PxJS` `#1 90/100 Copyable Cadence` with `10/10` exact OHLCV swaps across 5 tokens, `GZetT3...J2vq` `#2 45/100 Transfer-Funded Sells · Verify Before Copying`, `AgmLJB...zN51` `12/100 Do Not Copy · App Relayer`) from `src/data/demo-wallets.json` with `0` CoinGecko calls, tagged `Cached Demo Snapshot` with a secondary **`Refresh Live`** / **`Refresh Live Data`** button.
+- **Zero-CoinGecko-Call Landing, Token Top-20 Snapshot & Compare (`/`):** Cold loads on `/` land on the commercial **Overview** (`0` live CoinGecko calls; browser calls `/api/health` only), paired with an interactive **How It Works**, **7-item Q&A Accordion (`#qa`)**, and **What Parallax Does Not Know** panel. Opening `Token Top 20` hydrates `$STONK` from the Dec 3 snapshot (`0` CoinGecko calls; live Trending loads only via `Load Live Trending`; `?source=snapshot` returns `404 snapshot_unavailable` fail-closed for unindexed mints). Opening `Wallet Audit` or `Compare` hydrates the 3-wallet showdown (`3WxibuvN...PxJS` `90/100 Copyable Cadence` with `10/10` exact OHLCV swaps across 5 tokens on Dec 6 snapshot, `GZetT3...J2vq` `45/100 Transfer-Funded Sells · Verify Before Copying`, `AgmLJB...zN51` `12/100 Do Not Copy · App Relayer`) from `src/data/demo-wallets.json` with `0` CoinGecko calls.
+
+### What Parallax Does Not Know
+
+- **1-minute candles, not exact live fills:** Models adverse price moves from CoinGecko 1m OHLCV candles plus 35 bps, not exact live orderbook depth or Jito tips.
+- **Uncalibrated heuristic weights:** Copyability scores (5-98) use fixed deterministic penalty rules, not weights calibrated on live copy-bot fills.
+- **Recent swap window (`10-40` legs):** Scores the newest valid swaps returned by CoinGecko rather than multi-year history.
+- **Snapshot dates & live drift:** Dec 3 / Dec 6 benchmark figures reflect surviving pools at snapshot time; live scores shift as new swaps arrive (e.g., `3Wxib` drops to amber `68/100 High Entry Drag` when live buy drag crosses `5%`).
+- **Source-wallet PnL only:** Headline profit measures the source wallet's CoinGecko top-30 realized PnL, not guaranteed follower profit.
+- **Known relayers & partial RPC bounds:** Flags verified operators and sampled tx fee payers; brand-new unlabeled relayers require manual `Inspect Co-Signers (RPC)` checks.
 - **Zero-Key Demo Mode (when `COINGECKO_API_KEY` is unset):** Powers `/`, all 30 indexed pools on `/api/audit/token`, trending pools, and the 3 pre-verified showdown wallets on `/api/audit/wallet` offline from verified snapshot files.
 - **Live Fail-Closed Mode (when `COINGECKO_API_KEY` is set):** Queries CoinGecko live for arbitrary Solana tokens, tickers, and wallets without silently falling back to stale demo files on upstream error.
 
@@ -126,7 +139,7 @@ Parallax runs out of the box with **no API keys required**, and behaves **fail-c
 
 ```bash
 npm install
-npm test            # 67 automated unit & route tests (forensics, hardening, API routes)
+npm test            # 68 automated unit & route tests (forensics, hardening, API routes)
 npm run verify:retest  # Deterministic 0-key recomputation of 600 slots, buckets & RWA fixture
 npm run lint
 npm run dev

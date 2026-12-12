@@ -217,10 +217,10 @@ export default function MethodPage() {
               ex-Top1 turns negative, the wallet receives a One-Hit Wonder penalty.
             </li>
             <li>
-              <strong>Modeled Delay Cost (1m OHLCV Worst-Case Model):</strong>{" "}
+              <strong>Modeled Delay Cost (Conservative 1m OHLCV Heuristic):</strong>{" "}
               Delay estimates (+10s, +30s, +60s, +3m) deduplicate multi-hop
               router legs by <code className="font-mono">txHash</code> and build
-              a monotonic worst-case adverse-move model from CoinGecko 1-minute
+              a monotonic conservative adverse-move heuristic from CoinGecko 1-minute
               pool candles plus a fixed{" "}
               <code className="font-mono">35 bps (0.35%)</code> DEX/priority-fee
               floor (+10s: 0.30 intrabar + 0.15 <code className="font-mono">c+1m</code>;
@@ -314,6 +314,8 @@ export default function MethodPage() {
               <code className="font-mono">&gt;=5.00%</code> median{" "}
               <code className="font-mono">+30s</code> buy-entry drag, or
               one-hit wonders with <code className="font-mono">ex-Top1 &lt;= $0</code>.
+              Opening the Token Top 20 tab hydrates from snapshot with 0 CoinGecko
+              calls (live Trending pools load only on explicit click).
               Live audits paginate CoinGecko{" "}
               <code className="font-mono">/wallets/&#123;address&#125;/trades</code>{" "}
               up to 3 cursor pages (capped at 40 valid swap legs) when page 1 has{" "}
@@ -492,11 +494,24 @@ export default function MethodPage() {
           </div>
         </section>
 
-        {/* 4. Honest Limitations */}
-        <section className="ceramic-card rounded-[22px] p-6 space-y-3">
+        {/* 4. Honest Limitations & What Parallax Does Not Know */}
+        <section className="ceramic-card rounded-[22px] p-6 space-y-4">
           <h2 className="text-lg font-extrabold text-[#111526]">
-            4. Known Limitations &amp; Honest Disclosures
+            4. Known Limitations &amp; What Parallax Does Not Know
           </h2>
+          <div className="rounded-xl border border-[#D5D9E6] bg-[#F8F9FB] p-4 space-y-2 text-xs text-slate-700">
+            <p className="font-bold text-[#111526]">
+              What Parallax Does Not Know (Quick Model Boundaries)
+            </p>
+            <ul className="grid gap-1.5 sm:grid-cols-2 text-slate-600 leading-relaxed">
+              <li>• <strong>1m candles vs live fills:</strong> Models adverse price moves from 1m OHLCV candles plus 35 bps, not exact live orderbook or MEV execution.</li>
+              <li>• <strong>Uncalibrated heuristic weights:</strong> Cadence rules use fixed deterministic penalties, not backtested live copy-bot fills.</li>
+              <li>• <strong>Recent swap window:</strong> Inspects the latest 10-40 valid swaps returned by CoinGecko rather than multi-year trade history.</li>
+              <li>• <strong>Snapshot dates &amp; live drift:</strong> Dec 3 / Dec 6 snapshots capture surviving pools at snapshot time; live scores shift as new swaps arrive.</li>
+              <li>• <strong>Source-wallet PnL only:</strong> CoinGecko wallet PnL measures the leader&apos;s realized profit, not guaranteed follower profit.</li>
+              <li>• <strong>Known relayers &amp; RPC bounds:</strong> Flags verified operators and sampled tx fee payers; unlisted relayers need manual co-signer inspection.</li>
+            </ul>
+          </div>
           <ul className="space-y-2 text-xs text-slate-600 leading-relaxed">
             <li>
               • Maker-Bot checks evaluate up to the last 300 pool swaps returned

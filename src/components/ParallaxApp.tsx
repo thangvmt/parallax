@@ -45,6 +45,7 @@ import type { TrendingPoolToken } from "@/app/api/trending/route";
 import { ApiXrayDrawer } from "./ApiXrayDrawer";
 import { CleanWalletsView } from "./CleanWalletsView";
 import { CompareWalletsView } from "./CompareWalletsView";
+import { OverviewCommercialSections } from "./OverviewCommercialSections";
 import { ParallaxLogo } from "./ParallaxLogo";
 import { RealityIndexView } from "./RealityIndexView";
 import { TokenAuditView } from "./TokenAuditView";
@@ -198,6 +199,20 @@ export function ParallaxApp({
     initialCompareSnapMatches
   );
   const [trending, setTrending] = useState<TrendingPoolToken[]>([]);
+  const [trendingLoading, setTrendingLoading] = useState(false);
+  const [trendingError, setTrendingError] = useState<string | null>(null);
+  const watchlistExportCount = useMemo(() => {
+    return initialIndex.cleanHumanWallets.filter((w) => {
+      if (w.isTrumpOnly) return false;
+      const sellHeavy10x =
+        (w.totalBuyCount === 0 && w.totalSellCount > 0) ||
+        (w.totalBuyCount > 0 && w.totalSellCount / w.totalBuyCount >= 10);
+      if (sellHeavy10x) return false;
+      const storedScore = initialCompareSnapshots?.[w.address]?.audit?.copyabilityScore;
+      if (typeof storedScore === "number" && storedScore < 70) return false;
+      return true;
+    }).length;
+  }, [initialCompareSnapshots, initialIndex.cleanHumanWallets]);
   const [xrayTraces, setXrayTraces] = useState<ApiXrayTrace[]>(
     initialWalletSnap
       ? initialWalletSnap.xray
@@ -767,34 +782,31 @@ export function ParallaxApp({
     };
   }, []);
 
-  // Lazy-load Trending Solana strip only when user opens Token Top 20 tab
-  useEffect(() => {
-    if (tab !== "token" || trending.length > 0) {
-      return;
-    }
-    let active = true;
-    const controller = new AbortController();
-    (async () => {
-      try {
-        const trendRes = await fetch("/api/trending", {
-          signal: controller.signal,
-        });
-        if (!active || !trendRes.ok) return;
-        const tJson = (await trendRes.json()) as {
-          items?: TrendingPoolToken[];
-        };
-        if (active && Array.isArray(tJson.items)) {
-          setTrending(tJson.items.slice(0, 8));
-        }
-      } catch {
-        // Ignore aborted or network error
+  // Manual on-demand loader for Live Trending Solana strip on Token Top 20 (May P2: 0 auto CG calls on tab open)
+  const loadLiveTrending = useCallback(async () => {
+    if (trendingLoading) return;
+    setTrendingLoading(true);
+    setTrendingError(null);
+    try {
+      const trendRes = await fetch("/api/trending");
+      const tJson = (await trendRes.json().catch(() => null)) as {
+        items?: TrendingPoolToken[];
+        error?: string;
+      } | null;
+      if (!trendRes.ok || !Array.isArray(tJson?.items)) {
+        throw new Error(
+          tJson?.error || `Failed to load live trending pools (${trendRes.status}).`
+        );
       }
-    })();
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [tab, trending.length]);
+      setTrending(tJson.items.slice(0, 8));
+    } catch (err) {
+      setTrendingError(
+        err instanceof Error ? err.message : "Failed to load live trending pools."
+      );
+    } finally {
+      setTrendingLoading(false);
+    }
+  }, [trendingLoading]);
 
   useEffect(() => {
     return () => {
@@ -1810,73 +1822,97 @@ export function ParallaxApp({
         </header>
 
         <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-6 space-y-5">
-          {tab === "token" && trending.length > 0 ? (
-            <div className="relative flex items-center gap-1.5">
-              <div className="relative flex-1 min-w-0">
-                <div
-                  ref={trendingStripRef}
-                  className="flex items-center gap-1.5 overflow-x-auto pr-8 pb-0.5 scrollbar-none"
-                >
-                  <span className="inline-flex items-center gap-1 shrink-0 text-xs font-semibold text-[#5C647D] mr-1">
-                    <Flame className="h-3.5 w-3.5 text-orange-500" /> Trending:
-                  </span>
-                  {trending.map((item) => {
-                    const active =
-                      tab === "token" &&
-                      tokenAudit?.tokenAddress === item.tokenAddress;
-                    return (
-                      <button
-                        key={item.tokenAddress}
-                        type="button"
-                        onClick={() => void executeAudit("token", item.tokenAddress)}
-                        className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition tabular-nums ${
-                          active
-                            ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
-                            : "border-[#E4E7F0] bg-white text-[#111526] hover:border-[#4F5BFF]"
-                        }`}
-                      >
-                        <span>{formatTicker(item.symbol)}</span>
-                        <span className="text-xs font-normal text-[#5C647D]">
-                          Vol {formatCompactUsd(item.h24VolumeUsd)}
-                        </span>
-                      </button>
-                    );
-                  })}
+          {tab === "token" ? (
+            trending.length > 0 ? (
+              <div className="relative flex items-center gap-1.5">
+                <div className="relative flex-1 min-w-0">
+                  <div
+                    ref={trendingStripRef}
+                    className="flex items-center gap-1.5 overflow-x-auto pr-8 pb-0.5 scrollbar-none"
+                  >
+                    <span className="inline-flex items-center gap-1 shrink-0 text-xs font-semibold text-[#5C647D] mr-1">
+                      <Flame className="h-3.5 w-3.5 text-orange-500" /> Trending:
+                    </span>
+                    {trending.map((item) => {
+                      const active =
+                        tab === "token" &&
+                        tokenAudit?.tokenAddress === item.tokenAddress;
+                      return (
+                        <button
+                          key={item.tokenAddress}
+                          type="button"
+                          onClick={() => void executeAudit("token", item.tokenAddress)}
+                          className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition tabular-nums ${
+                            active
+                              ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
+                              : "border-[#E4E7F0] bg-white text-[#111526] hover:border-[#4F5BFF]"
+                          }`}
+                        >
+                          <span>{formatTicker(item.symbol)}</span>
+                          <span className="text-xs font-normal text-[#5C647D]">
+                            Vol {formatCompactUsd(item.h24VolumeUsd)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[#F8F9FB] via-[#F8F9FB]/85 to-transparent"
+                  />
                 </div>
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[#F8F9FB] via-[#F8F9FB]/85 to-transparent"
-                />
+                <div className="inline-flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    aria-label="Scroll trending tokens left"
+                    onClick={() =>
+                      trendingStripRef.current?.scrollBy({
+                        left: -260,
+                        behavior: "smooth",
+                      })
+                    }
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[#E4E7F0] bg-white text-[#5C647D] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Scroll trending tokens right"
+                    onClick={() =>
+                      trendingStripRef.current?.scrollBy({
+                        left: 260,
+                        behavior: "smooth",
+                      })
+                    }
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[#E4E7F0] bg-white text-[#5C647D] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
-              <div className="inline-flex items-center gap-1 shrink-0">
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4E7F0] bg-white px-4 py-2 text-xs text-[#5C647D]">
+                <span>
+                  {tokenIsSnapshot
+                    ? "Token Top 20 loads from the Dec 3 verified snapshot (0 live CoinGecko calls)."
+                    : "Token Top 20 audit loaded."}
+                  {trendingError ? ` ${trendingError}` : ""}
+                </span>
                 <button
                   type="button"
-                  aria-label="Scroll trending tokens left"
-                  onClick={() =>
-                    trendingStripRef.current?.scrollBy({
-                      left: -260,
-                      behavior: "smooth",
-                    })
-                  }
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[#E4E7F0] bg-white text-[#5C647D] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
+                  disabled={trendingLoading}
+                  onClick={() => void loadLiveTrending()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D5D9E6] bg-[#F8F9FB] px-2.5 py-1 text-xs font-semibold text-[#111526] hover:border-[#4F5BFF] hover:text-[#4F5BFF] disabled:opacity-50 transition"
                 >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Scroll trending tokens right"
-                  onClick={() =>
-                    trendingStripRef.current?.scrollBy({
-                      left: 260,
-                      behavior: "smooth",
-                    })
-                  }
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[#E4E7F0] bg-white text-[#5C647D] hover:border-[#4F5BFF] hover:text-[#4F5BFF] transition"
-                >
-                  <ChevronRight className="h-3.5 w-3.5" />
+                  {trendingLoading ? (
+                    <Loader2 className="h-3 w-3 animate-spin text-[#4F5BFF]" />
+                  ) : (
+                    <Flame className="h-3 w-3 text-orange-500" />
+                  )}
+                  Load Live Trending
                 </button>
               </div>
-            </div>
+            )
           ) : null}
 
           {/* Queued Compare Selection Strip */}
@@ -1961,146 +1997,192 @@ export function ParallaxApp({
               </div>
             </div>
           ) : tab === "overview" ? (
-            <div className="space-y-6">
-              {/* Single Clean Hero (Above the fold with 3 Showdown cards) */}
-              <section className="rounded-xl border border-[#CFD6FF] border-t-[3px] border-t-[#4F5BFF] bg-gradient-to-br from-[#EEF1FF] via-[#F7F8FF] to-white p-5 sm:p-6 space-y-4 shadow-[0_4px_20px_rgba(79,91,255,0.08)]">
-                <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-                  <div className="space-y-2 max-w-3xl">
-                    <h1 className="text-2xl sm:text-[28px] font-bold tracking-[-0.025em] leading-[1.2] text-[#111526]">
-                      <span className="text-[#BE123C] tabular-nums">
-                        {overviewStats.memesUncopyablePnlPct.toFixed(1)}%
-                      </span>{" "}
-                      of top-20 memecoin profit went to wallets that fail copy checks.
+            <div className="space-y-7">
+              {/* Deep-Cobalt Commercial Fintech Hero */}
+              <section className="rounded-2xl bg-gradient-to-br from-[#0A1138] via-[#13206E] to-[#2638C2] text-white p-6 sm:p-8 space-y-6 shadow-[0_12px_36px_rgba(10,17,56,0.16)]">
+                <div className="grid gap-6 lg:grid-cols-12 items-center">
+                  <div className="lg:col-span-6 space-y-4">
+                    <h1 className="text-2xl sm:text-[32px] font-bold tracking-[-0.03em] leading-[1.15] text-white">
+                      See which Solana wallets survive real copy delay.
                     </h1>
-                    <p className="text-sm text-[#5C647D] leading-relaxed">
-                      Pre-copy filter for Solana. Check delay drag, relayers, and pool size before you follow.
+                    <p className="text-sm text-[#DCE3FF] leading-relaxed">
+                      <strong className="font-bold text-white tabular-nums">
+                        {overviewStats.memesUncopyablePnlPct.toFixed(1)}%
+                      </strong>{" "}
+                      of top-20 memecoin profit in our Dec 3 study went to wallets that fail copy checks. Audit 1m candle delay drag, pool flow size limits, and shared app relayers before you follow.
                     </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openCompareWith(defaultShowdownAddrs, {
-                          preferSnapshot: true,
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#4F5BFF] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#3E4AE8] transition"
-                    >
-                      Compare Side-by-Side
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                <div ref={searchContainerRef} className="relative">
-                  <form
-                    onSubmit={handleSearchSubmit}
-                    className="flex flex-col sm:flex-row gap-2"
-                  >
-                    <div className="relative flex-1 flex items-center rounded-lg border border-[#CFD6FF] bg-white shadow-[0_1px_3px_rgba(17,21,38,0.04)] focus-within:border-[#4F5BFF] transition">
-                      {searchLoading ? (
-                        <Loader2 className="h-4 w-4 text-[#4F5BFF] ml-3 shrink-0 animate-spin" />
-                      ) : (
-                        <Search className="h-4 w-4 text-[#5C647D] ml-3 shrink-0" />
-                      )}
-                      <input
-                        ref={searchInputRef}
-                        type="text"
-                        value={inputAddress}
-                        onChange={(e) => handleInputChange(e.target.value)}
-                        onFocus={handleInputFocus}
-                        placeholder={
-                          demoMode
-                            ? "Paste a Solana wallet/mint, or search BONK, SPCXx..."
-                            : "Paste a Solana wallet, .sol domain, mint, or search BONK, NVDAx..."
-                        }
-                        className="w-full bg-transparent px-3 py-2.5 font-mono text-base sm:text-sm text-[#111526] placeholder:text-[#5C647D]/70 focus:outline-none"
-                      />
-                      {inputAddress ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setInputAddress("");
-                            setSearchOpen(false);
-                            setSearchHint(null);
-                            searchInputRef.current?.focus();
-                          }}
-                          aria-label="Clear search input"
-                          className="mr-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#5C647D] hover:bg-[#F1F3F8] hover:text-[#111526] transition"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      ) : null}
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={loading || !inputAddress.trim()}
-                      className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#4F5BFF] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#3E4AE8] disabled:opacity-50 transition shrink-0"
-                    >
-                      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Audit Wallet"}
-                    </button>
-                  </form>
-
-                  {searchHint ? (
-                    <p className="mt-1.5 px-1 text-xs font-medium text-[#B45309]">
-                      {searchHint}
-                    </p>
-                  ) : null}
-
-                  {searchDropdownNode}
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[#5C647D]">Quick check:</span>
-                    {connectedAddress ? (
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
                       <button
                         type="button"
-                        onClick={() => void executeAudit("wallet", connectedAddress)}
-                        className="rounded-md border border-[#C7CEFF] bg-[#EEF0FF] px-2.5 py-1 font-semibold text-[#4F5BFF] hover:bg-[#E0E4FF] transition"
+                        onClick={() =>
+                          openCompareWith(defaultShowdownAddrs, {
+                            preferSnapshot: true,
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-bold text-[#0A1138] hover:bg-[#EEF1FF] transition"
                       >
-                        My Wallet
+                        Compare 3-Wallet Showdown
+                        <ArrowRight className="h-3.5 w-3.5" />
                       </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => void executeAudit("token", FEATURED_STONK_TOKEN)}
-                      className="rounded-md border border-[#D9DFEE] bg-white px-2.5 py-1 font-medium text-[#111526] hover:border-[#4F5BFF] transition"
+                      <a
+                        href="#qa"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/15 transition"
+                      >
+                        How it works &amp; Q&amp;A
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="lg:col-span-6 space-y-3">
+                    <div ref={searchContainerRef} className="relative">
+                      <form
+                        onSubmit={handleSearchSubmit}
+                        className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-2xl sm:rounded-full bg-white p-1.5 shadow-[0_10px_28px_rgba(5,10,36,0.28)] focus-within:ring-2 focus-within:ring-[#93A0FF]"
+                      >
+                        <div className="flex flex-1 items-center min-w-0">
+                          {searchLoading ? (
+                            <Loader2 className="h-4 w-4 text-[#4F5BFF] ml-3 shrink-0 animate-spin" />
+                          ) : (
+                            <Search className="h-4 w-4 text-[#5C647D] ml-3 shrink-0" />
+                          )}
+                          <input
+                            ref={searchInputRef}
+                            type="text"
+                            value={inputAddress}
+                            onChange={(e) => handleInputChange(e.target.value)}
+                            onFocus={handleInputFocus}
+                            aria-label="Search Solana wallet, .sol domain, or token"
+                            placeholder={
+                              demoMode
+                                ? "Paste wallet/mint, or search BONK, SPCXx..."
+                                : "Paste Solana wallet, .sol domain, or token..."
+                            }
+                            className="w-full bg-transparent px-3 py-2 font-mono text-base sm:text-xs text-[#111526] placeholder:text-[#5C647D]/80 focus:outline-none"
+                          />
+                          {inputAddress ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInputAddress("");
+                                setSearchOpen(false);
+                                setSearchHint(null);
+                                searchInputRef.current?.focus();
+                              }}
+                              aria-label="Clear search input"
+                              className="mr-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#5C647D] hover:bg-[#F1F3F8] hover:text-[#111526] transition"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          ) : null}
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={loading || !inputAddress.trim()}
+                          className="inline-flex items-center justify-center gap-2 rounded-xl sm:rounded-full bg-[#4F5BFF] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#3E4AE8] disabled:opacity-50 transition shrink-0"
+                        >
+                          {loading ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            "Audit Wallet"
+                          )}
+                        </button>
+                      </form>
+
+                      {searchHint ? (
+                        <p className="mt-1.5 px-2 text-xs font-medium text-[#FDE68A]">
+                          {searchHint}
+                        </p>
+                      ) : null}
+
+                      {searchDropdownNode}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[#DCE3FF]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[#B8C4FF]">Try:</span>
+                        {connectedAddress ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void executeAudit("wallet", connectedAddress)
+                            }
+                            className="rounded-md bg-white/15 px-2.5 py-1 font-semibold text-white hover:bg-white/25 transition"
+                          >
+                            My Wallet
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void executeAudit("token", FEATURED_STONK_TOKEN)
+                          }
+                          className="underline decoration-white/40 underline-offset-4 hover:text-white hover:decoration-white transition"
+                        >
+                          $STONK Pool
+                        </button>
+                        <span aria-hidden="true" className="text-white/35">
+                          ·
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void executeAudit(
+                              "token",
+                              demoMode
+                                ? FEATURED_DEMO_EQUITY_TOKEN
+                                : FEATURED_LIVE_EQUITY_TOKEN
+                            )
+                          }
+                          className="underline decoration-white/40 underline-offset-4 hover:text-white hover:decoration-white transition"
+                        >
+                          {demoMode ? "$SPCXx Stock" : "$NVDAx Stock"}
+                        </button>
+                        <span aria-hidden="true" className="text-white/35">
+                          ·
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => switchTab("watchlist")}
+                          className="underline decoration-white/40 underline-offset-4 hover:text-white hover:decoration-white transition tabular-nums"
+                        >
+                          Watchlist ({watchlistExportCount}/{initialIndex.cleanHumanWallets.length})
+                        </button>
+                      </div>
+
+                      <span className="inline-flex items-center gap-1.5 text-xs text-[#DCE3FF]">
+                        <ShieldCheck className="h-3.5 w-3.5 text-[#86EFAC]" />
+                        Read-only. Nothing is signed.
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Data Provenance Strip */}
+                <div className="border-t border-white/15 pt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#DCE3FF]">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <span className="text-[#B8C4FF]">Prices and pools from</span>
+                    <a
+                      href="https://www.coingecko.com/en/api"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-white hover:underline"
                     >
-                      $STONK Pool
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void executeAudit(
-                          "token",
-                          demoMode
-                            ? FEATURED_DEMO_EQUITY_TOKEN
-                            : FEATURED_LIVE_EQUITY_TOKEN
-                        )
-                      }
-                      className="rounded-md border border-[#D9DFEE] bg-white px-2.5 py-1 font-medium text-[#111526] hover:border-[#4F5BFF] transition"
-                    >
-                      {demoMode ? "$SPCXx Stock" : "$NVDAx Stock"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => switchTab("watchlist")}
-                      className="rounded-md border border-[#D9DFEE] bg-white px-2.5 py-1 font-medium text-[#111526] hover:border-[#4F5BFF] transition"
-                    >
-                      Watchlist ({initialIndex.cleanHumanWallets.length})
-                    </button>
+                      CoinGecko API
+                    </a>
+                    <span className="font-semibold text-white">GeckoTerminal</span>
+                    <span className="font-semibold text-white">Solana RPC</span>
+                    <span className="font-semibold text-white">Jupiter v1</span>
                   </div>
 
                   <button
                     type="button"
                     onClick={() => setSampleDetailsOpen((prev) => !prev)}
                     aria-expanded={sampleDetailsOpen}
-                    className="inline-flex items-center gap-1 font-medium text-[#5C647D] hover:text-[#111526] hover:underline"
+                    className="inline-flex items-center gap-1 font-medium text-[#DCE3FF] hover:text-white hover:underline tabular-nums"
                   >
                     <span>
-                      Dec 3 Sample ({overviewStats.memesCount} Memecoins)
+                      Dec 3 Sample ({overviewStats.memesCount} Memecoins ·{" "}
+                      {initialIndex.overallAggregates.totalSlots} Slots)
                     </span>
                     <ChevronDown
                       className={`h-3.5 w-3.5 transition-transform ${
@@ -2111,7 +2193,7 @@ export function ParallaxApp({
                 </div>
 
                 {sampleDetailsOpen ? (
-                  <div className="pt-3 border-t border-[#E4E7F0] text-xs text-[#5C647D] leading-relaxed tabular-nums">
+                  <div className="pt-3 border-t border-white/15 text-xs text-[#DCE3FF] leading-relaxed tabular-nums">
                     Dec 3 snapshot ({initialIndex.meta.snapshotAt.slice(0, 10)}):{" "}
                     {overviewStats.memesUncopyablePnlPct.toFixed(1)}% of Top-20 PnL (
                     {overviewStats.memesUncopyableSlotPct.toFixed(1)}% of trader slots ·
@@ -2122,7 +2204,7 @@ export function ParallaxApp({
                     <button
                       type="button"
                       onClick={() => switchTab("log")}
-                      className="font-semibold text-[#4F5BFF] hover:underline"
+                      className="font-semibold text-white underline underline-offset-2"
                     >
                       Scan Log
                     </button>{" "}
@@ -2135,11 +2217,11 @@ export function ParallaxApp({
               {/* 3-Wallet Snapshot Showdown Above the Fold (0 CoinGecko calls) */}
               <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-base font-bold tracking-tight text-[#111526]">
+                  <h2 className="text-lg font-bold tracking-tight text-[#111526]">
                     Snapshot Showdown
                   </h2>
                   <span className="text-xs text-[#5C647D]">
-                    Dec 3 verified cohort · 0 live CoinGecko calls
+                    Dec 3 &amp; Dec 6 verified snapshots · 0 live CoinGecko calls
                   </span>
                 </div>
 
@@ -2174,10 +2256,39 @@ export function ParallaxApp({
                       ? countPassingFlowBuckets(snapAudit.replays, 1000)
                       : null;
                     const totalBuckets = bucketStats?.bucketCount ?? 0;
-                    const cap25ShareStr =
-                      cap25.shareOf1mVolPct !== null
-                        ? `${cap25.shareOf1mVolPct.toFixed(1)}%`
-                        : null;
+                    const cap1000Badge =
+                      cap1000.status === "exceeds"
+                        ? {
+                            statusText: "FAIL",
+                            cls: "border-[#FECDD3] bg-[#FFF1F2] text-[#9F1239]",
+                          }
+                        : cap1000.status === "tight"
+                          ? {
+                              statusText: "TIGHT",
+                              cls: "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]",
+                            }
+                          : {
+                              statusText: "PASS",
+                              cls: "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]",
+                            };
+                    const cap25Badge =
+                      cap25.status === "exceeds"
+                        ? {
+                            statusText: "FAIL",
+                            cls: "border-[#FECDD3] bg-[#FFF1F2] text-[#9F1239]",
+                          }
+                        : cap25.status === "tight"
+                          ? {
+                              statusText: "TIGHT",
+                              cls: "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]",
+                            }
+                          : {
+                              statusText: "PASS",
+                              cls: "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]",
+                            };
+                    const snapDateShort = snapAudit?.fetchedAt
+                      ? snapAudit.fetchedAt.slice(5, 10)
+                      : "12-06";
 
                     const cardConfig =
                       idx === 0
@@ -2191,11 +2302,10 @@ export function ParallaxApp({
                             scoreCls: "text-[#059669]",
                             reason:
                               cap1000.status === "exceeds" &&
-                              cap1000.shareOf1mVolPct !== null &&
                               pass25 !== null &&
                               pass1000 !== null &&
                               totalBuckets > 0
-                                ? `$25 within limit in ${pass25}/${totalBuckets} buckets${cap25ShareStr ? ` (${cap25ShareStr} of median)` : ""} · $1,000 within limit in ${pass1000}/${totalBuckets} buckets (${cap1000.shareOf1mVolPct.toFixed(1)}% of median).`
+                                ? `$1,000 stayed within our 10% pool-flow limit in ${pass1000} of ${totalBuckets} sampled minutes. $25 stayed within it in ${pass25} of ${totalBuckets}.`
                                 : "Balanced human DEX cadence with positive Ex-Top1 PnL.",
                             cta: "Inspect #1 Survivor",
                             ctaCls:
@@ -2208,7 +2318,7 @@ export function ParallaxApp({
                                 "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]",
                               scoreCls: "text-[#B45309]",
                               reason:
-                                "Prior inbound transfers matched sold tokens (ZEC, TTWO, ANT). STONK accounts for 74% of positive PnL in the sampled top 30.",
+                                "Sold tokens arrived via prior wallet transfers (ZEC, TTWO, ANT), not DEX buys. Verify funding origins before copying.",
                               cta: "Inspect Caution Wallet",
                               ctaCls:
                                 "border border-[#FDE68A] bg-[#FFFBEB] text-[#92400E] hover:bg-[#FEF3C7]",
@@ -2219,7 +2329,7 @@ export function ParallaxApp({
                                 "border-[#FECDD3] bg-[#FFF1F2] text-[#9F1239]",
                               scoreCls: "text-[#BE123C]",
                               reason:
-                                "Shared app relayer routing high-frequency trades across pools.",
+                                "Not a single trader: shared app relayer routing millions of co-signed orders across pools. Skip copying this address.",
                               cta: "Inspect Relayer Trap",
                               ctaCls:
                                 "border border-[#FECDD3] bg-[#FFF1F2] text-[#9F1239] hover:bg-[#FFE4E6]",
@@ -2228,7 +2338,7 @@ export function ParallaxApp({
                     return (
                       <article
                         key={addr}
-                        className="rounded-xl border border-[#E4E7F0] bg-white p-5 flex flex-col justify-between gap-4 tabular-nums"
+                        className="rounded-2xl border border-[#E4E7F0] bg-white p-5 flex flex-col justify-between gap-4 shadow-[0_2px_10px_rgba(17,21,38,0.03)] hover:shadow-[0_8px_24px_rgba(17,21,38,0.06)] transition tabular-nums"
                       >
                         <div className="space-y-3">
                           <div className="flex items-center justify-between gap-2">
@@ -2245,7 +2355,7 @@ export function ParallaxApp({
                           <div className="flex items-baseline justify-between gap-3 pt-1">
                             <div>
                               <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5C647D]">
-                                Cadence Score
+                                Cadence Score · {snapDateShort === "12-06" ? "Dec 6" : snapDateShort}
                               </div>
                               <div className={`text-3xl font-bold tracking-tight ${cardConfig.scoreCls}`}>
                                 {score !== null ? score : "N/A"}
@@ -2258,8 +2368,8 @@ export function ParallaxApp({
                               </div>
                             </div>
 
-                            <div className="text-right">
-                              <div className="text-xs text-[#5C647D]">
+                            <div className="text-right shrink-0">
+                              <div className="text-xs text-[#5C647D] whitespace-nowrap">
                                 +30s median drag
                               </div>
                               <div className="text-base font-bold text-[#BE123C]">
@@ -2276,16 +2386,16 @@ export function ParallaxApp({
                             </div>
                           </div>
 
-                          <div className="pt-3 border-t border-[#E4E7F0] text-xs space-y-1.5">
+                          <div className="pt-3 border-t border-[#E4E7F0] text-xs space-y-2">
                             {idx === 0 && maxOrder10 !== null ? (
                               <>
                                 {pass25 !== null && pass1000 !== null && totalBuckets > 0 ? (
                                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-                                    <span className="rounded-md border border-[#FECDD3] bg-[#FFF1F2] px-2 py-0.5 text-[#9F1239]">
-                                      $1,000 Gate: FAIL ({pass1000}/{totalBuckets})
+                                    <span className={`rounded-md border px-2 py-0.5 ${cap1000Badge.cls}`}>
+                                      $1,000 Gate: {cap1000Badge.statusText} ({pass1000}/{totalBuckets})
                                     </span>
-                                    <span className="rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[#065F46]">
-                                      $25 Gate: PASS ({pass25}/{totalBuckets})
+                                    <span className={`rounded-md border px-2 py-0.5 ${cap25Badge.cls}`}>
+                                      $25 Gate: {cap25Badge.statusText} ({pass25}/{totalBuckets})
                                     </span>
                                   </div>
                                 ) : null}
@@ -2299,8 +2409,11 @@ export function ParallaxApp({
                                 </div>
                               </>
                             ) : null}
-                            <p className="text-[#5C647D] leading-relaxed">
+                            <p className="text-[#111526] leading-relaxed">
                               {cardConfig.reason}
+                            </p>
+                            <p className="text-[11px] text-[#5C647D]">
+                              Historical sample. Actual fills depend on live liquidity, routing and fees.
                             </p>
                           </div>
                         </div>
@@ -2320,6 +2433,15 @@ export function ParallaxApp({
                   })}
                 </div>
               </section>
+
+              <OverviewCommercialSections
+                memesCount={overviewStats.memesCount}
+                memesUncopyablePnlPct={overviewStats.memesUncopyablePnlPct}
+                totalSlotsAnalyzed={initialIndex.overallAggregates.totalSlots}
+                watchlistScreenedCount={initialIndex.cleanHumanWallets.length}
+                watchlistExportCount={watchlistExportCount}
+                onOpenTrace={() => setXrayOpen(true)}
+              />
             </div>
           ) : tab === "compare" ? (
             <CompareWalletsView
@@ -2455,6 +2577,20 @@ export function ParallaxApp({
               · Solana RPC · Jupiter · Pre-copy filter, not a backtester
             </span>
             <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => {
+                  switchTab("overview");
+                  setTimeout(() => {
+                    document
+                      .getElementById("qa")
+                      ?.scrollIntoView({ behavior: "smooth" });
+                  }, 60);
+                }}
+                className="font-medium text-[#111526] hover:text-[#4F5BFF] hover:underline"
+              >
+                Q&amp;A
+              </button>
               <Link
                 href="/method"
                 className="font-medium text-[#111526] hover:text-[#4F5BFF] hover:underline"

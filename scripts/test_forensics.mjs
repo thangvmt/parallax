@@ -4728,3 +4728,194 @@ test("Path 2 live guards: <1h multi-token burst (BvovJ-style 1B/5S in 2m) and >=
   assert.equal(cmpEk.entries[0].effectiveTone, "amber");
   assert.ok(cmpEk.entries[0].delayAdjustedScore !== null && cmpEk.entries[0].delayAdjustedScore <= 68);
 });
+
+test("May P1 & August mutation guards: <2 modeled buys, short-span alone, too-few-buys alone, and Compare horizon caps", () => {
+  const solMint = "So11111111111111111111111111111111111111112";
+  const poolA = "PoolModA111111111111111111111111111111111111";
+  const poolB = "PoolModB111111111111111111111111111111111111";
+  const mintA = "MintModA111111111111111111111111111111111111";
+  const mintB = "MintModB111111111111111111111111111111111111";
+  const baseSec = 1_796_255_400;
+
+  // Flat 240-minute candle grid starting at baseSec (trades strictly BEFORE baseSec get null 1m candles)
+  const flatCandles = Array.from({ length: 240 }, (_, m) => [
+    baseSec + m * 60,
+    0.1,
+    0.1005,
+    0.0998,
+    0.1002,
+    25_000,
+  ]);
+
+  const makePnl = (walletAddress) => ({
+    data: {
+      id: walletAddress,
+      type: "wallet_pnl",
+      attributes: {
+        wallet_address: walletAddress,
+        total_realized_pnl_usd: "65000",
+        total_unrealized_pnl_usd: "2500",
+        total_tokens: 18,
+        win_rate: 68,
+        networks: [],
+        token_stats: [
+          {
+            network: "solana",
+            address: mintA,
+            name: "TOKA",
+            symbol: "TOKA",
+            decimals: 6,
+            realized_pnl_usd: "35000",
+            unrealized_pnl_usd: "0",
+            average_buy_price_usd: "0.10",
+            average_sell_price_usd: "0.15",
+            total_buy_count: 10,
+            total_sell_count: 10,
+            total_buy_token_amount: "1000",
+            total_sell_token_amount: "1000",
+            total_buy_usd: "100",
+            total_sell_usd: "150",
+          },
+          {
+            network: "solana",
+            address: mintB,
+            name: "TOKB",
+            symbol: "TOKB",
+            decimals: 6,
+            realized_pnl_usd: "30000",
+            unrealized_pnl_usd: "0",
+            average_buy_price_usd: "0.10",
+            average_sell_price_usd: "0.15",
+            total_buy_count: 10,
+            total_sell_count: 10,
+            total_buy_token_amount: "1000",
+            total_sell_token_amount: "1000",
+            total_buy_usd: "100",
+            total_sell_usd: "150",
+          },
+        ],
+      },
+    },
+  });
+
+  const makeTrade = (addr, id, idx, kind, tsSec, usePoolB) => ({
+    id,
+    type: "trade",
+    attributes: {
+      tx_hash: `${id}-tx-${idx}`,
+      block_number: 500 + idx,
+      block_timestamp: new Date(tsSec * 1_000).toISOString(),
+      tx_from_address: addr,
+      kind,
+      volume_in_usd: "300",
+      pool_address: usePoolB ? poolB : poolA,
+      pool_dex: "meteora",
+      from_token_address: kind === "buy" ? solMint : usePoolB ? mintB : mintA,
+      to_token_address: kind === "buy" ? (usePoolB ? mintB : mintA) : solMint,
+      from_token_amount: kind === "buy" ? "3" : "300",
+      to_token_amount: kind === "buy" ? "300" : "3",
+      price_from_in_usd: kind === "buy" ? "100" : "0.10",
+      price_to_in_usd: kind === "buy" ? "0.10" : "100",
+      is_anomalous: false,
+    },
+  });
+
+  const runSim = (addr, trades) =>
+    simulateWalletCopyLatency({
+      walletAddress: addr,
+      walletPnl: makePnl(addr),
+      walletTrades: { data: trades },
+      walletTransfers: { data: [] },
+      walletBalances: { data: { id: addr, type: "wallet_balance", attributes: { wallet_address: addr, total_value_usd: "0", total_holdings: 0, balances: [] } } },
+      ohlcvByPool: {
+        [poolA]: { baseAddress: mintA, candles: flatCandles },
+        [poolB]: { baseAddress: mintB, candles: flatCandles },
+      },
+      sourceStatus: { pnl: "ok", trades: "ok", transfers: "ok", balances: "ok", ohlcvRequested: 2, ohlcvRequestedPools: [poolA, poolB], ohlcvErroredPools: 0, ohlcvSkippedBudget: false },
+    });
+
+  // May P1 Case A: 5 unmodeled buys (before candle start) + 4 modeled sells (>=40% fill coverage, >1h span, 2 tokens) => MUST cap amber <=68
+  const p1ZeroAddr = "MayP1ZeroModeledBuys111111111111111111111111";
+  const p1ZeroTrades = [
+    ...[0, 1, 2, 3, 4].map((i) => makeTrade(p1ZeroAddr, `p0-b-${i}`, i, "buy", baseSec - (60 - i * 10) * 60 + 10, i % 2 === 1)),
+    ...[0, 1, 2, 3].map((i) => makeTrade(p1ZeroAddr, `p0-s-${i}`, 10 + i, "sell", baseSec + (30 + i * 35) * 60 + 10, i % 2 === 1)),
+  ];
+  const p1ZeroRes = runSim(p1ZeroAddr, p1ZeroTrades);
+  assert.equal(p1ZeroRes.latencyPresets.find((p) => p.delaySec === 30)?.buyModeledCount, 0);
+  assert.equal(p1ZeroRes.cadence.isSmallRecentSample, true);
+  assert.equal(p1ZeroRes.verdictTone, "amber");
+  assert.ok(p1ZeroRes.copyabilityScore !== null && p1ZeroRes.copyabilityScore <= 68);
+  assert.equal(p1ZeroRes.verdictLabel, "Narrow Sample · Verify Before Copying");
+
+  // May P1 Case B: 4 unmodeled buys + 1 modeled buy + 4 modeled sells => MUST cap amber <=68
+  const p1OneAddr = "MayP1OneModeledBuy1111111111111111111111111";
+  const p1OneTrades = [
+    ...[0, 1, 2, 3].map((i) => makeTrade(p1OneAddr, `p1-b-${i}`, i, "buy", baseSec - (60 - i * 10) * 60 + 10, i % 2 === 1)),
+    makeTrade(p1OneAddr, "p1-b-mod", 4, "buy", baseSec + 10 * 60 + 10, false),
+    ...[0, 1, 2, 3].map((i) => makeTrade(p1OneAddr, `p1-s-${i}`, 10 + i, "sell", baseSec + (30 + i * 35) * 60 + 10, i % 2 === 1)),
+  ];
+  const p1OneRes = runSim(p1OneAddr, p1OneTrades);
+  assert.equal(p1OneRes.latencyPresets.find((p) => p.delaySec === 30)?.buyModeledCount, 1);
+  assert.equal(p1OneRes.cadence.isSmallRecentSample, true);
+  assert.equal(p1OneRes.verdictTone, "amber");
+  assert.ok(p1OneRes.copyabilityScore !== null && p1OneRes.copyabilityScore <= 68);
+
+  // Control: 3 unmodeled buys + 2 modeled buys + 4 modeled sells => >=2 modeled buys => MUST stay green
+  const p1TwoAddr = "MayP1TwoModeledBuys1111111111111111111111111";
+  const p1TwoTrades = [
+    ...[0, 1, 2].map((i) => makeTrade(p1TwoAddr, `p2-b-${i}`, i, "buy", baseSec - (60 - i * 10) * 60 + 10, i % 2 === 1)),
+    makeTrade(p1TwoAddr, "p2-b-mod0", 3, "buy", baseSec + 10 * 60 + 10, false),
+    makeTrade(p1TwoAddr, "p2-b-mod1", 4, "buy", baseSec + 25 * 60 + 10, true),
+    ...[0, 1, 2, 3].map((i) => makeTrade(p1TwoAddr, `p2-s-${i}`, 10 + i, "sell", baseSec + (45 + i * 35) * 60 + 10, i % 2 === 1)),
+  ];
+  const p1TwoRes = runSim(p1TwoAddr, p1TwoTrades);
+  assert.equal(p1TwoRes.latencyPresets.find((p) => p.delaySec === 30)?.buyModeledCount, 2);
+  assert.equal(p1TwoRes.cadence.isSmallRecentSample, false);
+  assert.equal(p1TwoRes.verdictTone, "green");
+  assert.equal(p1TwoRes.verdictLabel, "Copyable Cadence");
+
+  // August Mutation #1: short-span alone (<1h, >=5 txs, 2 tokens, 3 modeled buys, no burst) => MUST cap amber <=68
+  const shortAddr = "AugShortSpanAlone11111111111111111111111111";
+  const shortTrades = [0, 1, 2, 3, 4, 5].map((i) =>
+    makeTrade(shortAddr, `ss-${i}`, i, i % 2 === 0 ? "buy" : "sell", baseSec + (10 + i * 7) * 60 + 10, i % 2 === 1)
+  );
+  const shortRes = runSim(shortAddr, shortTrades);
+  assert.equal(shortRes.cadence.hasBurst, false);
+  assert.equal(shortRes.cadence.distinctTokenCount, 2);
+  assert.equal(shortRes.cadence.buyTxCount, 3);
+  assert.equal(shortRes.cadence.isSmallRecentSample, true);
+  assert.equal(shortRes.verdictTone, "amber");
+  assert.ok(shortRes.copyabilityScore !== null && shortRes.copyabilityScore <= 68);
+
+  // August Mutation #2: too-few-buys alone (1 observed buy + 5 sells across 2h+, 2 tokens) => MUST cap amber <=68
+  const oneBuyAddr = "AugTooFewBuysAlone1111111111111111111111111";
+  const oneBuyTrades = [0, 1, 2, 3, 4, 5].map((i) =>
+    makeTrade(oneBuyAddr, `ob-${i}`, i, i === 0 ? "buy" : "sell", baseSec + (15 + i * 30) * 60 + 10, i % 2 === 1)
+  );
+  const oneBuyRes = runSim(oneBuyAddr, oneBuyTrades);
+  assert.equal(oneBuyRes.cadence.buyTxCount, 1);
+  assert.equal(oneBuyRes.cadence.isSmallRecentSample, true);
+  assert.equal(oneBuyRes.verdictTone, "amber");
+  assert.ok(oneBuyRes.copyabilityScore !== null && oneBuyRes.copyabilityScore <= 68);
+
+  // August Mutation #3: Compare horizon caps when +30s is green, +60s has >=5% buy drag OR <2 modeled buys
+  const baseGreen = JSON.parse(JSON.stringify(p1TwoRes));
+  baseGreen.walletAddress = "HorizonDragCap11111111111111111111111111111";
+  const p60Drag = baseGreen.latencyPresets.find((p) => p.delaySec === 60);
+  p60Drag.buyMedianDragBps = 620;
+  p60Drag.buyModeledCount = 2;
+  const cmpHorizonDrag = rankComparedWallets([baseGreen], 60);
+  assert.equal(cmpHorizonDrag.entries[0].effectiveTone, "amber");
+  assert.ok(cmpHorizonDrag.entries[0].delayAdjustedScore !== null && cmpHorizonDrag.entries[0].delayAdjustedScore <= 68);
+  assert.equal(cmpHorizonDrag.entries[0].verdictLabel, "High Entry Drag · Verify Before Copying");
+
+  const baseLowBuyHorizon = JSON.parse(JSON.stringify(p1TwoRes));
+  baseLowBuyHorizon.walletAddress = "HorizonLowBuyCap111111111111111111111111111";
+  const p60LowBuy = baseLowBuyHorizon.latencyPresets.find((p) => p.delaySec === 60);
+  p60LowBuy.buyMedianDragBps = 110;
+  p60LowBuy.buyModeledCount = 1;
+  const cmpHorizonLowBuy = rankComparedWallets([baseLowBuyHorizon], 60);
+  assert.equal(cmpHorizonLowBuy.entries[0].effectiveTone, "amber");
+  assert.ok(cmpHorizonLowBuy.entries[0].delayAdjustedScore !== null && cmpHorizonLowBuy.entries[0].delayAdjustedScore <= 68);
+  assert.equal(cmpHorizonLowBuy.entries[0].verdictLabel, "Narrow Sample · Verify Before Copying");
+});

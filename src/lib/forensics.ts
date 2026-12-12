@@ -4253,20 +4253,22 @@ export function simulateWalletCopyLatency(params: {
     }
   }
   const distinctTokenCount = distinctTokenAddrs.size;
+  const preset30Meta = latencyPresets.find((p) => p.delaySec === 30);
+  const buyDrag30Bps = preset30Meta?.buyMedianDragBps ?? null;
+  const buyModeled30 = preset30Meta?.buyModeledCount ?? 0;
   const isSingleTokenNarrow =
     distinctTokenCount === 1 &&
     (spanSeconds === null || spanSeconds < 21_600);
   const isShortSpanSample =
     uniqueRecentTxCount > 0 && (spanSeconds === null || spanSeconds < 3_600);
-  const isTooFewBuys = uniqueRecentTxCount > 0 && buyTxCount < 2;
+  const isTooFewObservedBuys = uniqueRecentTxCount > 0 && buyTxCount < 2;
+  const isTooFewModeledBuys = uniqueRecentTxCount > 0 && buyModeled30 < 2;
+  const isTooFewBuys = isTooFewObservedBuys || isTooFewModeledBuys;
   const isTooFewTxs = uniqueRecentTxCount > 0 && uniqueRecentTxCount < 5;
   const isSmallRecentSample = Boolean(
     uniqueRecentTxCount > 0 &&
       (isTooFewTxs || isSingleTokenNarrow || isShortSpanSample || isTooFewBuys)
   );
-  const preset30Meta = latencyPresets.find((p) => p.delaySec === 30);
-  const buyDrag30Bps = preset30Meta?.buyMedianDragBps ?? null;
-  const buyModeled30 = preset30Meta?.buyModeledCount ?? 0;
   const isHighEntryDrag = Boolean(
     !isAutomatedOperator &&
       buyModeled30 > 0 &&
@@ -4328,13 +4330,17 @@ export function simulateWalletCopyLatency(params: {
           ? {
               status: "warn",
               headline:
-                distinctTokenCount <= 1
-                  ? "Narrow 1-token sample (verify cadence)"
-                  : "Small recent sample (verify cadence)",
+                isTooFewModeledBuys && !isTooFewObservedBuys
+                  ? "Insufficient buy-side evidence (verify cadence)"
+                  : distinctTokenCount <= 1
+                    ? "Narrow 1-token sample (verify cadence)"
+                    : "Small recent sample (verify cadence)",
               detail:
-                spanSeconds !== null
-                  ? `${uniqueRecentTxCount} unique txs in ${formattedSpanLabel} across ${distinctTokenCount} token${distinctTokenCount === 1 ? "" : "s"} — too narrow to confirm repeatable human copyability.`
-                  : `Only ${uniqueRecentTxCount} unique recent tx — too narrow to confirm repeatable human copyability.`,
+                isTooFewModeledBuys && !isTooFewObservedBuys
+                  ? `Only ${buyModeled30} of ${buyTxCount} recent buys matched 1m OHLCV candles (<2 modeled buys required for green).`
+                  : spanSeconds !== null
+                    ? `${uniqueRecentTxCount} unique txs in ${formattedSpanLabel} across ${distinctTokenCount} token${distinctTokenCount === 1 ? "" : "s"} - too narrow to confirm repeatable human copyability.`
+                    : `Only ${uniqueRecentTxCount} unique recent tx - too narrow to confirm repeatable human copyability.`,
             }
         : replays.length === 0 && cadence.totalLifetimeSwaps === 0
           ? {
@@ -4416,13 +4422,17 @@ export function simulateWalletCopyLatency(params: {
           ? {
               status: "warn",
               headline:
-                spanSeconds !== null
-                  ? `${txTimestampsMs.length} unique txs in ${formattedSpanLabel} (narrow sample)`
-                  : `Only ${uniqueRecentTxCount} recent tx (narrow sample)`,
+                isTooFewModeledBuys && !isTooFewObservedBuys
+                  ? `Only ${buyModeled30} modeled buy${buyModeled30 === 1 ? "" : "s"} across ${buyTxCount} observed buys (narrow sample)`
+                  : spanSeconds !== null
+                    ? `${txTimestampsMs.length} unique txs in ${formattedSpanLabel} (narrow sample)`
+                    : `Only ${uniqueRecentTxCount} recent tx (narrow sample)`,
               detail:
-                estimatedTradesPerDay !== null
-                  ? `Approx. ${estimatedTradesPerDay.toFixed(1)} txs/day across ${distinctTokenCount} token${distinctTokenCount === 1 ? "" : "s"} — sample too narrow for green copyability.`
-                  : "Recent sample is under 1 hour or has fewer than 2 txs; daily trade rate is not extrapolated.",
+                isTooFewModeledBuys && !isTooFewObservedBuys
+                  ? `Only ${buyModeled30} of ${buyTxCount} recent buys had 1m OHLCV coverage; buy-side entry drag cannot be confirmed for green copyability.`
+                  : estimatedTradesPerDay !== null
+                    ? `Approx. ${estimatedTradesPerDay.toFixed(1)} txs/day across ${distinctTokenCount} token${distinctTokenCount === 1 ? "" : "s"} - sample too narrow for green copyability.`
+                    : "Recent sample is under 1 hour or has fewer than 2 txs; daily trade rate is not extrapolated.",
             }
           : isExitUnverified
             ? {
@@ -4474,7 +4484,7 @@ export function simulateWalletCopyLatency(params: {
             : {
                 status: drag30Val >= 400 ? "fail" : drag30Val >= 275 ? "warn" : "pass",
                 headline: `+30s median modeled drag: -${(drag30Val / 100).toFixed(2)}% (n=${uniqueMeasuredTxCount}/${uniqueRecentTxCount} txs)`,
-                detail: `Modeled worst-case drag (incl. 35 bps fee floor) from aligned CoinGecko 1m pool candles (${unmeasuredTrades} unmatched legs excluded).`,
+                detail: `Modeled conservative 1m drag (incl. 35 bps fee floor) from aligned CoinGecko 1m pool candles (${unmeasuredTrades} unmatched legs excluded).`,
               };
 
     return {
@@ -4598,7 +4608,7 @@ export function simulateWalletCopyLatency(params: {
     if (drag30 >= 400) {
       score -= 22;
       scoreBreakdown.push({
-        label: "Severe +30s modeled drag (worst-case 1m model)",
+        label: "Severe +30s modeled drag (conservative 1m heuristic)",
         delta: -22,
       });
       flags.push(
@@ -4607,7 +4617,7 @@ export function simulateWalletCopyLatency(params: {
     } else if (drag30 >= 275) {
       score -= 10;
       scoreBreakdown.push({
-        label: "Elevated +30s modeled drag (worst-case 1m model)",
+        label: "Elevated +30s modeled drag (conservative 1m heuristic)",
         delta: -10,
       });
       flags.push(
@@ -4669,7 +4679,9 @@ export function simulateWalletCopyLatency(params: {
     );
   } else if (isSmallRecentSample && !isAutomatedOperator) {
     flags.push(
-      `Narrow recent sample (${uniqueRecentTxCount} tx${uniqueRecentTxCount === 1 ? "" : "s"}${formattedSpanLabel ? ` in ${formattedSpanLabel}` : ""}, ${distinctTokenCount} token${distinctTokenCount === 1 ? "" : "s"}) — verify repeat behavior before copying`
+      isTooFewModeledBuys && !isTooFewObservedBuys
+        ? `Insufficient buy-side evidence (${buyModeled30} modeled buy${buyModeled30 === 1 ? "" : "s"} across ${buyTxCount} observed buys) - verify entry slippage before copying`
+        : `Narrow recent sample (${uniqueRecentTxCount} tx${uniqueRecentTxCount === 1 ? "" : "s"}${formattedSpanLabel ? ` in ${formattedSpanLabel}` : ""}, ${distinctTokenCount} token${distinctTokenCount === 1 ? "" : "s"}) - verify repeat behavior before copying`
     );
   }
 
@@ -4738,7 +4750,10 @@ export function simulateWalletCopyLatency(params: {
     copyabilityScore = Math.min(68, clampedScore);
     if (copyabilityScore < clampedScore) {
       scoreBreakdown.push({
-        label: "Amber cap: Narrow recent sample (verify before copying)",
+        label:
+          isTooFewModeledBuys && !isTooFewObservedBuys
+            ? "Amber cap: <2 modeled buys with 1m OHLCV coverage"
+            : "Amber cap: Narrow recent sample (verify before copying)",
         delta: copyabilityScore - clampedScore,
       });
     }
@@ -5027,6 +5042,13 @@ export function rankComparedWallets(
         audit.exTop1.realizedPnlExTop1Usd !== null &&
         audit.exTop1.realizedPnlExTop1Usd <= 0;
       const isNarrowCapped = Boolean(audit.cadence.isSmallRecentSample);
+      const isHorizonTooFewModeledBuys = Boolean(
+        audit.uniqueRecentTxCount > 0 &&
+          !audit.knownOperator &&
+          !audit.coverage.degraded &&
+          typeof preset?.buyModeledCount === "number" &&
+          preset.buyModeledCount < 2
+      );
       const isExitUnverifiedCapped = Boolean(
         audit.cadence.isExitUnverified ||
           isHorizonExitUnverified ||
@@ -5044,6 +5066,7 @@ export function rankComparedWallets(
       delayAdjustedScore =
         isOneHitCapped ||
         isNarrowCapped ||
+        isHorizonTooFewModeledBuys ||
         isExitUnverifiedCapped ||
         isBuyDragCapped
           ? Math.min(68, shifted)
@@ -5058,6 +5081,13 @@ export function rankComparedWallets(
       }
     }
 
+    const isHorizonTooFewModeledBuysVerdict = Boolean(
+      audit.uniqueRecentTxCount > 0 &&
+        !audit.knownOperator &&
+        !audit.coverage.degraded &&
+        typeof preset?.buyModeledCount === "number" &&
+        preset.buyModeledCount < 2
+    );
     const isHorizonBuyDragVerdict = Boolean(
       typeof preset?.buyMedianDragBps === "number" &&
         Number.isFinite(preset.buyMedianDragBps) &&
@@ -5070,12 +5100,15 @@ export function rankComparedWallets(
       !audit.coverage.degraded &&
       audit.verdictTone === "green"
         ? "Exit Unverified · Verify Before Copying"
-        : isHorizonBuyDragVerdict &&
-            !audit.knownOperator &&
-            !audit.coverage.degraded &&
+        : isHorizonTooFewModeledBuysVerdict &&
             audit.verdictTone === "green"
-          ? "High Entry Drag · Verify Before Copying"
-          : audit.verdictLabel;
+          ? "Narrow Sample · Verify Before Copying"
+          : isHorizonBuyDragVerdict &&
+              !audit.knownOperator &&
+              !audit.coverage.degraded &&
+              audit.verdictTone === "green"
+            ? "High Entry Drag · Verify Before Copying"
+            : audit.verdictLabel;
 
     const effectiveScore = delayAdjustedScore ?? audit.copyabilityScore;
     const eligibleWinner =

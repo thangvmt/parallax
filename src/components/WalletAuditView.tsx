@@ -784,10 +784,38 @@ export function WalletAuditView({
       item: audit.preCopyChecks.cadenceAndFunding,
     },
     {
-      title: "4. Modeled Delay Cost (1m Candles, Worst-Case)",
+      title: "4. Modeled Delay Cost (Conservative 1m Heuristic)",
       item: audit.preCopyChecks.measuredDelay,
     },
   ];
+
+  const plainTakeaway = (() => {
+    if (audit.knownOperator?.kind === "app_relayer") {
+      return "Shared app relayer mixing orders across many users. Skip copying this address directly.";
+    }
+    if (audit.knownOperator) {
+      return "Automated operator executing faster than manual copy-trading can match.";
+    }
+    if (audit.copyabilityScore === null) {
+      return "No modeled swaps in the recent window. Historical lifetime PnL is preserved below without inventing a live score.";
+    }
+    if (copyCapacity.status === "exceeds" && safeCopySizeUsd !== null) {
+      return `Copy only under ${formatSafeSizeApprox(safeCopySizeUsd)}/order; $${copySizeUsd.toLocaleString("en-US")} is ${(typeof copyCapacity.shareOf1mVolPct === "number" ? copyCapacity.shareOf1mVolPct / 100 : 1).toFixed(1)}x this pool's typical 1-minute volume.`;
+    }
+    if (audit.cadence.isHighEntryDrag) {
+      return "Recent entries moved 5%+ adversely within 30 seconds, eroding copy follower fills.";
+    }
+    if (audit.cadence.isSmallRecentSample) {
+      return "Recent sample is too narrow or has fewer than 2 modeled buys to confirm repeatable cadence.";
+    }
+    if (audit.transfers.inboundFundedSymbols.length > 0) {
+      return `Prior inbound transfers matched sold tokens (${audit.transfers.inboundFundedSymbols.slice(0, 2).join(", ")}); verify token origin before following.`;
+    }
+    if (audit.verdictTone === "green" && safeCopySizeUsd !== null) {
+      return `Human cadence verified; keep orders under ${formatSafeSizeApprox(safeCopySizeUsd)} to stay inside 10% of 1-minute pool volume.`;
+    }
+    return "Caution signals appeared in recent swaps. Review the four forensic checks below before following.";
+  })();
 
   const verdictSurfaceCls =
     audit.verdictTone === "green"
@@ -1105,6 +1133,15 @@ export function WalletAuditView({
                     : `${activePreset.label} No 1m Candles`}
               </div>
             </div>
+          </div>
+
+          <div className="rounded-lg border border-[#E4E7F0] bg-white/85 px-3.5 py-2.5 text-xs space-y-0.5">
+            <p className="font-semibold text-[#111526] leading-snug">
+              {plainTakeaway}
+            </p>
+            <p className="text-[#5C647D]">
+              Historical sample. Actual fills depend on live liquidity, routing, and fees.
+            </p>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 border-t border-[#E4E7F0] pt-3.5 text-xs">
@@ -2027,10 +2064,10 @@ export function WalletAuditView({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-extrabold text-[#111526]">
-              Copy-Delay Model Curve (Worst-Case 1m Candles)
+              Copy-Delay Model Curve (Conservative 1m Candles)
             </h3>
             <p className="text-xs text-slate-500">
-              Higher curve = steeper worst-case adverse fill drag vs. wallet fill from 1m OHLCV candles (+0s 0.35% fee floor to +3m · discrete presets, not linear time).
+              Higher curve = steeper conservative adverse fill drag vs. wallet fill from 1m OHLCV candles (+0s 0.35% fee floor to +3m · discrete presets, not linear time).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -2346,7 +2383,7 @@ export function WalletAuditView({
                 }`}
               >
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Worst-Case Hit (Tail Risk)
+                  Peak Single-Swap Hit (Tail Risk)
                 </div>
                 <div className="mt-1 flex items-baseline justify-between gap-2">
                   <span className="text-lg font-bold text-[#BE123C]">

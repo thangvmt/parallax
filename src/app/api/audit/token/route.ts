@@ -102,6 +102,18 @@ export async function GET(request: NextRequest) {
     if (demo) {
       return noStoreJson({ ...demo, mode: "demo", demoMode: true }, 200);
     }
+    if (sourceParam === "snapshot") {
+      return noStoreJson(
+        {
+          error:
+            "No verified snapshot found for this token mint. Switch to live audit to query CoinGecko.",
+          code: "snapshot_unavailable",
+          mode: "demo",
+          demoMode: true,
+        },
+        404
+      );
+    }
     if (!isCoinGeckoConfigured()) {
       return noStoreJson(
         {
