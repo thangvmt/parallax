@@ -1,0 +1,422 @@
+{
+  "version": "1.0.0",
+  "generatedAt": "2026-12-12T14:36:58.295Z",
+  "qualification": "full",
+  "label": "Empirical Mainnet Check",
+  "gates": {
+    "minPaired30s100": 80,
+    "minActivePools": 8,
+    "minActiveDexes": 3,
+    "observedPaired30s100": 100,
+    "observedActivePools": 15,
+    "observedActiveDexes": 4
+  },
+  "chain": {
+    "planSha256": "22c6f5feab1237ca6fb340ca6eef6a690c08516f06d9d262b45b8c79580b77e4",
+    "headHash": "cdc3b6d634411ec7f12a31dd16ed95898dd7ce4c1692d7bba55c5697d5f87fd3",
+    "verifiedRecords": 586
+  },
+  "collection": {
+    "swapEvents": 120,
+    "exclusionCount": 466,
+    "exclusionsByReason": {
+      "zero_delta": 353,
+      "multi_token_swap": 25,
+      "wallet_not_fee_payer": 76,
+      "known_operator": 12
+    },
+    "wsGapCount": 0,
+    "manifestPoolCount": 15,
+    "activePoolCount": 15,
+    "activeDexCount": 4,
+    "deadPools": []
+  },
+  "primary": {
+    "horizon30s_100usd": {
+      "horizonSec": 30,
+      "sizeUsd": 100,
+      "pairedCount": 100,
+      "noRouteCount": 3,
+      "lateCount": 0,
+      "errorCount": 0,
+      "missingOhlcvCount": 17,
+      "conservativeCoverage": 0.88,
+      "underestimateCount": 12,
+      "underestimateP90Bps": 111.2,
+      "maeBps": 76.9,
+      "medianSignedErrorBps": 46,
+      "medianRealizedDragBps": 4.5,
+      "medianModeledDragBps": 35,
+      "bootstrap95Ci": {
+        "resamples": 1000,
+        "clusterCount": 15,
+        "coverage95Ci": [
+          0.7807,
+          0.9649
+        ],
+        "maeBps95Ci": [
+          62.1,
+          95.9
+        ]
+      }
+    },
+    "horizon30s_25usd": {
+      "horizonSec": 30,
+      "sizeUsd": 25,
+      "pairedCount": 100,
+      "noRouteCount": 3,
+      "lateCount": 0,
+      "errorCount": 0,
+      "missingOhlcvCount": 17,
+      "conservativeCoverage": 0.92,
+      "underestimateCount": 8,
+      "underestimateP90Bps": 126.6,
+      "maeBps": 84.7,
+      "medianSignedErrorBps": 51.5,
+      "medianRealizedDragBps": -2,
+      "medianModeledDragBps": 35,
+      "bootstrap95Ci": {
+        "resamples": 1000,
+        "clusterCount": 15,
+        "coverage95Ci": [
+          0.8416,
+          0.9811
+        ],
+        "maeBps95Ci": [
+          67.1,
+          107.9
+        ]
+      }
+    },
+    "horizon30s_1000usd": {
+      "horizonSec": 30,
+      "sizeUsd": 1000,
+      "pairedCount": 93,
+      "noRouteCount": 3,
+      "lateCount": 8,
+      "errorCount": 0,
+      "missingOhlcvCount": 16,
+      "conservativeCoverage": 0.6237,
+      "underestimateCount": 35,
+      "underestimateP90Bps": 573.8,
+      "maeBps": 155.2,
+      "medianSignedErrorBps": 16,
+      "medianRealizedDragBps": 34,
+      "medianModeledDragBps": 35,
+      "bootstrap95Ci": {
+        "resamples": 1000,
+        "clusterCount": 15,
+        "coverage95Ci": [
+          0.4044,
+          0.8462
+        ],
+        "maeBps95Ci": [
+          74.6,
+          252.1
+        ]
+      }
+    }
+  },
+  "matrix": {
+    "10s_100usd": {
+      "horizonSec": 10,
+      "sizeUsd": 100,
+      "pairedCount": 100,
+      "noRouteCount": 3,
+      "lateCount": 0,
+      "errorCount": 0,
+      "missingOhlcvCount": 17,
+      "conservativeCoverage": 0.77,
+      "underestimateCount": 23,
+      "underestimateP90Bps": 558.4,
+      "maeBps": 96.6,
+      "medianSignedErrorBps": 35.5,
+      "medianRealizedDragBps": 5.5,
+      "medianModeledDragBps": 35,
+      "bootstrap95Ci": {
+        "resamples": 1000,
+        "clusterCount": 15,
+        "coverage95Ci": [
+          0.6132,
+          0.9112
+        ],
+        "maeBps95Ci": [
+          63.2,
+          143.2
+        ]
+      }
+    },
+    "10s_25usd": {
+      "horizonSec": 10,
+      "sizeUsd": 25,
+      "pairedCount": 99,
+      "noRouteCount": 3,
+      "lateCount": 2,
+      "errorCount": 0,
+      "missingOhlcvCount": 16,
+      "conservativeCoverage": 0.8384,
+      "underestimateCount": 16,
+      "underestimateP90Bps": 673.5,
+      "maeBps": 101.1,
+      "medianSignedErrorBps": 43,
+      "medianRealizedDragBps": -1,
+      "medianModeledDragBps": 35,
+      "bootstrap95Ci": {
+        "resamples": 1000,
+        "clusterCount": 15,
+        "coverage95Ci": [
+          0.7255,
+          0.9423
+        ],
+        "maeBps95Ci": [
+          66.5,
+          145.4
+        ]
+      }
+    },
+    "10s_1000usd": {
+      "horizonSec": 10,
+      "sizeUsd": 1000,
+      "pairedCount": 95,
+      "noRouteCount": 3,
+      "lateCount": 7,
+      "errorCount": 0,
+      "missingOhlcvCount": 15,
+      "conservativeCoverage": 0.5368,
+      "underestimateCount": 44,
+      "underestimateP90Bps": 733.2,
+      "maeBps": 204.7,
+      "medianSignedErrorBps": 4,
+      "medianRealizedDragBps": 37,
+      "medianModeledDragBps": 35,
+      "bootstrap95Ci": {
+        "resamples": 1000,
+        "clusterCount": 15,
+        "coverage95Ci": [
+          0.294,
+          0.7727
+        ],
+        "maeBps95Ci": [
+          90.7,
+          339.4
+        ]
+      }
+    },
+    "30s_100usd": {
+      "horizonSec": 30,
+      "sizeUsd": 100,
+      "pairedCount": 100,
+      "noRouteCount": 3,
+      "lateCount": 0,
+      "errorCount": 0,
+      "missingOhlcvCount": 17,
+      "conservativeCoverage": 0.88,
+      "underestimateCount": 12,
+      "underestimateP90Bps": 111.2,
+      "maeBps": 76.9,
+      "medianSignedErrorBps": 46,
+      "medianRealizedDragBps": 4.5,
+      "medianModeledDragBps": 35,
+      "bootstrap95Ci": {
+        "resamples": 1000,
+        "clusterCount": 15,
+        "coverage95Ci": [
+          0.7807,
+          0.9649
+        ],
+        "maeBps95Ci": [
+          62.1,
+          95.9
+        ]
+      }
+    },
+    "30s_25usd": {
+      "horizonSec": 30,
+      "sizeUsd": 25,
+      "pairedCount": 100,
+      "noRouteCount": 3,
+      "lateCount": 0,
+      "errorCount": 0,
+      "missingOhlcvCount": 17,
+      "conservativeCoverage": 0.92,
+      "underestimateCount": 8,
+      "underestimateP90Bps": 126.6,
+      "maeBps": 84.7,
+      "medianSignedErrorBps": 51.5,
+      "medianRealizedDragBps": -2,
+      "medianModeledDragBps": 35,
+      "bootstrap95Ci": {
+        "resamples": 1000,
+        "clusterCount": 15,
+        "coverage95Ci": [
+          0.8416,
+          0.9811
+        ],
+        "maeBps95Ci": [
+          67.1,
+          107.9
+        ]
+      }
+    },
+    "30s_1000usd": {
+      "horizonSec": 30,
+      "sizeUsd": 1000,
+      "pairedCount": 93,
+      "noRouteCount": 3,
+      "lateCount": 8,
+      "errorCount": 0,
+      "missingOhlcvCount": 16,
+      "conservativeCoverage": 0.6237,
+      "underestimateCount": 35,
+      "underestimateP90Bps": 573.8,
+      "maeBps": 155.2,
+      "medianSignedErrorBps": 16,
+      "medianRealizedDragBps": 34,
+      "medianModeledDragBps": 35,
+      "bootstrap95Ci": {
+        "resamples": 1000,
+        "clusterCount": 15,
+        "coverage95Ci": [
+          0.4044,
+          0.8462
+        ],
+        "maeBps95Ci": [
+          74.6,
+          252.1
+        ]
+      }
+    },
+    "60s_100usd": {
+      "horizonSec": 60,
+      "sizeUsd": 100,
+      "pairedCount": 71,
+      "noRouteCount": 3,
+      "lateCount": 0,
+      "errorCount": 0,
+      "missingOhlcvCount": 46,
+      "conservativeCoverage": 0.8592,
+      "underestimateCount": 10,
+      "underestimateP90Bps": 301.7,
+      "maeBps": 117,
+      "medianSignedErrorBps": 48,
+      "medianRealizedDragBps": 4,
+      "medianModeledDragBps": 39,
+      "bootstrap95Ci": {
+        "resamples": 1000,
+        "clusterCount": 14,
+        "coverage95Ci": [
+          0.7499,
+          0.9552
+        ],
+        "maeBps95Ci": [
+          62.9,
+          175.8
+        ]
+      }
+    },
+    "60s_25usd": {
+      "horizonSec": 60,
+      "sizeUsd": 25,
+      "pairedCount": 71,
+      "noRouteCount": 3,
+      "lateCount": 0,
+      "errorCount": 0,
+      "missingOhlcvCount": 46,
+      "conservativeCoverage": 0.8873,
+      "underestimateCount": 8,
+      "underestimateP90Bps": 266.6,
+      "maeBps": 120.3,
+      "medianSignedErrorBps": 54,
+      "medianRealizedDragBps": 1,
+      "medianModeledDragBps": 39,
+      "bootstrap95Ci": {
+        "resamples": 1000,
+        "clusterCount": 14,
+        "coverage95Ci": [
+          0.807,
+          0.9649
+        ],
+        "maeBps95Ci": [
+          69.3,
+          177
+        ]
+      }
+    },
+    "60s_1000usd": {
+      "horizonSec": 60,
+      "sizeUsd": 1000,
+      "pairedCount": 68,
+      "noRouteCount": 3,
+      "lateCount": 6,
+      "errorCount": 0,
+      "missingOhlcvCount": 43,
+      "conservativeCoverage": 0.5441,
+      "underestimateCount": 31,
+      "underestimateP90Bps": 541,
+      "maeBps": 182.7,
+      "medianSignedErrorBps": 8,
+      "medianRealizedDragBps": 62,
+      "medianModeledDragBps": 37,
+      "bootstrap95Ci": {
+        "resamples": 1000,
+        "clusterCount": 14,
+        "coverage95Ci": [
+          0.2948,
+          0.8133
+        ],
+        "maeBps95Ci": [
+          83.6,
+          288.2
+        ]
+      }
+    }
+  },
+  "sizeGateConfusion": {
+    "usd1000At30s": {
+      "sizesUsd": [
+        1000
+      ],
+      "thresholdSharePct": 10,
+      "actualFailRule": "no_route OR realizedDragBps > 150 at +30s",
+      "total": 108,
+      "tp": 50,
+      "fp": 56,
+      "tn": 1,
+      "fn": 1,
+      "precision": 0.4717,
+      "recall": 0.9804,
+      "accuracy": 0.4722
+    },
+    "usd25At30s": {
+      "sizesUsd": [
+        25
+      ],
+      "thresholdSharePct": 10,
+      "actualFailRule": "no_route OR realizedDragBps > 150 at +30s",
+      "total": 116,
+      "tp": 12,
+      "fp": 61,
+      "tn": 35,
+      "fn": 8,
+      "precision": 0.1644,
+      "recall": 0.6,
+      "accuracy": 0.4052
+    },
+    "combined25And1000At30s": {
+      "sizesUsd": [
+        25,
+        1000
+      ],
+      "thresholdSharePct": 10,
+      "actualFailRule": "no_route OR realizedDragBps > 150 at +30s",
+      "total": 224,
+      "tp": 62,
+      "fp": 117,
+      "tn": 36,
+      "fn": 9,
+      "precision": 0.3464,
+      "recall": 0.8732,
+      "accuracy": 0.4375
+    }
+  }
+}

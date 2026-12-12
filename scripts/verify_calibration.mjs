@@ -392,8 +392,13 @@ export function analyzeCalibration({
   const activeDexes = new Set();
 
   for (const ev of swapEvents) {
-    activePoolCounts.set(ev.poolAddress, (activePoolCounts.get(ev.poolAddress) || 0) + 1);
-    if (ev.dex) activeDexes.add(ev.dex);
+    if (typeof ev.poolAddress === "string" && ev.poolAddress.length > 0) {
+      activePoolCounts.set(ev.poolAddress, (activePoolCounts.get(ev.poolAddress) || 0) + 1);
+    }
+    if (typeof ev.dex === "string" && ev.dex.length > 0 && ev.dex !== "unknown") {
+      activeDexes.add(ev.dex);
+    }
+    if (!ev.poolAddress) continue;
 
     const candleMap = candleMapsByPool.get(ev.poolAddress);
     if (!candleMap || candleMap.size === 0) continue;

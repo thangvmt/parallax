@@ -1,0 +1,52 @@
+{
+  "mode": "live",
+  "planSha256": "22c6f5feab1237ca6fb340ca6eef6a690c08516f06d9d262b45b8c79580b77e4",
+  "rpcHost": "api.mainnet-beta.solana.com",
+  "startedAt": "2026-12-12T08:08:15.457Z",
+  "lastEventAt": "2026-12-12T14:35:24.185Z",
+  "wsConnected": false,
+  "wsReconnects": 0,
+  "wsMessages": 1206785,
+  "rpcCalls": 586,
+  "jupCalls": 1064,
+  "coingeckoCalls": 0,
+  "llmTokens": 0,
+  "eligibleEvents": 120,
+  "completedEvents": 120,
+  "excludedCount": 466,
+  "exclusionsByReason": {
+    "zero_delta": 353,
+    "multi_token_swap": 25,
+    "wallet_not_fee_payer": 76,
+    "known_operator": 12
+  },
+  "quotesOk": 1030,
+  "quotesLate": 23,
+  "quotesNoRoute": 27,
+  "quotesError": 0,
+  "poolsHit": {
+    "12y22NrWKkEM7evms59xr8VFcBoLu1aqspmtv77DQXv2": 9,
+    "45YzTFoNHrkgvg2UDmCGGALhYcarVXutu3C3Y4bwBkWX": 9,
+    "x3XWNByWbgyPm5BzbuXizEzXJptKmzzYQnKFooncAtS": 9,
+    "DjbLtX1HRGZZrJgJ7CwTX6SN3D7tBLiytkGwomBUwTVB": 8,
+    "Ho1aSG6WGH1FfXdEHrK2f4Ggt1Hoxo9s5jcLMDqeyeBz": 9,
+    "93tjgwff5Ac5ThyMi8C4WejVVQq4tuMeMuYW1LEYZ7bu": 7,
+    "GUWFT7bbLphGrcpAPnnEnBbe1uErv9e6LLC2qPx2wZy1": 9,
+    "zxTpi4BtaWX3mgdAPoezkMD1hxx8CdeCfrqXMWvSCLX": 9,
+    "Fe7bpDYCs74GqiCUF14HwgUMToPKV1d9mDYVX5BTohFr": 9,
+    "4w2cysotX6czaUGmmWg13hDpY4QEMG2CzeKYEQyK9Ama": 8,
+    "3C5YE97HADPDxZehYq9Cis8AXr9aNyrUsczKzE1nDbW9": 8,
+    "6qUUCwD9fyRafora8XVmdApQBxCkbUiZTMkcYD47rWsS": 6,
+    "AHNN6JmvaGG6XUoSg7sEr38gRYDB2jTbUvqXVuqaRHpq": 7,
+    "F1KKNyUCsQcZLRjwQ4abX6Ri8gDAQ46nHwSHFKA5sFQv": 5,
+    "DSUvc5qf5LJHHV5e2tD184ixotSnCnwj7i4jJa4Xsrmt": 6
+  },
+  "walletsHit": {
+    "BvovJeBAzTLJYb4kFbpHduc5A6j36XjtENi7V4ccnpfr": 1,
+    "EFmDSnRbFCHkUz3z9vVMahma725xe8zXoT1ru7ymwAgz": 1
+  },
+  "solUsdPrice": 58.1557,
+  "solUsdAt": "2026-12-12T14:27:19.601Z",
+  "stoppedAt": "2026-12-12T14:35:24.328Z",
+  "stopReason": "max_events_reached"
+}

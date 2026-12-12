@@ -11,6 +11,7 @@ import {
   Radar,
   ShieldCheck,
 } from "lucide-react";
+import { EmpiricalCheckCard } from "./EmpiricalCheckCard";
 
 interface OverviewCommercialSectionsProps {
   memesCount: number;
@@ -79,6 +80,12 @@ export function OverviewCommercialSections({
       question: `Why does Watchlist show ${watchlistScreenedCount} screened vs ${watchlistExportCount} filtered export candidates?`,
       answer: `Out of ${watchlistScreenedCount} RPC-verified Watchlist candidates surviving the initial meme/protocol screen, Parallax hides extreme >=10x sell-heavy rows and known <70/100 caution wallets by default, leaving ${watchlistExportCount} candidates matching active filters (Run Pre-Copy Check before copying; GMGN/Axiom JSON exports top 50).`,
     },
+    {
+      id: "empirical-check",
+      question: "How did you test the 1m OHLCV model against real Jupiter quotes?",
+      answer:
+        "We ran a pre-registered 120-swap Solana Mainnet check across all 15 manifest pools and 4 DEXes comparing our exported 1m OHLCV delay curve against timed Jupiter Swap v1 quotes (SHA-256 hash-chained; 0 LLM tokens). At +30s, 92.0% of $25 quotes (n=100) and 88.0% of $100 quotes (n=100) stayed within modeled drag, while $1,000 clips dropped to 62.4% (P90 tail +573.8 bps). On $1,000 orders, our 10% Pool-Flow Guard caught 98.0% of >150 bps / no_route events (50/51, 47.2% precision), and Wallet Audit adds read-only POST /api/simulate (sigVerify: false) to test exact RPC behavior without ever returning serialized swapTransaction bytes.",
+    },
   ];
 
   const doesNotKnowItems: Array<{ title: string; detail: string }> = [
@@ -88,9 +95,9 @@ export function OverviewCommercialSections({
         "Delay drag models adverse price moves from CoinGecko 1m OHLCV candles plus a 35 bps fee floor, not live orderbook depth or Jito tips.",
     },
     {
-      title: "Uncalibrated heuristic weights",
+      title: "Heuristic score weights (delay model checked live)",
       detail:
-        "The 5-98 Copyability Score applies transparent deterministic penalties and caps rather than weights calibrated on live follower fills.",
+        "The 5-98 Copyability Score applies transparent deterministic penalties and caps; separately, the 1m OHLCV delay model and 10% flow guard were checked against 120 live Mainnet Jupiter v1 quotes (retest/calibration.json).",
     },
     {
       title: "Recent swap window (10-40 legs)",
@@ -170,6 +177,8 @@ export function OverviewCommercialSections({
           </div>
         </div>
       </section>
+
+      <EmpiricalCheckCard variant="compact" />
 
       {/* Q&A Accordion + What Parallax Does Not Know */}
       <section
