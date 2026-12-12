@@ -136,6 +136,12 @@ export function ParallaxApp({
   const initialSourceParam = searchParams.get("source")?.trim() || "";
   const initialTabParam = searchParams.get("tab")?.trim() || "";
   const initialToken = searchParams.get("token")?.trim() || "";
+  const initialTokenSnap =
+    initialSourceParam === "snapshot" &&
+    initialToken &&
+    initialTokenAudit?.audit.tokenAddress === initialToken
+      ? initialTokenAudit
+      : null;
   const initialWalletSnap =
     initialSourceParam === "snapshot" &&
     initialWallet &&
@@ -232,7 +238,7 @@ export function ParallaxApp({
   const [sampleDetailsOpen, setSampleDetailsOpen] = useState(false);
   const [demoMode, setDemoMode] = useState(initialServerMode === "demo");
   const [loading, setLoading] = useState(
-    initialWalletSnap
+    initialWalletSnap || initialTokenSnap
       ? false
       : initialWallet || initialToken
         ? true
@@ -363,7 +369,7 @@ export function ParallaxApp({
       if (kind && value) {
         url.searchParams.set(kind, value);
         if (
-          (kind === "wallet" || kind === "compare") &&
+          (kind === "wallet" || kind === "compare" || kind === "token") &&
           opts?.sourceSnapshot
         ) {
           url.searchParams.set("source", "snapshot");
@@ -497,7 +503,9 @@ export function ParallaxApp({
           setTokenIsSnapshot(cachedToken.isSnapshot);
           setXrayTraces(cachedToken.xray);
           if (pushUrl) {
-            syncUrlQuery("token", address);
+            syncUrlQuery("token", address, {
+              sourceSnapshot: cachedToken.isSnapshot,
+            });
           }
           return;
         }
@@ -516,7 +524,9 @@ export function ParallaxApp({
         setWalletIsSnapshot(false);
       }
       if (pushUrl) {
-        syncUrlQuery(targetMode, address);
+        syncUrlQuery(targetMode, address, {
+          sourceSnapshot: targetMode === "token" && preferSnapshot,
+        });
       }
 
       try {
@@ -708,13 +718,17 @@ export function ParallaxApp({
             setTokenAudit(initialTokenAudit.audit);
             setTokenIsSnapshot(true);
             setXrayTraces(initialTokenAudit.xray);
-            syncUrlQuery("token", FEATURED_STONK_TOKEN);
+            syncUrlQuery("token", FEATURED_STONK_TOKEN, {
+              sourceSnapshot: true,
+            });
           } else {
             void executeAudit("token", FEATURED_STONK_TOKEN, true, true);
           }
         } else {
           setXrayTraces(tokenXrayRef.current);
-          syncUrlQuery("token", tokenAudit.tokenAddress);
+          syncUrlQuery("token", tokenAudit.tokenAddress, {
+            sourceSnapshot: tokenIsSnapshot,
+          });
         }
         return;
       }
@@ -819,7 +833,12 @@ export function ParallaxApp({
     if (mountedRef.current) return;
     mountedRef.current = true;
 
-    if (!hasUrlTarget || initialCompareAddrs.length > 0 || initialWalletSnap) {
+    if (
+      !hasUrlTarget ||
+      initialCompareAddrs.length > 0 ||
+      initialWalletSnap ||
+      initialTokenSnap
+    ) {
       return;
     }
 
@@ -903,7 +922,7 @@ export function ParallaxApp({
         const endpoint =
           resolvedKind === "wallet"
             ? `/api/audit/wallet?address=${encodeURIComponent(resolvedTarget)}`
-            : `/api/audit/token?address=${encodeURIComponent(resolvedTarget)}`;
+            : `/api/audit/token?address=${encodeURIComponent(resolvedTarget)}${initialSourceParam === "snapshot" ? "&source=snapshot" : ""}`;
         const res = await fetch(endpoint, { signal: controller.signal });
         let json: {
           audit?: TokenAuditResult | WalletAuditResult;
@@ -987,10 +1006,11 @@ export function ParallaxApp({
     initialAuditKind,
     initialCompareAddrs.length,
     initialTargetAddress,
-    initialTokenAudit,
-    initialWalletSnap,
-    syncUrlQuery,
-  ]);
+      initialTokenAudit,
+      initialTokenSnap,
+      initialWalletSnap,
+      syncUrlQuery,
+    ]);
 
   useEffect(() => {
     function handlePopState() {
@@ -1067,6 +1087,19 @@ export function ParallaxApp({
 
       if (tokenParam) {
         setInputAddress(tokenParam);
+        const snapTok =
+          sourceParam === "snapshot" &&
+          initialTokenAudit?.audit.tokenAddress === tokenParam
+            ? initialTokenAudit
+            : null;
+        if (snapTok) {
+          tokenXrayRef.current = snapTok.xray;
+          setTokenAudit(snapTok.audit);
+          setTokenIsSnapshot(true);
+          setXrayTraces(snapTok.xray);
+          setTab("token");
+          return;
+        }
         const cachedToken = tokenCacheRef.current.get(tokenParam);
         if (cachedToken) {
           tokenXrayRef.current = cachedToken.xray;
@@ -1076,7 +1109,12 @@ export function ParallaxApp({
           setTab("token");
           return;
         }
-        void executeAudit("token", tokenParam, false);
+        void executeAudit(
+          "token",
+          tokenParam,
+          false,
+          sourceParam === "snapshot"
+        );
         return;
       }
 
@@ -2181,7 +2219,7 @@ export function ParallaxApp({
                     className="inline-flex items-center gap-1 font-medium text-[#DCE3FF] hover:text-white hover:underline tabular-nums"
                   >
                     <span>
-                      Dec 3 Sample ({overviewStats.memesCount} Memecoins ·{" "}
+                      Dec 3 Sample ({overviewStats.memesCount} Memecoins · 340 of{" "}
                       {initialIndex.overallAggregates.totalSlots} Slots)
                     </span>
                     <ChevronDown

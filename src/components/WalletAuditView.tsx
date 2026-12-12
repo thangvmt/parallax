@@ -800,7 +800,7 @@ export function WalletAuditView({
       return "No modeled swaps in the recent window. Historical lifetime PnL is preserved below without inventing a live score.";
     }
     if (copyCapacity.status === "exceeds" && safeCopySizeUsd !== null) {
-      return `Copy only under ${formatSafeSizeApprox(safeCopySizeUsd)}/order; $${copySizeUsd.toLocaleString("en-US")} is ${(typeof copyCapacity.shareOf1mVolPct === "number" ? copyCapacity.shareOf1mVolPct / 100 : 1).toFixed(1)}x this pool's typical 1-minute volume.`;
+      return `Sample-based size limit: ${formatSafeSizeApprox(safeCopySizeUsd)}/order; $${copySizeUsd.toLocaleString("en-US")} is ${(typeof copyCapacity.shareOf1mVolPct === "number" ? copyCapacity.shareOf1mVolPct / 100 : 1).toFixed(1)}x this pool's typical 1-minute volume.`;
     }
     if (audit.cadence.isHighEntryDrag) {
       return "Recent entries moved 5%+ adversely within 30 seconds, eroding copy follower fills.";
@@ -812,7 +812,7 @@ export function WalletAuditView({
       return `Prior inbound transfers matched sold tokens (${audit.transfers.inboundFundedSymbols.slice(0, 2).join(", ")}); verify token origin before following.`;
     }
     if (audit.verdictTone === "green" && safeCopySizeUsd !== null) {
-      return `Human cadence verified; keep orders under ${formatSafeSizeApprox(safeCopySizeUsd)} to stay inside 10% of 1-minute pool volume.`;
+      return `Human cadence verified; sample-based size limit: ${formatSafeSizeApprox(safeCopySizeUsd)}/order (10% of sampled 1m pool flow).`;
     }
     return "Caution signals appeared in recent swaps. Review the four forensic checks below before following.";
   })();

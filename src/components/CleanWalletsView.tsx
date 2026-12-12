@@ -159,7 +159,7 @@ export function CleanWalletsView({
               {summary.cleanHumanWallets.length} screened
             </span>{" "}
             <span className="text-sm font-semibold text-[#5C647D]">
-              ({exportableWallets.length} ready to copy with active filters)
+              ({exportableWallets.length} candidates match filters)
             </span>
             .
           </h2>
@@ -207,7 +207,7 @@ export function CleanWalletsView({
             )}
             {copiedType === "gmgn"
               ? "Copied GMGN JSON"
-              : `GMGN / Axiom Candidates (${exportableWallets.length})`}
+              : `GMGN / Axiom Candidates (${Math.min(50, exportableWallets.length)})`}
           </button>
         </div>
       </section>

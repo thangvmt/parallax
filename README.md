@@ -44,7 +44,7 @@ Full ledger: [retest/RESULTS.md](./retest/RESULTS.md) · Machine-readable proof:
 |---|---|
 | ![Parallax Q&A and Model Limits](./docs/screenshots/overview-qa.png) | ![Wallet Audit Verdict and Execution Fingerprint](./docs/screenshots/wallet-audit.png) |
 
-| Watchlist & Caution Guard (`53` Copyable / `70` Screened) |
+| Watchlist & Caution Guard (`53` Export Candidates / `70` Screened) |
 |---|
 | ![Watchlist Caution Guard and Export Filter](./docs/screenshots/watchlist.png) |
 
@@ -125,7 +125,7 @@ Parallax runs out of the box with **no API keys required**, and behaves **fail-c
 - **1-minute candles, not exact live fills:** Models adverse price moves from CoinGecko 1m OHLCV candles plus 35 bps, not exact live orderbook depth or Jito tips.
 - **Uncalibrated heuristic weights:** Copyability scores (5-98) use fixed deterministic penalty rules, not weights calibrated on live copy-bot fills.
 - **Recent swap window (`10-40` legs):** Scores the newest valid swaps returned by CoinGecko rather than multi-year history.
-- **Snapshot dates & live drift:** Dec 3 / Dec 6 benchmark figures reflect surviving pools at snapshot time; live scores shift as new swaps arrive (e.g., `3Wxib` drops to amber `68/100 High Entry Drag` when live buy drag crosses `5%`).
+- **Snapshot dates & live drift:** Dec 3 / Dec 6 benchmark figures reflect surviving pools at snapshot time; live scores shift as new swaps arrive (e.g., `3Wxib` dropped to amber `68/100 High Entry Drag` live on Dec 12 when live buy drag crossed `5%`).
 - **Source-wallet PnL only:** Headline profit measures the source wallet's CoinGecko top-30 realized PnL, not guaranteed follower profit.
 - **Known relayers & partial RPC bounds:** Flags verified operators and sampled tx fee payers; brand-new unlabeled relayers require manual `Inspect Co-Signers (RPC)` checks.
 - **Zero-Key Demo Mode (when `COINGECKO_API_KEY` is unset):** Powers `/`, all 30 indexed pools on `/api/audit/token`, trending pools, and the 3 pre-verified showdown wallets on `/api/audit/wallet` offline from verified snapshot files.

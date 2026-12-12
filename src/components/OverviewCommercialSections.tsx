@@ -47,14 +47,14 @@ export function OverviewCommercialSections({
       id: "size-gate",
       question: "Why can a 90/100 wallet still FAIL a $1,000 copy order?",
       answer:
-        "Cadence Score measures timing repeatability, not pool depth. Even our top Dec 6 snapshot survivor (90/100, -0.69% median +30s drag) trades pools averaging $352.56 per minute of external flow. A $1,000 copy order is 283.6% of typical 1-minute volume (0 of 10 sampled minutes fit within our 10% cap), whereas $25 stays at 7.1% (7 of 10 fit).",
+        "Cadence Score measures timing repeatability, not pool depth. Even our top Dec 6 snapshot survivor (90/100, -0.69% median +30s drag) trades pools with $352.56 median sampled external 1-minute flow. A $1,000 copy order is 283.6% of typical 1-minute volume (0 of 10 sampled minutes fit within our 10% cap), whereas $25 stays at 7.1% (7 of 10 fit).",
     },
     {
       id: "snapshot-vs-live",
       question:
         "Why can a Dec 6 snapshot score (90/100) differ from a live audit today?",
       answer:
-        "Overview showcases the frozen Dec 3 / Dec 6 snapshot cohort for instant 0-API-call inspection. When you audit that same wallet live today, Parallax replays its newest CoinGecko swaps against live 1m pool candles. For example, 3Wxib drops from 90/100 (Dec 6) to amber 68/100 High Entry Drag when newer buys suffer >5% median +30s drag.",
+        "Overview showcases the frozen Dec 3 / Dec 6 snapshot cohort for instant 0-API-call inspection. When you audit that same wallet live today, Parallax replays its newest CoinGecko swaps against live 1m pool candles. For example, 3Wxib dropped from 90/100 (Dec 6 snapshot) to amber 68/100 High Entry Drag (live, Dec 12) when newer buys suffered >5% median +30s drag.",
     },
     {
       id: "relayers",
@@ -76,8 +76,8 @@ export function OverviewCommercialSections({
     },
     {
       id: "watchlist-filter",
-      question: `Why does Watchlist show ${watchlistScreenedCount} screened vs ${watchlistExportCount} ready to copy?`,
-      answer: `Out of ${watchlistScreenedCount} RPC-verified Watchlist candidates surviving the initial meme/protocol screen, Parallax hides extreme >=10x sell-heavy rows and known <70/100 caution wallets by default before copy-bot export, leaving ${watchlistExportCount} ready-to-copy candidates.`,
+      question: `Why does Watchlist show ${watchlistScreenedCount} screened vs ${watchlistExportCount} filtered export candidates?`,
+      answer: `Out of ${watchlistScreenedCount} RPC-verified Watchlist candidates surviving the initial meme/protocol screen, Parallax hides extreme >=10x sell-heavy rows and known <70/100 caution wallets by default, leaving ${watchlistExportCount} candidates matching active filters (Run Pre-Copy Check before copying; GMGN/Axiom JSON exports top 50).`,
     },
   ];
 
@@ -141,7 +141,7 @@ export function OverviewCommercialSections({
               Replay real copy delay
             </h3>
             <p className="text-xs text-[#474F66] leading-relaxed">
-              Leaderboards assume instant fills. Parallax replays each unique swap against CoinGecko 1m pool candles at +10s, +30s, +60s, and +3m so fast bots and entry spikes fail before you risk capital.
+              Leaderboards report source-wallet PnL; a follower enters later and gets a different fill. Parallax replays each unique swap against CoinGecko 1m pool candles at +10s, +30s, +60s, and +3m so fast bots and entry spikes fail before you risk capital.
             </p>
           </div>
 
