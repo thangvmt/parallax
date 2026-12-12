@@ -386,31 +386,71 @@ export function analyzeCalibration({
     }
   }
 
-  const modeledByEventId = new Map();
-  const c0VolExLeaderByEventId = new Map();
-  const activePoolCounts = new Map();
-  const activeDexes = new Set();
+  const manifestPools = Array.isArray(manifest?.pools) ? manifest.pools : [];
+  const manifestPoolByAddr = new Map(manifestPools.map((p) => [p.poolAddress, p]));
+
+  const postAuditFilter = {
+    missingPool: 0,
+    unlistedPool: 0,
+    wrongMint: 0,
+    missingCandle: 0,
+    priceScaleExcluded: 0,
+  };
+
+  let minBlockTime = Infinity;
+  let maxBlockTime = -Infinity;
+  let poolStreamEvents = 0;
+  let watchlistEvents = 0;
+  const alignedEvents = [];
 
   for (const ev of swapEvents) {
-    if (typeof ev.poolAddress === "string" && ev.poolAddress.length > 0) {
-      activePoolCounts.set(ev.poolAddress, (activePoolCounts.get(ev.poolAddress) || 0) + 1);
+    if (typeof ev.blockTime === "number" && Number.isFinite(ev.blockTime)) {
+      if (ev.blockTime < minBlockTime) minBlockTime = ev.blockTime;
+      if (ev.blockTime > maxBlockTime) maxBlockTime = ev.blockTime;
     }
-    if (typeof ev.dex === "string" && ev.dex.length > 0 && ev.dex !== "unknown") {
-      activeDexes.add(ev.dex);
-    }
-    if (!ev.poolAddress) continue;
+    if (ev.source === "watchlist") watchlistEvents += 1;
+    else poolStreamEvents += 1;
 
+    if (typeof ev.poolAddress !== "string" || ev.poolAddress.length === 0) {
+      postAuditFilter.missingPool += 1;
+      continue;
+    }
+    const manifestPool = manifestPoolByAddr.get(ev.poolAddress);
+    if (!manifestPool) {
+      postAuditFilter.unlistedPool += 1;
+      continue;
+    }
+    if (manifestPool.baseMint && ev.baseMint && ev.baseMint !== manifestPool.baseMint) {
+      postAuditFilter.wrongMint += 1;
+      continue;
+    }
+    alignedEvents.push(ev);
+  }
+
+  const modeledByEventId = new Map();
+  const c0VolExLeaderByEventId = new Map();
+
+  for (const ev of alignedEvents) {
     const candleMap = candleMapsByPool.get(ev.poolAddress);
-    if (!candleMap || candleMap.size === 0) continue;
+    if (!candleMap || candleMap.size === 0) {
+      postAuditFilter.missingCandle += 1;
+      continue;
+    }
 
     const basePriceUsd =
       ev.quoteAsset === "SOL"
         ? Number(ev.leaderFillPrice) * Number(ev.solUsdAtEvent)
         : Number(ev.leaderFillPrice);
-    if (!Number.isFinite(basePriceUsd) || basePriceUsd <= 0) continue;
+    if (!Number.isFinite(basePriceUsd) || basePriceUsd <= 0) {
+      postAuditFilter.priceScaleExcluded += 1;
+      continue;
+    }
 
     const ohlcvWindow = forensics.findOhlcvWindow(candleMap, ev.blockTime);
-    if (!ohlcvWindow) continue;
+    if (!ohlcvWindow) {
+      postAuditFilter.missingCandle += 1;
+      continue;
+    }
 
     const secIntoMinute = ((Number(ev.blockTime) % 60) + 60) % 60;
     const modeled = forensics.computeDelayedTradeOutcome(
@@ -419,6 +459,10 @@ export function analyzeCalibration({
       secIntoMinute,
       ohlcvWindow
     );
+    if (modeled.matchMode !== "ohlcv_1m") {
+      postAuditFilter.priceScaleExcluded += 1;
+      continue;
+    }
     modeledByEventId.set(ev.signature, modeled);
 
     const c0VolUsd = Number(ohlcvWindow.c0?.[5]);
@@ -428,17 +472,35 @@ export function analyzeCalibration({
     }
   }
 
+  // Count pool/DEX coverage strictly across valid paired +30s / $100 events
+  const activePoolCounts = new Map();
+  const activeDexes = new Set();
+  for (const ev of alignedEvents) {
+    const modeled = modeledByEventId.get(ev.signature);
+    const modeled30 = modeled?.dragBpsBySec?.[30];
+    if (typeof modeled30 !== "number" || !Number.isFinite(modeled30)) continue;
+    const q30 = Array.isArray(ev.quotes)
+      ? ev.quotes.find((q) => q.horizonSec === 30 && q.sizeUsd === 100)
+      : null;
+    if (!q30 || q30.status !== "ok" || typeof q30.realizedDragBps !== "number") continue;
+
+    activePoolCounts.set(ev.poolAddress, (activePoolCounts.get(ev.poolAddress) || 0) + 1);
+    const poolDex = manifestPoolByAddr.get(ev.poolAddress)?.dex || ev.dex;
+    if (typeof poolDex === "string" && poolDex.length > 0 && poolDex !== "unknown") {
+      activeDexes.add(poolDex);
+    }
+  }
+
   const horizons = Array.isArray(manifest?.horizonsSec) ? manifest.horizonsSec : [10, 30, 60];
   const sizes = Array.isArray(manifest?.sizesUsd) ? manifest.sizesUsd : [100, 25, 1000];
 
   const matrix = {};
   for (const h of horizons) {
     for (const s of sizes) {
-      matrix[`${h}s_${s}usd`] = computeSliceMetrics(swapEvents, modeledByEventId, h, s);
+      matrix[`${h}s_${s}usd`] = computeSliceMetrics(alignedEvents, modeledByEventId, h, s);
     }
   }
 
-  const manifestPools = Array.isArray(manifest?.pools) ? manifest.pools : [];
   const deadPools = manifestPools
     .filter((p) => !activePoolCounts.has(p.poolAddress))
     .map((p) => ({
@@ -455,6 +517,16 @@ export function analyzeCalibration({
   const isFull = paired30s100 >= 80 && activePoolCount >= 8 && activeDexCount >= 3;
   const qualification = isFull ? "full" : "pilot";
   const label = isFull ? "Empirical Mainnet Check" : "Pilot Empirical Sample";
+  const sessionStartedAt = Number.isFinite(minBlockTime)
+    ? new Date(minBlockTime * 1000).toISOString()
+    : null;
+  const sessionEndedAt = Number.isFinite(maxBlockTime)
+    ? new Date(maxBlockTime * 1000).toISOString()
+    : null;
+  const sessionDurationHours =
+    Number.isFinite(minBlockTime) && Number.isFinite(maxBlockTime)
+      ? round1((maxBlockTime - minBlockTime) / 3600)
+      : 0;
 
   return {
     version: VERIFIER_VERSION,
@@ -476,8 +548,15 @@ export function analyzeCalibration({
     },
     collection: {
       swapEvents: swapEvents.length,
+      alignedPoolMintEvents: alignedEvents.length,
+      poolStreamEvents,
+      watchlistEvents,
+      sessionStartedAt,
+      sessionEndedAt,
+      sessionDurationHours,
       exclusionCount,
       exclusionsByReason,
+      postAuditFilter,
       wsGapCount,
       manifestPoolCount: manifestPools.length,
       activePoolCount,
@@ -491,10 +570,10 @@ export function analyzeCalibration({
     },
     matrix,
     sizeGateConfusion: {
-      usd1000At30s: computeSizeGateConfusion(swapEvents, c0VolExLeaderByEventId, forensics, [1000]),
-      usd25At30s: computeSizeGateConfusion(swapEvents, c0VolExLeaderByEventId, forensics, [25]),
+      usd1000At30s: computeSizeGateConfusion(alignedEvents, c0VolExLeaderByEventId, forensics, [1000]),
+      usd25At30s: computeSizeGateConfusion(alignedEvents, c0VolExLeaderByEventId, forensics, [25]),
       combined25And1000At30s: computeSizeGateConfusion(
-        swapEvents,
+        alignedEvents,
         c0VolExLeaderByEventId,
         forensics,
         [25, 1000]
@@ -504,8 +583,9 @@ export function analyzeCalibration({
 }
 
 function canonicalForDrift(report) {
-  const { generatedAt: _ignored, ...rest } = report;
-  return JSON.stringify(rest, null, 2);
+  const copy = { ...report };
+  delete copy.generatedAt;
+  return JSON.stringify(copy, null, 2);
 }
 
 function parseArgs(argv) {

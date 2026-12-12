@@ -1802,4 +1802,9 @@ test("simulate hardening: SSRF Jupiter swap URL validation, SPL Token u64 offset
   assert.equal(classified.logExcerpt.length, 3);
   assert.equal(classified.logExcerpt[0].includes(bigBlob), false);
   assert.equal(classified.logExcerpt[0].includes("[redacted]"), true);
+
+  // undefined err MUST never be classified as PASS
+  const missingErr = simulate.classifySimulationOutcome(undefined, []);
+  assert.equal(missingErr.verdict, "NOT_SIMULATED");
+  assert.equal(missingErr.reason, "INCOMPLETE_RPC_RESPONSE");
 });

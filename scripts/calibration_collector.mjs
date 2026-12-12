@@ -72,11 +72,6 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-function loadAltMapFromRaw(existingPath) {
-  // Stateless ALT resolution uses getAddressLookupTable on demand when v0 txs require it.
-  void existingPath;
-}
-
 const OPTS = parseArgs(process.argv.slice(2));
 const FILE_ENV = readEnvFile();
 const RPC_HTTP_URL =
@@ -125,7 +120,6 @@ const WALLET_COOLDOWN_MS = OPTS.dryRun
 
 const poolsByAddr = new Map(manifest.pools.map((p, idx) => [p.poolAddress, { ...p, idx }]));
 const poolsByBaseMint = new Map(manifest.pools.map((p) => [p.baseMint, p]));
-const walletsByAddr = new Map(manifest.watchlistWallets.map((w) => [w.address, w]));
 
 const startedAtMs = Date.now();
 const lastAcceptedPoolAt = new Map();
@@ -134,7 +128,6 @@ const inFlightTargets = new Set();
 const lastAttemptTargetAt = new Map();
 const seenSignatures = new Set();
 let rpcPendingCount = 0;
-const altCache = new Map();
 
 // Stagger initial pool acceptance slightly only in live mode so pools don't burst at T0
 if (!OPTS.dryRun) {

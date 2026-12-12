@@ -125,8 +125,27 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // Zero-upstream-budget fast path when Parallax 10% flow size gate blocks guarded mode
-  if (mode === "guarded" && medianPoolFlowUsd1m !== null) {
+  // Zero-upstream-budget fast paths for guarded mode: missing flow or blocked size gate
+  if (mode === "guarded") {
+    if (medianPoolFlowUsd1m === null) {
+      const missingFlow = await simulateGuardedSwap({
+        mint,
+        sizeUsd,
+        slippageBps,
+        medianPoolFlowUsd1m: null,
+        mode,
+        payerAddress,
+      });
+      return noStoreJson({
+        simulation: missingFlow,
+        xray: {
+          label: "Parallax 10% Pool-Flow Guard (Flow Data Required)",
+          upstreamCalls: 0,
+          coingeckoCalls: 0,
+          cacheHit: false,
+        },
+      });
+    }
     const cap = evaluateCopySizeCapacity(sizeUsd, medianPoolFlowUsd1m, 1);
     if (cap.status !== "ok" && cap.status !== "unavailable") {
       const blocked = await simulateGuardedSwap({
@@ -172,7 +191,12 @@ export async function POST(request: NextRequest) {
       return rateLimitResponse(budget.resetSec);
     }
 
-    const cacheKey = `${mint}:${Math.round(sizeUsd * 100)}:${slippageBps}:${mode}:${payerAddress ?? "none"}`;
+    const amountRaw = String(Math.max(1, Math.round(sizeUsd * 1_000_000)));
+    const flowKey =
+      medianPoolFlowUsd1m !== null
+        ? String(Math.round(medianPoolFlowUsd1m * 100))
+        : "none";
+    const cacheKey = `${mint}:${amountRaw}:${slippageBps}:${mode}:${flowKey}:${payerAddress ?? "none"}`;
     let executedLive = false;
     const simulation = await getSimulateCache().getOrRun(cacheKey, async () => {
       executedLive = true;
@@ -210,10 +234,8 @@ export async function POST(request: NextRequest) {
         cacheHit,
       },
     });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to run execution simulation.";
-    return noStoreJson({ error: message }, 502);
+  } catch {
+    return noStoreJson({ error: "Failed to run execution simulation." }, 502);
   } finally {
     releaseSlot();
     await recordUsageMetric(request, {

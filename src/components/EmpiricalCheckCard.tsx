@@ -45,8 +45,17 @@ export function EmpiricalCheckCard({
   const s100 = report.primary.horizon30s_100usd;
   const s1000 = report.primary.horizon30s_1000usd;
   const gate1000 = report.sizeGateConfusion.usd1000At30s;
+  const gate25 = report.sizeGateConfusion.usd25At30s;
   const planShort = report.chain.planSha256.slice(0, 8);
   const headShort = report.chain.headHash.slice(0, 8);
+
+  const g1kFlagged = gate1000.tp + gate1000.fp;
+  const g1kFailures = gate1000.tp + gate1000.fn;
+  const g1kGood = gate1000.fp + gate1000.tn;
+
+  const g25Flagged = gate25.tp + gate25.fp;
+  const g25Failures = gate25.tp + gate25.fn;
+  const g25BaseFailRate = gate25.total > 0 ? g25Failures / gate25.total : 0;
 
   if (variant === "compact") {
     const tiles: Array<{
@@ -91,17 +100,19 @@ export function EmpiricalCheckCard({
               </span>
               <span className="text-slate-400">·</span>
               <span className="text-[#111526]">
-                {report.collection.swapEvents} Live Swaps ·{" "}
+                {report.collection.alignedPoolMintEvents}/
+                {report.collection.swapEvents} Aligned Swaps ·{" "}
                 {report.collection.activePoolCount}/
                 {report.collection.manifestPoolCount} Pools ·{" "}
-                {report.collection.activeDexCount} DEXes
+                {report.collection.activeDexCount} DEXes ·{" "}
+                {report.collection.sessionDurationHours}h Session
               </span>
             </div>
             <h2 className="text-lg font-bold tracking-tight text-[#111526]">
               Tested live against Jupiter Swap v1 quotes across 15 pools &amp; 4 DEXes
             </h2>
             <p className="text-xs text-[#474F66] leading-relaxed max-w-3xl">
-              Pre-registered Solana Mainnet audit comparing our 1m OHLCV delay model against real timed Jupiter v1 quotes (+10s / +30s / +60s). Retail sizes hold up cleanly; $1,000 clips break linear candles exactly as our 10% Pool-Flow Guard warns.
+              At +30s across {report.collection.alignedPoolMintEvents} pool-and-mint aligned Mainnet swaps (from {report.collection.swapEvents} captured in one {report.collection.sessionDurationHours}h session on Dec 12), $25 and $100 Jupiter v1 quotes stayed within modeled drag in {fmtPct(s25.conservativeCoverage)} and {fmtPct(s100.conservativeCoverage)} of swaps; misses carry a tail (P90 {fmtBps(s25.underestimateP90Bps)} and {fmtBps(s100.underestimateP90Bps)}). $1,000 clips drop to {fmtPct(s1000.conservativeCoverage)} (P90 {fmtBps(s1000.underestimateP90Bps)}).
             </p>
           </div>
 
@@ -142,25 +153,19 @@ export function EmpiricalCheckCard({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4E7F0] bg-[#F8F9FB] px-3.5 py-2.5 text-[11px] text-slate-600">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 shrink-0 text-[#4F5BFF]" />
+          <div className="flex items-start gap-2">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-[#4F5BFF] mt-0.5" />
             <span>
               <strong className="text-[#111526]">
-                10% Pool-Flow Guard ($1,000 at +30s):
+                10% Pool-Flow Guard (+30s, failure = no_route or &gt;150 bps):
               </strong>{" "}
-              <strong className="font-mono text-emerald-700">
-                {fmtPct(gate1000.recall)} recall
-              </strong>{" "}
-              ({gate1000.tp} of {gate1000.tp + gate1000.fn} high-drag / no-route caught, FN={gate1000.fn}).{" "}
-              <span className="text-slate-500">
-                Precision {fmtPct(gate1000.precision)} (FP={gate1000.fp} when Jupiter routes via external pools; use Mainnet RPC Simulate in Wallet Audit to test $1,000).
-              </span>
+              in this sample $1,000 exceeded 10% of the event minute&apos;s flow (ex-leader) in {g1kFlagged} of {gate1000.total} swaps, blocking almost every $1,000 clip ({gate1000.tp}/{g1kFailures} failures caught, precision {fmtPct(gate1000.precision)}; {gate1000.fp}/{g1kGood} sub-150bps fills also blocked). At $25 it flagged {g25Flagged} of {gate25.total} (precision {fmtPct(gate25.precision)} vs {fmtPct(g25BaseFailRate)} base rate). Read it as a blunt size cap on a retrospective single-minute proxy, not a fill predictor or Wallet Audit&apos;s multi-bucket median.
             </span>
           </div>
           <div className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-500">
             <Lock className="h-3 w-3 text-[#4F5BFF]" />
             <span>
-              SHA-256 {planShort} -&gt; {headShort} · {report.chain.verifiedRecords} records · 0 ws_gap
+              Tamper-evident SHA-256 {planShort} -&gt; {headShort} · {report.chain.verifiedRecords} rows · 0 ws_gap
             </span>
           </div>
         </div>
@@ -183,18 +188,18 @@ export function EmpiricalCheckCard({
             </span>
           </div>
           <h2 className="text-lg font-extrabold text-[#111526]">
-            3b. Pre-Registered Empirical Mainnet Check (120 Live Swaps vs Jupiter Swap v1)
+            3b. Pre-Registered Empirical Mainnet Check ({report.collection.alignedPoolMintEvents} Aligned Swaps vs Jupiter Swap v1)
           </h2>
           <p className="text-xs text-slate-600 leading-relaxed max-w-3xl">
-            Locked manifest across{" "}
+            Collected in one {report.collection.sessionDurationHours}h session on Dec 12 (08:08-14:35 UTC; {report.collection.poolStreamEvents} regular pool swaps across 15 pools + {report.collection.watchlistEvents} Watchlist swaps = {report.collection.swapEvents} captured candidates; post-audit filter aligned {report.collection.alignedPoolMintEvents} matching both manifest pool and base mint across{" "}
             <strong className="text-[#111526]">
               {report.collection.activePoolCount}/{report.collection.manifestPoolCount} pools
             </strong>{" "}
             and{" "}
             <strong className="text-[#111526]">
               {report.collection.activeDexCount} DEXes
-            </strong>{" "}
-            (0 dead pools, 0 ws_gap, 0 LLM tokens). Timed Jupiter v1 quotes ran live without retries; CoinGecko 1m OHLCV candles were pulled post-hoc (15 calls total) and replayed via exported{" "}
+            </strong>
+            , 0 ws_gap, 0 LLM tokens). CoinGecko 1m OHLCV candles were pulled post-hoc (15 calls) and replayed via exported{" "}
             <code className="font-mono">computeDelayedTradeOutcome</code>.
           </p>
         </div>
@@ -275,7 +280,7 @@ export function EmpiricalCheckCard({
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-xl border border-[#E4E7F0] bg-[#F8F9FB] p-4 space-y-2">
           <p className="text-xs font-bold text-[#111526]">
-            10% Pool-Flow Guard vs Realized +30s Failure (no_route or &gt;150 bps)
+            10% Event-Minute Flow Proxy vs Realized +30s Failure (no_route or &gt;150 bps)
           </p>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-[11px]">
@@ -300,7 +305,7 @@ export function EmpiricalCheckCard({
                     <td className="py-1.5 pr-2">
                       {item.row.tp} / {item.row.fp} / {item.row.tn} / {item.row.fn}
                     </td>
-                    <td className="py-1.5 pr-2 font-bold text-emerald-700">
+                    <td className="py-1.5 pr-2 font-bold text-[#111526]">
                       {fmtPct(item.row.recall)}
                     </td>
                     <td className="py-1.5 pr-2 text-slate-600">
@@ -312,36 +317,35 @@ export function EmpiricalCheckCard({
             </table>
           </div>
           <p className="text-[11px] text-slate-600 leading-relaxed">
-            Honest interpretation: the 10% single-pool 1m flow rule acts as a{" "}
-            <strong>high-recall safety guardrail</strong> ({fmtPct(gate1000.recall)} recall on $1,000 orders; FN={gate1000.fn}), while aggregator splits create conservative false positives (FP={gate1000.fp}) that users can inspect via live Mainnet RPC simulation.
+            Blunt size cap vs fill predictor: in this retrospective test using the single event minute&apos;s flow (not Wallet Audit&apos;s multi-bucket median), $1,000 exceeded 10% flow in {g1kFlagged} of {gate1000.total} swaps ({gate1000.tp}/{g1kFailures} failures caught; precision {fmtPct(gate1000.precision)} vs {fmtPct(g1kFailures / Math.max(1, gate1000.total))} base failure rate). At $25 it flagged {g25Flagged} of {gate25.total} (precision {fmtPct(gate25.precision)} vs {fmtPct(g25BaseFailRate)} base rate).
           </p>
         </div>
 
         <div className="rounded-xl border border-[#E4E7F0] bg-[#F8F9FB] p-4 space-y-2 text-xs text-slate-600">
           <p className="font-bold text-[#111526]">
-            Pre-Registered Exclusions &amp; Data Integrity ({report.collection.exclusionCount} Filtered Out)
+            Exclusions (fixed in code before T0) &amp; Post-Audit Alignment ({report.collection.exclusionCount} Collector + {report.collection.postAuditFilter.wrongMint + report.collection.postAuditFilter.missingPool + report.collection.postAuditFilter.missingCandle} Verifier)
           </p>
           <ul className="space-y-1 text-[11px] leading-relaxed">
             <li>
-              • <code className="font-mono font-semibold">zero_delta</code>:{" "}
-              {report.collection.exclusionsByReason.zero_delta ?? 0} txs (internal pool/aggregator routing without net trader swap delta)
+              • Collector (<code className="font-mono font-semibold">zero_delta</code>):{" "}
+              {report.collection.exclusionsByReason.zero_delta ?? 0} txs (routing without net trader swap delta)
             </li>
             <li>
-              • <code className="font-mono font-semibold">wallet_not_fee_payer</code>:{" "}
+              • Collector (<code className="font-mono font-semibold">wallet_not_fee_payer</code>):{" "}
               {report.collection.exclusionsByReason.wallet_not_fee_payer ?? 0} txs (watched signer absent as tx fee payer)
             </li>
             <li>
-              • <code className="font-mono font-semibold">multi_token_swap</code>:{" "}
-              {report.collection.exclusionsByReason.multi_token_swap ?? 0} txs (multi-mint hops beyond clean 2-leg quote benchmark)
+              • Collector (<code className="font-mono font-semibold">multi_token_swap</code> / <code className="font-mono font-semibold">known_operator</code>):{" "}
+              {(report.collection.exclusionsByReason.multi_token_swap ?? 0) + (report.collection.exclusionsByReason.known_operator ?? 0)} txs
             </li>
             <li>
-              • <code className="font-mono font-semibold">known_operator</code>:{" "}
-              {report.collection.exclusionsByReason.known_operator ?? 0} txs (filtered relayer/bot operators)
+              • Post-audit pool+mint check: excluded{" "}
+              <code className="font-mono">{report.collection.postAuditFilter.wrongMint}</code> wrong-mint pool swaps and{" "}
+              <code className="font-mono">{report.collection.postAuditFilter.missingPool}</code> Watchlist swaps lacking pool attribution before both model replay and flow checks, plus{" "}
+              <code className="font-mono">{report.collection.postAuditFilter.missingCandle}</code> swaps with empty 1m candles (leaving {s100.pairedCount} +30s/$100 pairs).
             </li>
             <li>
-              • Empty 1m CoinGecko intervals on quiet minutes account for all{" "}
-              <code className="font-mono">{s100.missingOhlcvCount}</code> (+30s) and{" "}
-              <code className="font-mono">{report.matrix["60s_100usd"]?.missingOhlcvCount ?? 0}</code> (+60s) unmodeled slots (fail-closed, never backfilled).
+              • Tamper-evident hash chain: log rows are SHA-256 linked from plan root to head hash (<code className="font-mono">{report.chain.verifiedRecords}</code> records); leader tx signatures verify on-chain, while historical Jupiter quotes are unreplayable snapshots.
             </li>
           </ul>
         </div>

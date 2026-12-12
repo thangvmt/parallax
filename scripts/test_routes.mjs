@@ -3029,6 +3029,32 @@ test("POST /api/simulate enforces size-gate-first 0-fetch, decodes Token-2022 AT
             { status: 200, headers: { "content-type": "application/json" } }
           );
         }
+        if (simOutcomeMode === "emptyValue") {
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 2,
+              result: {
+                context: {},
+                value: {},
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (simOutcomeMode === "rpcErrSentinel") {
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 2,
+              error: {
+                code: -32002,
+                message: `Transaction simulation failed on ${RAW_TX_SENTINEL}`,
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
         return new Response(
           JSON.stringify({
             jsonrpc: "2.0",
@@ -3052,6 +3078,22 @@ test("POST /api/simulate enforces size-gate-first 0-fetch, decodes Token-2022 AT
 
   try {
     simulateLib.resetSimulateCacheForTests();
+
+    // 0. Guarded mode WITHOUT flow => NOT_SIMULATED (FLOW_DATA_REQUIRED) with 0 upstream fetches
+    const missingFlowRes = await simulateRoute.POST(
+      makePostReq(
+        "https://parallax.tatthang.io/api/simulate",
+        { mint: MINT, sizeUsd: 25, mode: "guarded", payerAddress: PAYER },
+        "203.0.113.241"
+      )
+    );
+    assert.equal(missingFlowRes.status, 200);
+    const missingFlowJson = await missingFlowRes.json();
+    assert.equal(missingFlowJson.simulation.verdict, "NOT_SIMULATED");
+    assert.equal(missingFlowJson.simulation.reason, "FLOW_DATA_REQUIRED");
+    assert.equal(missingFlowJson.simulation.flowSource, "missing");
+    assert.equal(missingFlowJson.simulation.upstreamCalls, 0);
+    assert.equal(fetchCalls, 0);
 
     // 1. Guarded mode on $1,000 when 1m pool flow is $350 => BLOCKED_BY_SIZE_GATE with 0 fetches
     const blockedRes = await simulateRoute.POST(
@@ -3111,11 +3153,64 @@ test("POST /api/simulate enforces size-gate-first 0-fetch, decodes Token-2022 AT
     const unfundedRes = await simulateLib.simulateGuardedSwap({
       mint: MINT,
       sizeUsd: 25,
+      medianPoolFlowUsd1m: 350,
       payerAddress: PAYER,
     });
     assert.equal(unfundedRes.verdict, "NOT_SIMULATED");
     assert.equal(unfundedRes.reason, "UNFUNDED_PAYER");
     assertNoSwapTxLeak(unfundedRes, RAW_TX_SENTINEL);
+
+    // 4b. Empty RPC result.value ({}) MUST NOT produce PASS => NOT_SIMULATED (INCOMPLETE_RPC_RESPONSE)
+    simOutcomeMode = "emptyValue";
+    const emptyValRes = await simulateLib.simulateGuardedSwap({
+      mint: MINT,
+      sizeUsd: 25,
+      medianPoolFlowUsd1m: 350,
+      payerAddress: PAYER,
+    });
+    assert.equal(emptyValRes.verdict, "NOT_SIMULATED");
+    assert.equal(emptyValRes.reason, "INCOMPLETE_RPC_RESPONSE");
+    assertNoSwapTxLeak(emptyValRes, RAW_TX_SENTINEL);
+
+    // 4c. Upstream RPC error containing RAW_TX_SENTINEL MUST NOT reflect sentinel anywhere in body
+    simOutcomeMode = "rpcErrSentinel";
+    const errSentinelRes = await simulateLib.simulateGuardedSwap({
+      mint: MINT,
+      sizeUsd: 25,
+      medianPoolFlowUsd1m: 350,
+      payerAddress: PAYER,
+    });
+    assert.equal(errSentinelRes.verdict, "NOT_SIMULATED");
+    assert.equal(errSentinelRes.reason, "RPC_ERROR");
+    assertNoSwapTxLeak(errSentinelRes, RAW_TX_SENTINEL);
+
+    // 4d. Cache isolation across distinct medianPoolFlowUsd1m values (unavailable vs exceeds)
+    simOutcomeMode = "pass";
+    simulateLib.resetSimulateCacheForTests();
+    const sNoFlowRes = await simulateRoute.POST(
+      makePostReq(
+        "https://parallax.tatthang.io/api/simulate",
+        { mint: MINT, sizeUsd: 500, mode: "stress_compare", payerAddress: PAYER },
+        "203.0.113.244"
+      )
+    );
+    assert.equal(sNoFlowRes.status, 200);
+    const sNoFlowJson = await sNoFlowRes.json();
+    assert.equal(sNoFlowJson.simulation.sizeGateStatus, "unavailable");
+    assert.equal(sNoFlowJson.simulation.flowSource, "missing");
+
+    const sWithFlowRes = await simulateRoute.POST(
+      makePostReq(
+        "https://parallax.tatthang.io/api/simulate",
+        { mint: MINT, sizeUsd: 500, medianPoolFlowUsd1m: 350, mode: "stress_compare", payerAddress: PAYER },
+        "203.0.113.244"
+      )
+    );
+    assert.equal(sWithFlowRes.status, 200);
+    const sWithFlowJson = await sWithFlowRes.json();
+    assert.equal(sWithFlowJson.simulation.sizeGateStatus, "exceeds");
+    assert.equal(sWithFlowJson.simulation.flowSource, "client_supplied");
+    assert.equal(sWithFlowJson.xray.cacheHit, false);
 
     // 5. Cross-origin => 403 (with VERCEL=1)
     const prevVercel = process.env.VERCEL;

@@ -59,8 +59,21 @@ export interface EmpiricalCalibrationReport {
   };
   collection: {
     swapEvents: number;
+    alignedPoolMintEvents: number;
+    poolStreamEvents: number;
+    watchlistEvents: number;
+    sessionStartedAt: string | null;
+    sessionEndedAt: string | null;
+    sessionDurationHours: number;
     exclusionCount: number;
     exclusionsByReason: Record<string, number>;
+    postAuditFilter: {
+      missingPool: number;
+      unlistedPool: number;
+      wrongMint: number;
+      missingCandle: number;
+      priceScaleExcluded: number;
+    };
     wsGapCount: number;
     manifestPoolCount: number;
     activePoolCount: number;

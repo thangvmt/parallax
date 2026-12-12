@@ -62,6 +62,7 @@ export interface GuardedSwapSimulationResult {
   capacityAssessment: CopySizeCapacityAssessment | null;
   sizeGateStatus: CopySizeCapacityAssessment["status"];
   sizeGateBypassedForStressTest: boolean;
+  flowSource: "client_supplied" | "missing";
   upstreamCalls: number;
   readOnly: true;
   nothingSigned: true;
@@ -124,7 +125,7 @@ function sanitizeSimulationLogs(logs: unknown): string[] {
   const clean = logs
     .filter((line): line is string => typeof line === "string")
     .map((line) =>
-      line.replace(/[A-Za-z0-9+/=]{64,}/g, "[redacted]").trim()
+      line.replace(/[A-Za-z0-9+/=_-]{44,}/g, "[redacted]").trim()
     )
     .filter((line) => line.length > 0);
 
@@ -167,12 +168,21 @@ export function classifySimulationOutcome(
   logExcerpt: string[];
 } {
   const logExcerpt = sanitizeSimulationLogs(logs);
-  if (err === null || err === undefined) {
+  if (err === null) {
     return {
       verdict: "PASS",
       reason: null,
       errorCode: null,
       errorLabel: null,
+      logExcerpt,
+    };
+  }
+  if (err === undefined) {
+    return {
+      verdict: "NOT_SIMULATED",
+      reason: "INCOMPLETE_RPC_RESPONSE",
+      errorCode: "INCOMPLETE_RPC_RESPONSE",
+      errorLabel: "Solana RPC omitted simulation err field",
       logExcerpt,
     };
   }
@@ -282,6 +292,9 @@ export async function simulateGuardedSwap(
     typeof params.medianPoolFlowUsd1m === "number" &&
     Number.isFinite(params.medianPoolFlowUsd1m) &&
     params.medianPoolFlowUsd1m >= 0;
+  const flowSource: "client_supplied" | "missing" = hasFlow
+    ? "client_supplied"
+    : "missing";
   const capacityAssessment = hasFlow
     ? evaluateCopySizeCapacity(sizeUsd, params.medianPoolFlowUsd1m, 1)
     : null;
@@ -293,37 +306,69 @@ export async function simulateGuardedSwap(
   const sizeGateBypassedForStressTest =
     mode === "stress_compare" && isGateBlocking;
 
+  let upstreamCalls = 0;
+  let quotedOutAmountRaw: string | null = null;
+  let priceImpactPct: number | null = null;
+  let routeLabels: string[] = [];
+  let outputTokenProgramId: string | null = null;
+  let payerUsed: string | null = null;
+
+  const makeResult = (
+    overrides: Partial<GuardedSwapSimulationResult> &
+      Pick<GuardedSwapSimulationResult, "verdict">
+  ): GuardedSwapSimulationResult => ({
+    mint,
+    sizeUsd,
+    side: "buy",
+    slippageBps,
+    mode,
+    reason: null,
+    errorCode: null,
+    errorLabel: null,
+    logExcerpt: [],
+    slot: null,
+    unitsConsumed: null,
+    quotedOutAmountRaw,
+    simulatedInputAtaBalanceRaw: null,
+    simulatedOutputAtaBalanceRaw: null,
+    priceImpactPct,
+    routeLabels,
+    outputTokenProgramId,
+    payerUsed,
+    capacityAssessment,
+    sizeGateStatus,
+    sizeGateBypassedForStressTest,
+    flowSource,
+    upstreamCalls,
+    readOnly: true,
+    nothingSigned: true,
+    ...overrides,
+  });
+
+  // Enforce missing-flow fail-closed guard BEFORE making any external call in guarded mode
+  if (mode === "guarded" && !hasFlow) {
+    return makeResult({
+      verdict: "NOT_SIMULATED",
+      reason: "FLOW_DATA_REQUIRED",
+      errorCode: "FLOW_DATA_REQUIRED",
+      errorLabel:
+        "Guarded mode requires client-supplied 1m pool flow; use stress_compare to bypass the size gate",
+      sizeGateBypassedForStressTest: false,
+      upstreamCalls: 0,
+    });
+  }
+
   // Enforce Parallax 10% flow size gate strictly BEFORE making any external call
   if (mode === "guarded" && isGateBlocking) {
-    return {
-      mint,
-      sizeUsd,
-      side: "buy",
-      slippageBps,
-      mode,
+    return makeResult({
       verdict: "BLOCKED_BY_SIZE_GATE",
       reason: "EXCEEDS_10PCT_POOL_FLOW",
-      errorCode: null,
       errorLabel:
         capacityAssessment?.headline ??
         "Order size exceeds 10% sampled 1m pool flow threshold",
-      logExcerpt: [],
-      slot: null,
-      unitsConsumed: null,
-      quotedOutAmountRaw: null,
-      simulatedInputAtaBalanceRaw: null,
-      simulatedOutputAtaBalanceRaw: null,
-      priceImpactPct: null,
-      routeLabels: [],
-      outputTokenProgramId: null,
-      payerUsed: null,
-      capacityAssessment,
-      sizeGateStatus,
       sizeGateBypassedForStressTest: false,
       upstreamCalls: 0,
-      readOnly: true,
-      nothingSigned: true,
-    };
+    });
   }
 
   const quoteBaseUrl = validateJupiterQuoteUrl(
@@ -344,8 +389,8 @@ export async function simulateGuardedSwap(
     : isValidSolanaAddress(envPayer)
       ? envPayer
       : null;
+  payerUsed = payerAddress;
 
-  let upstreamCalls = 0;
   const deadlineMs = params.deadlineMs ?? Date.now() + 11_000;
   const timeoutLeft = () => Math.max(800, deadlineMs - Date.now());
 
@@ -372,136 +417,52 @@ export async function simulateGuardedSwap(
       signal: AbortSignal.timeout(Math.min(4_000, timeoutLeft())),
     });
     if (!qRes.ok) {
-      return {
-        mint,
-        sizeUsd,
-        side: "buy",
-        slippageBps,
-        mode,
+      return makeResult({
         verdict: "NOT_SIMULATED",
         reason: "NO_ROUTE",
         errorCode: `QUOTE_HTTP_${qRes.status}`,
         errorLabel: `Jupiter quote unavailable (HTTP ${qRes.status})`,
-        logExcerpt: [],
-        slot: null,
-        unitsConsumed: null,
-        quotedOutAmountRaw: null,
-        simulatedInputAtaBalanceRaw: null,
-        simulatedOutputAtaBalanceRaw: null,
-        priceImpactPct: null,
-        routeLabels: [],
-        outputTokenProgramId: null,
-        payerUsed: payerAddress,
-        capacityAssessment,
-        sizeGateStatus,
-        sizeGateBypassedForStressTest,
-        upstreamCalls,
-        readOnly: true,
-        nothingSigned: true,
-      };
+      });
     }
     quoteJson = (await qRes.json()) as {
       outAmount?: unknown;
       priceImpactPct?: unknown;
       routePlan?: unknown;
     };
-  } catch (err) {
-    return {
-      mint,
-      sizeUsd,
-      side: "buy",
-      slippageBps,
-      mode,
+  } catch {
+    return makeResult({
       verdict: "NOT_SIMULATED",
       reason: "NO_ROUTE",
       errorCode: "QUOTE_ERROR",
-      errorLabel:
-        err instanceof Error ? err.message : "Jupiter quote request failed",
-      logExcerpt: [],
-      slot: null,
-      unitsConsumed: null,
-      quotedOutAmountRaw: null,
-      simulatedInputAtaBalanceRaw: null,
-      simulatedOutputAtaBalanceRaw: null,
-      priceImpactPct: null,
-      routeLabels: [],
-      outputTokenProgramId: null,
-      payerUsed: payerAddress,
-      capacityAssessment,
-      sizeGateStatus,
-      sizeGateBypassedForStressTest,
-      upstreamCalls,
-      readOnly: true,
-      nothingSigned: true,
-    };
+      errorLabel: "Jupiter quote request failed or timed out",
+    });
   }
 
-  const quotedOutAmountRaw =
+  quotedOutAmountRaw =
     typeof quoteJson?.outAmount === "string" && /^\d+$/.test(quoteJson.outAmount)
       ? quoteJson.outAmount
       : null;
-  const priceImpactPct = parsePriceImpactPct(quoteJson?.priceImpactPct);
-  const routeLabels = extractRouteLabels(quoteJson);
+  priceImpactPct = parsePriceImpactPct(quoteJson?.priceImpactPct);
+  routeLabels = extractRouteLabels(quoteJson);
 
   if (!quotedOutAmountRaw) {
-    return {
-      mint,
-      sizeUsd,
-      side: "buy",
-      slippageBps,
-      mode,
+    return makeResult({
       verdict: "NOT_SIMULATED",
       reason: "NO_ROUTE",
       errorCode: "NO_ROUTE",
       errorLabel: "No executable Jupiter Swap v1 route found for size",
-      logExcerpt: [],
-      slot: null,
-      unitsConsumed: null,
-      quotedOutAmountRaw: null,
-      simulatedInputAtaBalanceRaw: null,
-      simulatedOutputAtaBalanceRaw: null,
-      priceImpactPct,
-      routeLabels,
-      outputTokenProgramId: null,
-      payerUsed: payerAddress,
-      capacityAssessment,
-      sizeGateStatus,
-      sizeGateBypassedForStressTest,
-      upstreamCalls,
-      readOnly: true,
-      nothingSigned: true,
-    };
+    });
   }
 
   if (!payerAddress) {
-    return {
-      mint,
-      sizeUsd,
-      side: "buy",
-      slippageBps,
-      mode,
+    return makeResult({
       verdict: "NOT_SIMULATED",
       reason: "NO_PAYER_ADDRESS",
       errorCode: "NO_PAYER_ADDRESS",
       errorLabel:
         "Quote fetched; connect a read-only wallet or provide a payer public address to run simulateTransaction",
-      logExcerpt: [],
-      slot: null,
-      unitsConsumed: null,
-      quotedOutAmountRaw,
-      simulatedInputAtaBalanceRaw: null,
-      simulatedOutputAtaBalanceRaw: null,
-      priceImpactPct,
-      routeLabels,
-      outputTokenProgramId: null,
       payerUsed: null,
-      capacityAssessment,
-      sizeGateStatus,
-      sizeGateBypassedForStressTest,
-      upstreamCalls,
-      readOnly: true,
-      nothingSigned: true,
-    };
+    });
   }
 
   // 2. Build unsigned swap transaction strictly server-side (NEVER return bytes to client)
@@ -526,33 +487,12 @@ export async function simulateGuardedSwap(
       signal: AbortSignal.timeout(Math.min(4_500, timeoutLeft())),
     });
     if (!swapRes.ok) {
-      return {
-        mint,
-        sizeUsd,
-        side: "buy",
-        slippageBps,
-        mode,
+      return makeResult({
         verdict: "NOT_SIMULATED",
         reason: "SWAP_BUILD_ERROR",
         errorCode: `SWAP_HTTP_${swapRes.status}`,
         errorLabel: `Jupiter /swap/v1/swap build failed (HTTP ${swapRes.status})`,
-        logExcerpt: [],
-        slot: null,
-        unitsConsumed: null,
-        quotedOutAmountRaw,
-        simulatedInputAtaBalanceRaw: null,
-        simulatedOutputAtaBalanceRaw: null,
-        priceImpactPct,
-        routeLabels,
-        outputTokenProgramId: null,
-        payerUsed: payerAddress,
-        capacityAssessment,
-        sizeGateStatus,
-        sizeGateBypassedForStressTest,
-        upstreamCalls,
-        readOnly: true,
-        nothingSigned: true,
-      };
+      });
     }
     const swapJson = (await swapRes.json()) as { swapTransaction?: unknown };
     rawSwapTx =
@@ -560,69 +500,26 @@ export async function simulateGuardedSwap(
       swapJson.swapTransaction.length > 20
         ? swapJson.swapTransaction
         : null;
-  } catch (err) {
-    return {
-      mint,
-      sizeUsd,
-      side: "buy",
-      slippageBps,
-      mode,
+  } catch {
+    return makeResult({
       verdict: "NOT_SIMULATED",
       reason: "SWAP_BUILD_ERROR",
       errorCode: "SWAP_BUILD_ERROR",
-      errorLabel:
-        err instanceof Error ? err.message : "Jupiter swap builder failed",
-      logExcerpt: [],
-      slot: null,
-      unitsConsumed: null,
-      quotedOutAmountRaw,
-      simulatedInputAtaBalanceRaw: null,
-      simulatedOutputAtaBalanceRaw: null,
-      priceImpactPct,
-      routeLabels,
-      outputTokenProgramId: null,
-      payerUsed: payerAddress,
-      capacityAssessment,
-      sizeGateStatus,
-      sizeGateBypassedForStressTest,
-      upstreamCalls,
-      readOnly: true,
-      nothingSigned: true,
-    };
+      errorLabel: "Jupiter unsigned swap builder failed or timed out",
+    });
   }
 
   if (!rawSwapTx) {
-    return {
-      mint,
-      sizeUsd,
-      side: "buy",
-      slippageBps,
-      mode,
+    return makeResult({
       verdict: "NOT_SIMULATED",
       reason: "SWAP_BUILD_ERROR",
       errorCode: "MISSING_UNSIGNED_TX",
       errorLabel: "Jupiter /swap/v1/swap did not return a serialized tx",
-      logExcerpt: [],
-      slot: null,
-      unitsConsumed: null,
-      quotedOutAmountRaw,
-      simulatedInputAtaBalanceRaw: null,
-      simulatedOutputAtaBalanceRaw: null,
-      priceImpactPct,
-      routeLabels,
-      outputTokenProgramId: null,
-      payerUsed: payerAddress,
-      capacityAssessment,
-      sizeGateStatus,
-      sizeGateBypassedForStressTest,
-      upstreamCalls,
-      readOnly: true,
-      nothingSigned: true,
-    };
+    });
   }
 
   // 3. Detect output mint Token Program (SPL Token vs Token-2022) and derive ATAs
-  let outputTokenProgramId = TOKEN_PROGRAM_ID;
+  outputTokenProgramId = TOKEN_PROGRAM_ID;
   try {
     upstreamCalls += 1;
     const mintInfoRes = await fetchImpl(rpcUrl, {
@@ -675,7 +572,7 @@ export async function simulateGuardedSwap(
     result?: {
       context?: { slot?: number };
       value?: {
-        err: unknown;
+        err?: unknown;
         logs?: unknown;
         unitsConsumed?: number;
         accounts?: Array<{ data?: [string, string] | null } | null>;
@@ -710,96 +607,61 @@ export async function simulateGuardedSwap(
       signal: AbortSignal.timeout(Math.min(4_500, timeoutLeft())),
     });
     if (!simRes.ok) {
-      return {
-        mint,
-        sizeUsd,
-        side: "buy",
-        slippageBps,
-        mode,
+      return makeResult({
         verdict: "NOT_SIMULATED",
         reason: "RPC_ERROR",
         errorCode: `RPC_HTTP_${simRes.status}`,
         errorLabel: `Solana RPC simulateTransaction failed (HTTP ${simRes.status})`,
-        logExcerpt: [],
-        slot: null,
-        unitsConsumed: null,
-        quotedOutAmountRaw,
-        simulatedInputAtaBalanceRaw: null,
-        simulatedOutputAtaBalanceRaw: null,
-        priceImpactPct,
-        routeLabels,
-        outputTokenProgramId,
-        payerUsed: payerAddress,
-        capacityAssessment,
-        sizeGateStatus,
-        sizeGateBypassedForStressTest,
-        upstreamCalls,
-        readOnly: true,
-        nothingSigned: true,
-      };
+      });
     }
     simJson = (await simRes.json()) as typeof simJson;
-  } catch (err) {
-    return {
-      mint,
-      sizeUsd,
-      side: "buy",
-      slippageBps,
-      mode,
+  } catch {
+    return makeResult({
       verdict: "NOT_SIMULATED",
       reason: "RPC_ERROR",
       errorCode: "RPC_TIMEOUT",
-      errorLabel:
-        err instanceof Error ? err.message : "Solana RPC simulateTransaction failed",
-      logExcerpt: [],
-      slot: null,
-      unitsConsumed: null,
-      quotedOutAmountRaw,
-      simulatedInputAtaBalanceRaw: null,
-      simulatedOutputAtaBalanceRaw: null,
-      priceImpactPct,
-      routeLabels,
-      outputTokenProgramId,
-      payerUsed: payerAddress,
-      capacityAssessment,
-      sizeGateStatus,
-      sizeGateBypassedForStressTest,
-      upstreamCalls,
-      readOnly: true,
-      nothingSigned: true,
-    };
+      errorLabel: "Solana RPC simulateTransaction timed out or failed",
+    });
   }
 
   const simVal = simJson?.result?.value;
-  if (!simVal || simJson?.error) {
-    return {
-      mint,
-      sizeUsd,
-      side: "buy",
-      slippageBps,
-      mode,
+  if (!simVal || typeof simVal !== "object" || simJson?.error) {
+    return makeResult({
       verdict: "NOT_SIMULATED",
       reason: "RPC_ERROR",
       errorCode: "RPC_ERROR",
-      errorLabel:
-        simJson?.error?.message || "Solana RPC did not return simulation state",
-      logExcerpt: [],
-      slot: simJson?.result?.context?.slot ?? null,
-      unitsConsumed: null,
-      quotedOutAmountRaw,
-      simulatedInputAtaBalanceRaw: null,
-      simulatedOutputAtaBalanceRaw: null,
-      priceImpactPct,
-      routeLabels,
-      outputTokenProgramId,
-      payerUsed: payerAddress,
-      capacityAssessment,
-      sizeGateStatus,
-      sizeGateBypassedForStressTest,
-      upstreamCalls,
-      readOnly: true,
-      nothingSigned: true,
-    };
+      errorLabel: "Solana RPC returned a simulation error",
+      slot:
+        typeof simJson?.result?.context?.slot === "number"
+          ? simJson.result.context.slot
+          : null,
+    });
+  }
+
+  const hasErrField = Object.prototype.hasOwnProperty.call(simVal, "err");
+  const parsedSlot =
+    typeof simJson.result?.context?.slot === "number" &&
+    Number.isInteger(simJson.result.context.slot) &&
+    simJson.result.context.slot > 0
+      ? simJson.result.context.slot
+      : null;
+  const parsedCu =
+    typeof simVal.unitsConsumed === "number" &&
+    Number.isInteger(simVal.unitsConsumed) &&
+    simVal.unitsConsumed >= 0
+      ? simVal.unitsConsumed
+      : null;
+
+  if (!hasErrField || (simVal.err === null && (parsedSlot === null || parsedCu === null))) {
+    return makeResult({
+      verdict: "NOT_SIMULATED",
+      reason: "INCOMPLETE_RPC_RESPONSE",
+      errorCode: "INCOMPLETE_RPC_RESPONSE",
+      errorLabel: "Solana RPC response lacked required slot, compute units, or err field",
+      logExcerpt: sanitizeSimulationLogs(simVal.logs),
+      slot: parsedSlot,
+      unitsConsumed: parsedCu,
+    });
   }
 
   const classified = classifySimulationOutcome(simVal.err, simVal.logs);
@@ -810,35 +672,15 @@ export async function simulateGuardedSwap(
     simVal.accounts?.[1]?.data?.[0]
   );
 
-  return {
-    mint,
-    sizeUsd,
-    side: "buy",
-    slippageBps,
-    mode,
+  return makeResult({
     verdict: classified.verdict,
     reason: classified.reason,
     errorCode: classified.errorCode,
     errorLabel: classified.errorLabel,
     logExcerpt: classified.logExcerpt,
-    slot:
-      typeof simJson.result?.context?.slot === "number"
-        ? simJson.result.context.slot
-        : null,
-    unitsConsumed:
-      typeof simVal.unitsConsumed === "number" ? simVal.unitsConsumed : null,
-    quotedOutAmountRaw,
+    slot: parsedSlot,
+    unitsConsumed: parsedCu,
     simulatedInputAtaBalanceRaw,
     simulatedOutputAtaBalanceRaw,
-    priceImpactPct,
-    routeLabels,
-    outputTokenProgramId,
-    payerUsed: payerAddress,
-    capacityAssessment,
-    sizeGateStatus,
-    sizeGateBypassedForStressTest,
-    upstreamCalls,
-    readOnly: true,
-    nothingSigned: true,
-  };
+  });
 }

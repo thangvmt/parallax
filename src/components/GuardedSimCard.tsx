@@ -26,6 +26,7 @@ export interface GuardedSimResultView {
   payerUsed: string | null;
   sizeGateStatus: "ok" | "tight" | "exceeds" | "unavailable";
   sizeGateBypassedForStressTest: boolean;
+  flowSource?: "client_supplied" | "missing";
   upstreamCalls: number;
   readOnly: boolean;
   nothingSigned: boolean;
@@ -47,7 +48,7 @@ function verdictBadge(sim: GuardedSimResultView): {
   switch (sim.verdict) {
     case "PASS":
       return {
-        label: "PASS",
+        label: "RPC PASS",
         cls: "border-emerald-200 bg-emerald-50 text-emerald-700",
       };
     case "BLOCKED_BY_SIZE_GATE":
@@ -79,35 +80,45 @@ export function GuardedSimCard({
   connectedAddress = null,
   onAppendXray,
 }: GuardedSimCardProps) {
-  const [stressBypass, setStressBypass] = useState(true);
+  const [stressBypass, setStressBypass] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [safeRes, setSafeRes] = useState<GuardedSimResultView | null>(null);
-  const [stressRes, setStressRes] = useState<GuardedSimResultView | null>(null);
+  const [simState, setSimState] = useState<{
+    ctx: string;
+    safeRes: GuardedSimResultView | null;
+    stressRes: GuardedSimResultView | null;
+    error: string | null;
+  } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, []);
-
-  if (!mint) {
-    return null;
-  }
 
   const normalizedSafeSize =
     Number.isFinite(safeSizeUsd) && safeSizeUsd >= 10
       ? Math.min(Math.round(safeSizeUsd), 250)
       : 25;
   const stressSizeUsd = 1000;
+  const currentCtx = `${mint ?? "none"}:${normalizedSafeSize}:${medianPoolFlowUsd1m ?? "none"}:${connectedAddress ?? "none"}:${stressBypass}`;
+
+  useEffect(() => {
+    const controller = abortRef.current;
+    return () => {
+      controller?.abort();
+    };
+  }, [currentCtx]);
+
+  if (!mint) {
+    return null;
+  }
+
+  const activeError = simState?.ctx === currentCtx ? simState.error : null;
+  const safeRes = simState?.ctx === currentCtx ? simState.safeRes : null;
+  const stressRes = simState?.ctx === currentCtx ? simState.stressRes : null;
 
   async function runComparison() {
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
+    const reqCtx = currentCtx;
     setLoading(true);
-    setError(null);
+    setSimState({ ctx: reqCtx, safeRes: null, stressRes: null, error: null });
     const startedAt = Date.now();
 
     try {
@@ -144,14 +155,26 @@ export function GuardedSimCard({
       };
 
       if (!r1.ok || !d1.simulation) {
-        throw new Error(d1.error || `Simulation HTTP ${r1.status}`);
+        const msg =
+          r1.status === 429
+            ? "Rate limit reached (3 requests/min per IP). Wait ~60s before re-running."
+            : d1.error || `Simulation HTTP ${r1.status}`;
+        throw new Error(msg);
       }
       if (!r2.ok || !d2.simulation) {
-        throw new Error(d2.error || `$1,000 simulation HTTP ${r2.status}`);
+        const msg =
+          r2.status === 429
+            ? "Rate limit reached (3 requests/min per IP). Wait ~60s before re-running."
+            : d2.error || `$1,000 simulation HTTP ${r2.status}`;
+        throw new Error(msg);
       }
 
-      setSafeRes(d1.simulation);
-      setStressRes(d2.simulation);
+      setSimState({
+        ctx: reqCtx,
+        safeRes: d1.simulation,
+        stressRes: d2.simulation,
+        error: null,
+      });
 
       onAppendXray?.({
         label: `Solana RPC Simulate ($${normalizedSafeSize} vs $1,000 · ${tokenSymbol})`,
@@ -164,11 +187,15 @@ export function GuardedSimCard({
       });
     } catch (err) {
       if ((err as { name?: string })?.name === "AbortError") return;
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Execution simulation failed. Please retry."
-      );
+      setSimState({
+        ctx: reqCtx,
+        safeRes: null,
+        stressRes: null,
+        error:
+          err instanceof Error
+            ? err.message
+            : "Execution simulation failed. Please retry.",
+      });
     } finally {
       setLoading(false);
     }
@@ -185,7 +212,7 @@ export function GuardedSimCard({
             </span>
           </div>
           <p className="text-[10px] text-slate-500">
-            Read-Only · sigVerify: false · Nothing is signed or broadcast.
+            Read-Only · sigVerify: false · Nothing is signed or broadcast · 1m flow from this Wallet Audit (limit 3 req/min per IP).
           </p>
         </div>
 
@@ -226,10 +253,10 @@ export function GuardedSimCard({
         </span>
       </div>
 
-      {error ? (
+      {activeError ? (
         <div className="flex items-center gap-1.5 rounded border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-700">
           <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-          <span>{error}</span>
+          <span>{activeError}</span>
         </div>
       ) : null}
 
@@ -276,6 +303,11 @@ export function GuardedSimCard({
                 {sim.errorLabel ? (
                   <div className="text-[10px] text-slate-600 leading-snug">
                     {sim.errorLabel}
+                  </div>
+                ) : null}
+                {sim.verdict === "PASS" && sim.simulatedOutputAtaBalanceRaw ? (
+                  <div className="text-[10px] text-slate-500 font-mono truncate">
+                    Post-sim ATA balance (raw): {sim.simulatedOutputAtaBalanceRaw}
                   </div>
                 ) : null}
               </div>

@@ -63,7 +63,8 @@ test("verifyAndParseHashChain accepts valid chain and rejects 1-byte mutation or
   // Break prevHash link on line 3
   const brokenObj = JSON.parse(lines[2]);
   brokenObj.prevHash = "0".repeat(64);
-  const { lineHash: _drop, ...brokenBody } = brokenObj;
+  const brokenBody = { ...brokenObj };
+  delete brokenBody.lineHash;
   brokenObj.lineHash = sha256Text(JSON.stringify(brokenBody));
   assert.throws(
     () => verifyAndParseHashChain([lines[0], lines[1], JSON.stringify(brokenObj)], root),
@@ -109,6 +110,7 @@ test("analyzeCalibration computes deterministic metrics, confusion matrix, boots
       blockTime: baseBlockTime,
       kind: "buy",
       poolAddress: p.poolAddress,
+      baseMint: p.baseMint,
       dex: p.dex,
       quoteAsset: "USDC",
       leaderFillPrice: 1.0,
@@ -164,8 +166,27 @@ test("analyzeCalibration computes deterministic metrics, confusion matrix, boots
   // For $25 at +30s (25/1400 = 1.8% => ok => predictedFail=false, drag=65 <=150): 10 tn
   assert.equal(pilotReport.sizeGateConfusion.usd25At30s.tn, 10);
 
-  // Full qualification: 80 events across 10 pools & 4 dexes
+  // Full qualification: 80 events across 10 pools & 4 dexes + 1 wrong-mint event on pool[0] that MUST be excluded
   const fullRecords = [];
+  fullRecords.push({
+    type: "swap_event",
+    eventIndex: 0,
+    signature: "sig_wrong_mint_excluded",
+    slot: 400_099_999,
+    blockTime: baseBlockTime,
+    kind: "buy",
+    poolAddress: manifest.pools[0].poolAddress,
+    baseMint: "WrongMint11111111111111111111111111111111111",
+    dex: manifest.pools[0].dex,
+    quoteAsset: "USDC",
+    leaderFillPrice: 1.0,
+    leaderSizeUsd: 100,
+    solUsdAtEvent: 60,
+    quotes: [
+      { horizonSec: 30, sizeUsd: 100, status: "ok", realizedDragBps: modeledRef.dragBpsBySec[30] },
+      { horizonSec: 30, sizeUsd: 1000, status: "no_route", realizedDragBps: null },
+    ],
+  });
   for (let i = 0; i < 80; i += 1) {
     const p = manifest.pools[i % 10];
     fullRecords.push({
@@ -176,6 +197,7 @@ test("analyzeCalibration computes deterministic metrics, confusion matrix, boots
       blockTime: baseBlockTime,
       kind: "buy",
       poolAddress: p.poolAddress,
+      baseMint: p.baseMint,
       dex: p.dex,
       quoteAsset: "USDC",
       leaderFillPrice: 1.0,
@@ -193,6 +215,11 @@ test("analyzeCalibration computes deterministic metrics, confusion matrix, boots
   });
   assert.equal(fullReport.qualification, "full");
   assert.equal(fullReport.label, "Empirical Mainnet Check");
+  assert.equal(fullReport.collection.swapEvents, 81);
+  assert.equal(fullReport.collection.alignedPoolMintEvents, 80);
+  assert.equal(fullReport.collection.postAuditFilter.wrongMint, 1);
+  assert.equal(fullReport.primary.horizon30s_100usd.pairedCount, 80);
+  assert.equal(fullReport.sizeGateConfusion.usd1000At30s.total, 0);
   assert.equal(fullReport.collection.activePoolCount, 10);
   assert.equal(fullReport.collection.activeDexCount, 4);
   assert.equal(fullReport.collection.deadPools.length, 0);
