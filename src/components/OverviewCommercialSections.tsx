@@ -11,6 +11,7 @@ import {
   Radar,
   ShieldCheck,
 } from "lucide-react";
+import { EmpiricalCheckCard } from "./EmpiricalCheckCard";
 
 interface OverviewCommercialSectionsProps {
   memesCount: number;
@@ -79,6 +80,12 @@ export function OverviewCommercialSections({
       question: `Why does Watchlist show ${watchlistScreenedCount} screened vs ${watchlistExportCount} filtered export candidates?`,
       answer: `Out of ${watchlistScreenedCount} RPC-verified Watchlist candidates surviving the initial meme/protocol screen, Parallax hides extreme >=10x sell-heavy rows and known <70/100 caution wallets by default, leaving ${watchlistExportCount} candidates matching active filters (Run Pre-Copy Check before copying; GMGN/Axiom JSON exports top 50).`,
     },
+    {
+      id: "empirical-check",
+      question: "How did you test the 1m OHLCV model against real Jupiter quotes?",
+      answer:
+        "We ran an empirical check across 102 pool-and-mint aligned Solana Mainnet swaps (from 120 candidates captured in one 6.4h session on Dec 12 across 15 pools and 4 DEXes; SHA-256 hash-chained log; 0 LLM tokens). At +30s, 92.0% of $25 quotes (n=100) and 88.0% of $100 quotes (n=100) stayed within modeled drag, while $1,000 clips dropped to 62.4% (n=93, P90 tail +573.8 bps). On a retrospective single-minute flow proxy, $1,000 exceeded 10% flow in 91 of 93 swaps (35/36 failures caught, 38.5% precision; blunt size cap rather than fill predictor), and Wallet Audit adds read-only POST /api/simulate (sigVerify: false) to test live RPC behavior without returning swapTransaction bytes.",
+    },
   ];
 
   const doesNotKnowItems: Array<{ title: string; detail: string }> = [
@@ -88,9 +95,9 @@ export function OverviewCommercialSections({
         "Delay drag models adverse price moves from CoinGecko 1m OHLCV candles plus a 35 bps fee floor, not live orderbook depth or Jito tips.",
     },
     {
-      title: "Uncalibrated heuristic weights",
+      title: "Heuristic score weights (delay model checked live)",
       detail:
-        "The 5-98 Copyability Score applies transparent deterministic penalties and caps rather than weights calibrated on live follower fills.",
+        "The 5-98 Copyability Score applies transparent deterministic penalties and caps; separately, the 1m OHLCV delay model and 10% flow guard were compared against timed Jupiter v1 quotes for 102 pool-and-mint aligned swaps from 120 candidates (paired counts vary by size and delay; retest/calibration.json).",
     },
     {
       title: "Recent swap window (10-40 legs)",
@@ -171,64 +178,15 @@ export function OverviewCommercialSections({
         </div>
       </section>
 
-      {/* Q&A Accordion + What Parallax Does Not Know */}
-      <section
-        id="qa"
-        className="scroll-mt-20 grid gap-6 lg:grid-cols-12 items-start"
-      >
-        <div className="lg:col-span-7 space-y-3">
-          <div className="space-y-1">
-            <h2 className="text-lg font-bold tracking-tight text-[#111526]">
-              Questions &amp; Answers
-            </h2>
-            <p className="text-xs text-[#5C647D]">
-              Plain-English answers on scoring, order sizing, live drift, and data verification.
-            </p>
-          </div>
+      <EmpiricalCheckCard variant="compact" />
 
-          <div className="rounded-2xl border border-[#E4E7F0] bg-white divide-y divide-[#E4E7F0] overflow-hidden">
-            {qaItems.map((item) => {
-              const isOpen = openId === item.id;
-              const panelId = `qa-panel-${item.id}`;
-              return (
-                <div key={item.id}>
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    aria-controls={panelId}
-                    onClick={() =>
-                      setOpenId((prev) => (prev === item.id ? "" : item.id))
-                    }
-                    className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left hover:bg-[#F8F9FB] transition"
-                  >
-                    <span className="text-sm font-semibold text-[#111526]">
-                      {item.question}
-                    </span>
-                    <ChevronDown
-                      className={`h-4 w-4 shrink-0 text-[#5C647D] transition-transform ${
-                        isOpen ? "rotate-180 text-[#4F5BFF]" : ""
-                      }`}
-                    />
-                  </button>
-                  {isOpen ? (
-                    <div
-                      id={panelId}
-                      className="px-5 pb-4 text-xs text-[#474F66] leading-relaxed"
-                    >
-                      {item.answer}
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <aside className="lg:col-span-5 rounded-2xl border border-[#D5D9E6] bg-white p-5 sm:p-6 space-y-4">
+      {/* Full-width Model Boundaries grid */}
+      <section className="rounded-2xl border border-[#D5D9E6] bg-white p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-2.5">
             <AlertCircle className="h-4 w-4 shrink-0 text-[#4F5BFF] mt-0.5" />
             <div className="space-y-1">
-              <h2 className="text-base font-bold tracking-tight text-[#111526]">
+              <h2 className="text-lg font-bold tracking-tight text-[#111526]">
                 What Parallax Does Not Know
               </h2>
               <p className="text-xs text-[#5C647D]">
@@ -237,21 +195,10 @@ export function OverviewCommercialSections({
             </div>
           </div>
 
-          <ul className="space-y-2.5 text-xs leading-relaxed">
-            {doesNotKnowItems.map((limit) => (
-              <li key={limit.title} className="space-y-0.5">
-                <div className="font-semibold text-[#111526]">
-                  {limit.title}
-                </div>
-                <p className="text-[#474F66]">{limit.detail}</p>
-              </li>
-            ))}
-          </ul>
-
-          <div className="pt-3 border-t border-[#E4E7F0] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <Link
               href="/method"
-              className="inline-flex items-center gap-1 font-semibold text-[#4F5BFF] hover:underline"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#D5D9E6] bg-[#F8F9FB] px-3 py-1.5 font-semibold text-[#4F5BFF] hover:border-[#4F5BFF] transition"
             >
               Read full Methodology
               <ArrowRight className="h-3.5 w-3.5" />
@@ -265,7 +212,75 @@ export function OverviewCommercialSections({
               Open API Trace
             </button>
           </div>
-        </aside>
+        </div>
+
+        <ul className="grid gap-3 md:grid-cols-2 text-xs leading-relaxed">
+          {doesNotKnowItems.map((limit, idx) => (
+            <li
+              key={limit.title}
+              className={`rounded-xl border border-[#E4E7F0] bg-[#F8F9FB] p-3.5 space-y-1 ${
+                idx === doesNotKnowItems.length - 1 &&
+                doesNotKnowItems.length % 2 === 1
+                  ? "md:col-span-2"
+                  : ""
+              }`}
+            >
+              <div className="font-semibold text-[#111526]">
+                {limit.title}
+              </div>
+              <p className="text-[#474F66]">{limit.detail}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* Full-width Q&A Accordion */}
+      <section id="qa" className="scroll-mt-20 space-y-3">
+        <div className="space-y-1">
+          <h2 className="text-lg font-bold tracking-tight text-[#111526]">
+            Questions &amp; Answers
+          </h2>
+          <p className="text-xs text-[#5C647D]">
+            Plain-English answers on scoring, order sizing, live drift, and data verification.
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-[#E4E7F0] bg-white divide-y divide-[#E4E7F0] overflow-hidden">
+          {qaItems.map((item) => {
+            const isOpen = openId === item.id;
+            const panelId = `qa-panel-${item.id}`;
+            return (
+              <div key={item.id}>
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  aria-controls={panelId}
+                  onClick={() =>
+                    setOpenId((prev) => (prev === item.id ? "" : item.id))
+                  }
+                  className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left hover:bg-[#F8F9FB] transition"
+                >
+                  <span className="text-sm font-semibold text-[#111526]">
+                    {item.question}
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 text-[#5C647D] transition-transform ${
+                      isOpen ? "rotate-180 text-[#4F5BFF]" : ""
+                    }`}
+                  />
+                </button>
+                {isOpen ? (
+                  <div
+                    id={panelId}
+                    className="px-5 pb-4 text-xs text-[#474F66] leading-relaxed"
+                  >
+                    {item.answer}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
       </section>
     </div>
   );

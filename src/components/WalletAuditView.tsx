@@ -25,6 +25,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { ApiXrayTrace } from "@/lib/coingecko-types";
+import { GuardedSimCard } from "./GuardedSimCard";
 import {
   BASE_EXECUTION_FEE_BPS,
   BENCHMARK_MINTS,
@@ -65,6 +66,7 @@ interface WalletAuditViewProps {
   onRefreshLive?: () => void;
   resolvedDomainLabel?: string | null;
   resolvedDomainAt?: string | null;
+  connectedAddress?: string | null;
   onSelectToken: (tokenAddress: string) => void;
   onAppendXray?: (trace: ApiXrayTrace) => void;
   isInCompare?: boolean;
@@ -261,6 +263,7 @@ export function WalletAuditView({
   onRefreshLive,
   resolvedDomainLabel = null,
   resolvedDomainAt = null,
+  connectedAddress = null,
   onSelectToken,
   onAppendXray,
   isInCompare = false,
@@ -418,6 +421,26 @@ export function WalletAuditView({
     () => estimateSafeCopySizeUsd(poolFlow.medianCandleVolumeUsd),
     [poolFlow.medianCandleVolumeUsd]
   );
+
+  const primarySimToken = useMemo(() => {
+    const skipped = new Set([
+      "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "So11111111111111111111111111111111111111112",
+      "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+    ]);
+    const pool = [...replaySummary.uniqueReplays, ...audit.replays].filter(
+      (r) =>
+        typeof r.tokenAddress === "string" &&
+        r.tokenAddress.length >= 32 &&
+        !skipped.has(r.tokenAddress)
+    );
+    const chosen = pool.find((r) => r.kind === "buy") ?? pool[0] ?? null;
+    if (!chosen) return null;
+    return {
+      mint: chosen.tokenAddress,
+      symbol: formatTicker(chosen.tokenSymbol),
+    };
+  }, [audit.replays, replaySummary.uniqueReplays]);
 
   const activeDragBps =
     effectiveSideFilter === "buy"
@@ -1819,6 +1842,20 @@ export function WalletAuditView({
                 </div>
               ) : null}
             </div>
+            {primarySimToken ? (
+              <GuardedSimCard
+                mint={primarySimToken.mint}
+                tokenSymbol={primarySimToken.symbol}
+                safeSizeUsd={
+                  safeCopySizeUsd !== null && safeCopySizeUsd >= 10
+                    ? safeCopySizeUsd
+                    : 25
+                }
+                medianPoolFlowUsd1m={poolFlow.medianCandleVolumeUsd}
+                connectedAddress={connectedAddress}
+                onAppendXray={onAppendXray}
+              />
+            ) : null}
           </div>
 
           <div className="border-t border-[#E4E7F0] pt-3 space-y-2">

@@ -15,14 +15,15 @@
 - **Live App:** https://parallax.tatthang.io · **Methodology:** https://parallax.tatthang.io/method
 - **Demo Video (1:42):** [Watch Live Demo on YouTube](https://youtu.be/h0MsUBJnQyo)
 
-Verify all numbers locally from the pinned processed snapshots (`0` CoinGecko calls, `0` unexplained drift):
+Verify all numbers locally from the pinned processed snapshots and live empirical Mainnet logs (`0` CoinGecko calls, `0` unexplained drift):
 
 ```bash
 npm run verify:retest
+npm run verify:calibration -- --check
 npm test
 ```
 
-Full ledger: [retest/RESULTS.md](./retest/RESULTS.md) · Machine-readable proof: [retest/results.json](./retest/results.json) (includes synthetic `$NVDAx` `scaledUiAmount` fixture with hand-written inputs, not market data).
+Full ledger: [retest/RESULTS.md](./retest/RESULTS.md) · Machine-readable proof: [retest/results.json](./retest/results.json) (includes synthetic `$NVDAx` `scaledUiAmount` fixture with hand-written inputs, not market data) · Empirical calibration ledger: [retest/calibration_plan.md](./retest/calibration_plan.md) & [retest/calibration.json](./retest/calibration.json).
 
 ### Headline Context & Core Modules
 
@@ -58,6 +59,7 @@ Full ledger: [retest/RESULTS.md](./retest/RESULTS.md) · Machine-readable proof:
 4. **Read-Only Personal Self-Check:** Connect Phantom, Solflare, or Backpack via Solana Wallet Standard (with dedicated provider fallback) or paste any public Solana Base58 address to inspect your own copyability score or benchmark `Compare Me vs Whale` with **zero transaction signing or message approvals**.
 5. **On-Chain Equities (`xStocks`), `Token-2022` Extensions & Jupiter v1 Two-Quote Round-Trip Estimates:** Audits 14 verified Solana tokenized stocks / pre-IPO wrappers (`$NVDAx`, `$TSLAx`, `$SPYx`, `$AAPLx`, `$COINx`, `$METAx`, `$AMZNx`, `$GOOGLx`, `$MSFTx`, `$MSTRx`, `$QQQx`, `$SPCXx`, `$CRCLx`, `$ANT`) with issuer-managed authority recognition, `Token-2022` extension inspection (`transferFeeConfig`, `permanentDelegate`, `pausableConfig`, `transferHook`, `scaledUiAmountConfig`), cross-pool price dispersion (`top_pools`), and on-demand **Jupiter Swap v1 two-quote round-trip estimates** (`$500 / $1,000 / $5,000` buy/sell routes, Jupiter-reported price impact, and estimated cost in bps & `$`).
 6. **Second-Level Tick Replay, Solana Execution Fingerprint, Per-Fill RPC Proof & Classic `.sol` SNS Lookup:** On-demand `/api/tick-replay` queries CoinGecko `/pools/{pool}/trades/range` (`per_page=300` + cursor pagination) for `+2s / +5s / +10s` fill drag & Solana slot gaps; `/api/tx-verify` verifies confirmed slot, fees, and exact BigInt `postTokenBalances - preTokenBalances` deltas per swap on demand; `/api/solana-execution` & `/api/unmask` inspect Jito tips, priority fees, DEX program routers, and signer roles (`0` extra CoinGecko calls); `/w/<address>` + `/api/og` + Solana Action `/api/actions/audit` power shareable cards and verified-snapshot SPL Memo Blinks while keeping the web app 100% read-only (`0` web signing; external Blink wallets pay standard network fee if they sign a Memo receipt).
+7. **Pre-Registered Empirical Mainnet Check (`retest/calibration.json`) & Non-Custodial Guarded RPC Simulator (`POST /api/simulate`):** Tested our exported `computeDelayedTradeOutcome` `1m` OHLCV delay curve against `102` pool-and-mint aligned Solana Mainnet swaps (from `120` captured candidates in one `6.4h` Dec 12 session across `15/15` manifest pools and `4/4` DEXes; `586` SHA-256 tamper-evident hash-chained records; `0` LLM tokens; `15` post-hoc CoinGecko OHLCV calls). At `+30s`, `92.0%` of `$25` (`95% CI 84.2%–98.1%`, `n=100`) and `88.0%` of `$100` (`95% CI 78.1%–96.5%`, `n=100`) Jupiter Swap v1 quotes stayed within modeled drag, while `$1,000` dropped to `62.4%` (`P90 tail +573.8 bps`, `n=93`), which is why `Wallet Audit` warns on large clips and can block them before RPC via `POST /api/simulate` (`BLOCKED_BY_SIZE_GATE` with `0` upstream calls in `guarded` mode, or `simulateTransaction` with `sigVerify: false`, Token/Token-2022 ATA `u64` decoding, and zero `swapTransaction` bytes returned).
 
 ---
 
@@ -112,18 +114,30 @@ Captured live on **December 3, 2026** (`methodologyVersion 1.0.0`, reproducible 
 | `neo` | Live trending stress test (`$mihao`) | **`90/100`** green cadence surfaced with inline **`Size-capped ~$19/order`** pool-flow warning |
 | `FHpc...7wCT` | Multi-pool automated bot stress test | **`557,517` swaps** across pinned pools caught by `KNOWN_AUTOMATED_BOTS` registry & RPC co-signer classification |
 
+### Empirical Mainnet Check (`102` Aligned Swaps / `120` Candidates · `15/15` Pools · `4/4` DEXes · `6.4h` Session)
+
+Collected in one `6.4h` live session on Dec 12 (`08:08–14:35 UTC`; `118` regular pool swaps + `2` Watchlist swaps; post-audit filter excluded `16` wrong-mint pool swaps and `2` Watchlist swaps lacking pool metadata before both model replay and flow checks). Reproducible via `npm run verify:calibration -- --check` from tamper-evident SHA-256 hash-chained telemetry ([calibration_raw.jsonl](./retest/calibration_raw.jsonl) rooted in `SHA-256(retest/calibration_plan.md) = 22c6f5feab12...`, head `cdc3b6d63441...`, `0 ws_gap`, `0` LLM tokens):
+
+| Clip Size (`+30s`) | Paired (`n`) | NoRoute / Late / Missing1m | Within Model `P(R <= M)` | Bootstrap `95% CI` | `R > M` Tail (`P90`) | `MAE` | Median Realized vs Model |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **`$25`** | `100` | `0 / 0 / 2` | **`92.0%`** | `84.2%–98.1%` | `8` (`+126.6 bps`) | `84.7 bps` | `-2.0` vs `35.0 bps` |
+| **`$100`** | `100` | `0 / 0 / 2` | **`88.0%`** | `78.1%–96.5%` | `12` (`+111.2 bps`) | `76.9 bps` | `+4.5` vs `35.0 bps` |
+| **`$1,000`** | `93` | `0 / 7 / 2` | **`62.4%`** | `40.4%–84.6%` | `35` (`+573.8 bps`) | `155.2 bps` | `+34.0` vs `35.0 bps` |
+
+- **10% Pool-Flow Guard (`+30s`, retrospective event-minute proxy):** In this sample a `$1,000` clip exceeded 10% of the event minute's flow (ex-leader) in `91` of `93` swaps (`TP=35, FP=56, TN=1, FN=1`; precision `38.5%` vs `38.7%` base failure rate), blocking almost every `$1,000` clip. At `$25` it flagged `60` of `100` (`TP=7, FP=53, TN=35, FN=5`; precision `11.7%` vs `12.0%` base rate). Read it as a blunt size cap on a retrospective single-minute proxy (distinct from `Wallet Audit`'s multi-bucket median), paired with on-demand `POST /api/simulate` for checking specific routes.
+
 ---
 
 ## Zero-Key Demo Mode vs. Live Mode
 
 Parallax runs out of the box with **no API keys required**, and behaves **fail-closed** when live keys are configured:
 
-- **Zero-CoinGecko-Call Landing, Token Top-20 Snapshot & Compare (`/`):** Cold loads on `/` land on the commercial **Overview** (`0` live CoinGecko calls; browser calls `/api/health` only), paired with an interactive **How It Works**, **7-item Q&A Accordion (`#qa`)**, and **What Parallax Does Not Know** panel. Opening `Token Top 20` hydrates `$STONK` from the Dec 3 snapshot (`0` CoinGecko calls; live Trending loads only via `Load Live Trending`; `?source=snapshot` returns `404 snapshot_unavailable` fail-closed for unindexed mints). Opening `Wallet Audit` or `Compare` hydrates the 3-wallet showdown (`3WxibuvN...PxJS` `90/100 Copyable Cadence` with `10/10` exact OHLCV swaps across 5 tokens on Dec 6 snapshot, `GZetT3...J2vq` `45/100 Transfer-Funded Sells · Verify Before Copying`, `AgmLJB...zN51` `12/100 Do Not Copy · App Relayer`) from `src/data/demo-wallets.json` with `0` CoinGecko calls.
+- **Zero-CoinGecko-Call Landing, Token Top-20 Snapshot & Compare (`/`):** Cold loads on `/` land on the commercial **Overview** (`0` live CoinGecko calls; browser calls `/api/health` only), paired with an interactive **How It Works**, **Empirical Mainnet Check**, **What Parallax Does Not Know** panel, and **8-item Q&A Accordion (`#qa`)**. Opening `Token Top 20` hydrates `$STONK` from the Dec 3 snapshot (`0` CoinGecko calls; live Trending loads only via `Load Live Trending`; `?source=snapshot` returns `404 snapshot_unavailable` fail-closed for unindexed mints). Opening `Wallet Audit` or `Compare` hydrates the 3-wallet showdown (`3WxibuvN...PxJS` `90/100 Copyable Cadence` with `10/10` exact OHLCV swaps across 5 tokens on Dec 6 snapshot, `GZetT3...J2vq` `45/100 Transfer-Funded Sells · Verify Before Copying`, `AgmLJB...zN51` `12/100 Do Not Copy · App Relayer`) from `src/data/demo-wallets.json` with `0` CoinGecko calls.
 
 ### What Parallax Does Not Know
 
 - **1-minute candles, not exact live fills:** Models adverse price moves from CoinGecko 1m OHLCV candles plus 35 bps, not exact live orderbook depth or Jito tips.
-- **Uncalibrated heuristic weights:** Copyability scores (5-98) use fixed deterministic penalty rules, not weights calibrated on live copy-bot fills.
+- **Heuristic score weights (delay model checked live):** Copyability scores (5-98) use fixed deterministic penalty rules; separately, the `1m` OHLCV delay curve and `10%` flow guard were checked live against `102` pool-and-mint aligned Mainnet Jupiter Swap v1 swaps ([retest/calibration.json](./retest/calibration.json)).
 - **Recent swap window (`10-40` legs):** Scores the newest valid swaps returned by CoinGecko rather than multi-year history.
 - **Snapshot dates & live drift:** Dec 3 / Dec 6 benchmark figures reflect surviving pools at snapshot time; live scores shift as new swaps arrive (e.g., `3Wxib` dropped to amber `68/100 High Entry Drag` live on Dec 12 when live buy drag crossed `5%`).
 - **Source-wallet PnL only:** Headline profit measures the source wallet's CoinGecko top-30 realized PnL, not guaranteed follower profit.
@@ -139,8 +153,9 @@ Parallax runs out of the box with **no API keys required**, and behaves **fail-c
 
 ```bash
 npm install
-npm test            # 68 automated unit & route tests (forensics, hardening, API routes)
-npm run verify:retest  # Deterministic 0-key recomputation of 600 slots, buckets & RWA fixture
+npm test            # 73 automated unit, hardening, calibration & route tests
+npm run verify:retest       # Deterministic 0-key recomputation of 600 slots, buckets & RWA fixture
+npm run verify:calibration -- --check  # Deterministic SHA-256 chain & 120-swap calibration check
 npm run lint
 npm run dev
 ```

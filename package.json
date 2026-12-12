@@ -10,8 +10,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test scripts/test_forensics.mjs scripts/test_hardening.mjs scripts/test_routes.mjs",
+    "test": "node --test scripts/test_forensics.mjs scripts/test_hardening.mjs scripts/test_routes.mjs scripts/test_calibration.mjs",
     "verify:retest": "node scripts/verify_retest.mjs",
+    "verify:calibration": "node scripts/verify_calibration.mjs",
     "probe": "node scripts/probe_coingecko.mjs",
     "index:build": "node scripts/build_reality_index.mjs",
     "usage": "node scripts/check_usage.mjs"

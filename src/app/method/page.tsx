@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowLeft, BookOpen, CheckCircle2, ShieldCheck } from "lucide-react";
+import { EmpiricalCheckCard } from "@/components/EmpiricalCheckCard";
 import { ParallaxLogo } from "@/components/ParallaxLogo";
 import {
   type WalletAuditResult,
@@ -494,6 +495,9 @@ export default function MethodPage() {
           </div>
         </section>
 
+        {/* 3b. Empirical Mainnet Check */}
+        <EmpiricalCheckCard variant="full" />
+
         {/* 4. Honest Limitations & What Parallax Does Not Know */}
         <section className="ceramic-card rounded-[22px] p-6 space-y-4">
           <h2 className="text-lg font-extrabold text-[#111526]">
@@ -505,7 +509,7 @@ export default function MethodPage() {
             </p>
             <ul className="grid gap-1.5 sm:grid-cols-2 text-slate-600 leading-relaxed">
               <li>• <strong>1m candles vs live fills:</strong> Models adverse price moves from 1m OHLCV candles plus 35 bps, not exact live orderbook or MEV execution.</li>
-              <li>• <strong>Uncalibrated heuristic weights:</strong> Cadence rules use fixed deterministic penalties, not backtested live copy-bot fills.</li>
+              <li>• <strong>Heuristic score weights (delay model checked live):</strong> Cadence score rules use deterministic penalties, while 1m OHLCV delay coverage and the 10% flow guard are empirically compared against timed Jupiter quotes for 102 pool-and-mint aligned swaps from 120 candidates (paired counts vary by size and delay; <code className="font-mono">retest/calibration.json</code>).</li>
               <li>• <strong>Recent swap window:</strong> Inspects the latest 10-40 valid swaps returned by CoinGecko rather than multi-year trade history.</li>
               <li>• <strong>Snapshot dates &amp; live drift:</strong> Dec 3 / Dec 6 snapshots capture surviving pools at snapshot time; live scores shift as new swaps arrive.</li>
               <li>• <strong>Source-wallet PnL only:</strong> CoinGecko wallet PnL measures the leader&apos;s realized profit, not guaranteed follower profit.</li>
@@ -571,6 +575,9 @@ export default function MethodPage() {
             </li>
             <li>
               • <strong>Solana Action / Blink Memo Receipts:</strong> Web wallet connect remains 100% read-only; the optional <code className="font-mono">/api/actions/audit</code> Blink builds an unsigned SPL Memo receipt solely for verified snapshot verdicts (with snapshot date embedded), signed only if an external Blink wallet submits and pays the standard Solana network fee.
+            </li>
+            <li>
+              • <strong>Non-Custodial Guarded RPC Simulation (<code className="font-mono">POST /api/simulate</code>):</strong> Enforces Parallax&apos;s 10% pool-flow gate before upstream calls (<code className="font-mono">BLOCKED_BY_SIZE_GATE</code> at zero RPC calls in <code className="font-mono">guarded</code> mode), or simulates unsigned Jupiter Swap v1 transactions server-side via Solana RPC <code className="font-mono">simulateTransaction</code> (<code className="font-mono">sigVerify: false</code>, <code className="font-mono">replaceRecentBlockhash: true</code>), decoding SPL Token / Token-2022 ATA <code className="font-mono">u64</code> deltas (`PASS`, `REVERT 6001`, or `NOT SIMULATED` when unfunded/unconnected) with zero <code className="font-mono">swapTransaction</code> bytes ever returned to clients.
             </li>
             <li>
               • Parallax heuristics filter observable onchain trap patterns and

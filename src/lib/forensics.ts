@@ -2836,7 +2836,7 @@ export function isValidCandleTuple(c: unknown): c is OhlcvCandleTuple {
   return high >= low;
 }
 
-function buildCandleMap(
+export function buildCandleMap(
   candles: OhlcvCandleTuple[]
 ): Map<number, OhlcvCandleTuple> {
   const map = new Map<number, OhlcvCandleTuple>();
@@ -3388,7 +3388,7 @@ export function resolvePresetSideStats(
   };
 }
 
-function findOhlcvWindow(
+export function findOhlcvWindow(
   candleMap: Map<number, OhlcvCandleTuple>,
   tradeEpochSec: number
 ): {
@@ -3417,7 +3417,7 @@ function findOhlcvWindow(
   };
 }
 
-function computeDelayedTradeOutcome(
+export function computeDelayedTradeOutcome(
   kind: string,
   basePrice: number | null,
   tradeSecIntoMinute: number,

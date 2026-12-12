@@ -680,6 +680,7 @@ export type UsageMetricRoute =
   | "resolve"
   | "search"
   | "solana_execution"
+  | "simulate"
   | "tick_replay"
   | "trending"
   | "tx_verify"
