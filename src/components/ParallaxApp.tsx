@@ -136,7 +136,6 @@ export function ParallaxApp({
   const initialTabParam = searchParams.get("tab")?.trim() || "";
   const initialToken = searchParams.get("token")?.trim() || "";
   const initialWalletSnap =
-    !initialWalletOverride &&
     initialSourceParam === "snapshot" &&
     initialWallet &&
     initialCompareSnapshots?.[initialWallet]
