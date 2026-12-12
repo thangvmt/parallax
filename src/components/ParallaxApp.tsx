@@ -2185,7 +2185,7 @@ export function ParallaxApp({
                         ? {
                             badge:
                               cap1000.status === "exceeds" && maxOrder10 !== null
-                                ? `Cleanest Cadence · ~$${Math.round(maxOrder10).toLocaleString("en-US")}/order max`
+                                ? `Cleanest · ~$${Math.round(maxOrder10).toLocaleString("en-US")}/order max`
                                 : "Cleanest Cadence",
                             badgeCls:
                               "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]",

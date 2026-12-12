@@ -12,7 +12,7 @@ import {
 } from "@/lib/reality-index";
 
 const SHOWDOWN_WALLETS = [
-  "AEtL29wgARtujVynpgoDtUMLvM7NmZ6WALcjD2NjU8Dk",
+  "3WxibuvNHxSfMY5mBXfzqmbA3svtKpWBUtCqan33PxJS",
   "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq",
   "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51",
 ];
@@ -96,7 +96,14 @@ async function WalletShareContent({
   const initialTokenAudit = getDemoTokenAudit(
     "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx"
   );
-  const initialCompareSnapshots = getShowdownWalletSnapshots(SHOWDOWN_WALLETS);
+  const baseSnapshots = getShowdownWalletSnapshots(SHOWDOWN_WALLETS);
+  const extraTargetSnap =
+    validTarget && !baseSnapshots[validTarget]
+      ? getDemoWalletAudit(validTarget)
+      : null;
+  const initialCompareSnapshots = extraTargetSnap
+    ? { ...baseSnapshots, [validTarget]: extraTargetSnap }
+    : baseSnapshots;
   const initialCompareSnapshotAt = getDemoWalletsSnapshotAt();
 
   return (
