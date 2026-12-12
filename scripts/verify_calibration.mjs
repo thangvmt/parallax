@@ -420,7 +420,7 @@ export function analyzeCalibration({
       postAuditFilter.unlistedPool += 1;
       continue;
     }
-    if (manifestPool.baseMint && ev.baseMint && ev.baseMint !== manifestPool.baseMint) {
+    if (manifestPool.baseMint && (!ev.baseMint || ev.baseMint !== manifestPool.baseMint)) {
       postAuditFilter.wrongMint += 1;
       continue;
     }

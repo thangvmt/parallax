@@ -97,7 +97,7 @@ export function OverviewCommercialSections({
     {
       title: "Heuristic score weights (delay model checked live)",
       detail:
-        "The 5-98 Copyability Score applies transparent deterministic penalties and caps; separately, the 1m OHLCV delay model and 10% flow guard were checked against 120 live Mainnet Jupiter v1 quotes (retest/calibration.json).",
+        "The 5-98 Copyability Score applies transparent deterministic penalties and caps; separately, the 1m OHLCV delay model and 10% flow guard were compared against timed Jupiter v1 quotes for 102 pool-and-mint aligned swaps from 120 candidates (paired counts vary by size and delay; retest/calibration.json).",
     },
     {
       title: "Recent swap window (10-40 legs)",

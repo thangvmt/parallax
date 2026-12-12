@@ -159,7 +159,7 @@ export function EmpiricalCheckCard({
               <strong className="text-[#111526]">
                 10% Pool-Flow Guard (+30s, failure = no_route or &gt;150 bps):
               </strong>{" "}
-              in this sample $1,000 exceeded 10% of the event minute&apos;s flow (ex-leader) in {g1kFlagged} of {gate1000.total} swaps, blocking almost every $1,000 clip ({gate1000.tp}/{g1kFailures} failures caught, precision {fmtPct(gate1000.precision)}; {gate1000.fp}/{g1kGood} sub-150bps fills also blocked). At $25 it flagged {g25Flagged} of {gate25.total} (precision {fmtPct(gate25.precision)} vs {fmtPct(g25BaseFailRate)} base rate). Read it as a blunt size cap on a retrospective single-minute proxy, not a fill predictor or Wallet Audit&apos;s multi-bucket median.
+              in this sample $1,000 exceeded 10% of the event minute&apos;s flow (ex-leader) in {g1kFlagged} of {gate1000.total} swaps, blocking almost every $1,000 clip ({gate1000.tp}/{g1kFailures} failures caught, precision {fmtPct(gate1000.precision)}; {gate1000.fp}/{g1kGood} sub-150bps quotes also blocked). At $25 it flagged {g25Flagged} of {gate25.total} (precision {fmtPct(gate25.precision)} vs {fmtPct(g25BaseFailRate)} base rate). Read it as a blunt size cap on a retrospective single-minute proxy, not a quote-slippage predictor or Wallet Audit&apos;s multi-bucket median.
             </span>
           </div>
           <div className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-500">

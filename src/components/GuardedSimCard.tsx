@@ -97,7 +97,10 @@ export function GuardedSimCard({
   const stressSizeUsd = 1000;
   const currentCtx = `${mint ?? "none"}:${normalizedSafeSize}:${medianPoolFlowUsd1m ?? "none"}:${connectedAddress ?? "none"}:${stressBypass}`;
 
+  const latestCtxRef = useRef(currentCtx);
+
   useEffect(() => {
+    latestCtxRef.current = currentCtx;
     const controller = abortRef.current;
     return () => {
       controller?.abort();
@@ -169,6 +172,7 @@ export function GuardedSimCard({
         throw new Error(msg);
       }
 
+      if (reqCtx !== latestCtxRef.current) return;
       setSimState({
         ctx: reqCtx,
         safeRes: d1.simulation,
@@ -187,6 +191,7 @@ export function GuardedSimCard({
       });
     } catch (err) {
       if ((err as { name?: string })?.name === "AbortError") return;
+      if (reqCtx !== latestCtxRef.current) return;
       setSimState({
         ctx: reqCtx,
         safeRes: null,
@@ -238,7 +243,11 @@ export function GuardedSimCard({
           <input
             type="checkbox"
             checked={stressBypass}
-            onChange={(e) => setStressBypass(e.target.checked)}
+            onChange={(e) => {
+              abortRef.current?.abort();
+              setSimState(null);
+              setStressBypass(e.target.checked);
+            }}
             className="h-3 w-3 rounded border-slate-300 text-[#4F5BFF]"
           />
           <span>

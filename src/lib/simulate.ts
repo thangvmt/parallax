@@ -648,7 +648,7 @@ export async function simulateGuardedSwap(
   const parsedCu =
     typeof simVal.unitsConsumed === "number" &&
     Number.isInteger(simVal.unitsConsumed) &&
-    simVal.unitsConsumed >= 0
+    simVal.unitsConsumed > 0
       ? simVal.unitsConsumed
       : null;
 

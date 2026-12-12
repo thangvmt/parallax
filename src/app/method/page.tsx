@@ -509,7 +509,7 @@ export default function MethodPage() {
             </p>
             <ul className="grid gap-1.5 sm:grid-cols-2 text-slate-600 leading-relaxed">
               <li>• <strong>1m candles vs live fills:</strong> Models adverse price moves from 1m OHLCV candles plus 35 bps, not exact live orderbook or MEV execution.</li>
-              <li>• <strong>Heuristic score weights (delay model checked live):</strong> Cadence score rules use deterministic penalties, while 1m OHLCV delay coverage and the 10% flow guard are empirically checked against 120 live Mainnet Jupiter quotes (<code className="font-mono">retest/calibration.json</code>).</li>
+              <li>• <strong>Heuristic score weights (delay model checked live):</strong> Cadence score rules use deterministic penalties, while 1m OHLCV delay coverage and the 10% flow guard are empirically compared against timed Jupiter quotes for 102 pool-and-mint aligned swaps from 120 candidates (paired counts vary by size and delay; <code className="font-mono">retest/calibration.json</code>).</li>
               <li>• <strong>Recent swap window:</strong> Inspects the latest 10-40 valid swaps returned by CoinGecko rather than multi-year trade history.</li>
               <li>• <strong>Snapshot dates &amp; live drift:</strong> Dec 3 / Dec 6 snapshots capture surviving pools at snapshot time; live scores shift as new swaps arrive.</li>
               <li>• <strong>Source-wallet PnL only:</strong> CoinGecko wallet PnL measures the leader&apos;s realized profit, not guaranteed follower profit.</li>
