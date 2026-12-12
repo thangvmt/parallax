@@ -241,6 +241,13 @@ export interface WalletTradeItem {
 
 export interface WalletTradesResponse {
   data: WalletTradeItem[];
+  meta?: {
+    next_cursor?: string | null;
+    next?: string | null;
+    pagination?: {
+      next_cursor?: string | null;
+    } | null;
+  };
 }
 
 export interface WalletTransferItem {

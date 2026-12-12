@@ -305,6 +305,19 @@ export default function MethodPage() {
             <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-[#F2FCF6] p-3.5 text-xs text-emerald-900">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700 mt-0.5" />
             <span>
+              <strong>Narrow Sample / One-Hit / Buy-Drag Guard:</strong>{" "}
+              Green status is withheld (<code className="font-mono">&lt;=68 amber</code>)
+              for wallets with <code className="font-mono">&lt;5</code> unique
+              swaps, a <code className="font-mono">&lt;1h</code> multi-token or{" "}
+              <code className="font-mono">&lt;6h</code> single-token window,{" "}
+              <code className="font-mono">&lt;2</code> modeled buys,{" "}
+              <code className="font-mono">&gt;=5.00%</code> median{" "}
+              <code className="font-mono">+30s</code> buy-entry drag, or
+              one-hit wonders with <code className="font-mono">ex-Top1 &lt;= $0</code>.
+              Live audits paginate CoinGecko{" "}
+              <code className="font-mono">/wallets/&#123;address&#125;/trades</code>{" "}
+              up to 3 cursor pages (capped at 40 valid swap legs) when page 1 has{" "}
+              <code className="font-mono">&lt;20</code> unique transactions.
               <strong>Fail-Closed Coverage Guarantee:</strong> Empty/non-wallet
               addresses show N/A with zero PASS cards. Wallets with 0 recent
               swaps (or 0 priced swaps) returned in CoinGecko&apos;s live swap
@@ -388,8 +401,8 @@ export default function MethodPage() {
                     <td className="py-1.5 px-3 font-mono font-bold text-[#111526]">Capped at 2,500 bps (-25.00%)</td>
                   </tr>
                   <tr>
-                    <td className="py-1.5 px-3 font-semibold">Narrow Sample / One-Hit Cap</td>
-                    <td className="py-1.5 px-3">&lt; 5 unique txs or single token within &lt; 6h / unknown span, or One-Hit Wonder with ex-Top1 &lt;= 0</td>
+                    <td className="py-1.5 px-3 font-semibold">Narrow Sample / Entry Drag / One-Hit</td>
+                    <td className="py-1.5 px-3">&lt; 5 txs, &lt; 1h window, &lt; 2 buys, single token &lt; 6h, buy-entry drag &gt;= 5%, or ex-Top1 &lt;= 0</td>
                     <td className="py-1.5 px-3 font-mono font-bold text-amber-700">Cap &lt;= 68 (Amber; Final clamp 5–98)</td>
                   </tr>
                 </tbody>

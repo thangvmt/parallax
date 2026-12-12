@@ -3966,7 +3966,7 @@ test("V3.3 E3 & E2 & U3: buy-only exits are capped amber, 0-swap/unpriced wallet
   const pool1 = "PoolE311111111111111111111111111111111111111";
   const pool2 = "PoolE321111111111111111111111111111111111111";
   const baseSec = 1_796_255_400;
-  const flatCandles = Array.from({ length: 70 }, (_, m) => [
+  const flatCandles = Array.from({ length: 120 }, (_, m) => [
     baseSec + m * 60,
     0.1,
     0.1003,
@@ -4039,7 +4039,7 @@ test("V3.3 E3 & E2 & U3: buy-only exits are capped amber, 0-swap/unpriced wallet
           attributes: {
             tx_hash: `txE3Buy${idx}`,
             block_number: 300 + idx,
-            block_timestamp: new Date((baseSec + (9 - idx) * 240 + 15) * 1_000).toISOString(),
+            block_timestamp: new Date((baseSec + (9 - idx) * 420 + 15) * 1_000).toISOString(),
             tx_from_address: buyOnlyWallet,
             kind: "buy",
             volume_in_usd: "400",
@@ -4202,20 +4202,20 @@ test("V3.3 Closure P1: E1 ignores anomalous & duplicate-ID credits, E3 caps hori
   const poolB = "PoolClosB11111111111111111111111111111111111";
   const baseSec = 1_796_255_400;
 
-  // Build candles so first 10 buys+sells are covered at +10s/+30s, while SELL trades miss +60s/+180s candles
+  // Build candles so first 10 buys+sells span >1h and are covered at +10s/+30s, while SELL trades miss +60s/+180s candles
   const candles = [];
-  for (let m = 0; m < 70; m += 1) {
-    // Skip +60/+180 candles after sell minutes (idx 0..3 -> offsets 9*240, 8*240, 7*240, 6*240)
+  for (let m = 0; m < 120; m += 1) {
+    // Skip +60/+180 candles after sell minutes (idx 0..3 -> offsets 9*420, 8*420, 7*420, 6*420)
     const sec = baseSec + m * 60;
     const isSellPlus1Or3 =
-      sec === baseSec + 9 * 240 + 60 ||
-      sec === baseSec + 9 * 240 + 180 ||
-      sec === baseSec + 8 * 240 + 60 ||
-      sec === baseSec + 8 * 240 + 180 ||
-      sec === baseSec + 7 * 240 + 60 ||
-      sec === baseSec + 7 * 240 + 180 ||
-      sec === baseSec + 6 * 240 + 60 ||
-      sec === baseSec + 6 * 240 + 180;
+      sec === baseSec + 9 * 420 + 60 ||
+      sec === baseSec + 9 * 420 + 180 ||
+      sec === baseSec + 8 * 420 + 60 ||
+      sec === baseSec + 8 * 420 + 180 ||
+      sec === baseSec + 7 * 420 + 60 ||
+      sec === baseSec + 7 * 420 + 180 ||
+      sec === baseSec + 6 * 420 + 60 ||
+      sec === baseSec + 6 * 420 + 180;
     if (!isSellPlus1Or3) {
       candles.push([sec, 0.1, 0.1003, 0.0998, 0.1001, 15_000]);
     }
@@ -4280,7 +4280,7 @@ test("V3.3 Closure P1: E1 ignores anomalous & duplicate-ID credits, E3 caps hori
     attributes: {
       tx_hash: txHash,
       block_number: 400 + idx,
-      block_timestamp: new Date((baseSec + (9 - idx) * 240 + 5) * 1_000).toISOString(),
+      block_timestamp: new Date((baseSec + (9 - idx) * 420 + 5) * 1_000).toISOString(),
       tx_from_address: wallet,
       kind,
       volume_in_usd: "500",
@@ -4308,12 +4308,12 @@ test("V3.3 Closure P1: E1 ignores anomalous & duplicate-ID credits, E3 caps hori
     makeTrade("b4", "txB4", 16, "buy", mintA, 500),
     makeTrade("b5", "txB5", 17, "buy", mintB, 500),
   ];
-  // Adjust timestamps of b0..b5 to use clean positive baseSec offsets (baseSec + k*240 where k=0..5 -> indices 9..4)
+  // Adjust timestamps of b0..b5 to use clean positive baseSec offsets (baseSec + k*420 where k=0..5 -> indices 9..4)
   for (let i = 4; i < 10; i += 1) {
-    valid10[i].attributes.block_timestamp = new Date((baseSec + (9 - i) * 240 + 5) * 1_000).toISOString();
+    valid10[i].attributes.block_timestamp = new Date((baseSec + (9 - i) * 420 + 5) * 1_000).toISOString();
   }
-  // Ensure buy mint offsets 5..0 do not overlap with skipped sell candles (sell candles skip +60/+180 of 9*240, 8*240, 7*240, 6*240):
-  // Since 5*240 + 60 = 1260 and 6*240 = 1440, 4*240 + 180 = 1140, 5*240 + 180 = 1380 < 1440 -> zero overlap!
+  // Ensure buy mint offsets 5..0 do not overlap with skipped sell candles (sell candles skip +60/+180 of 9*420, 8*420, 7*420, 6*420):
+  // Since 5*420 + 180 = 2280 < 6*420 = 2520 -> zero overlap!
 
   const runWithTransfersAndTrades = (tradesList, transfersList) =>
     simulateWalletCopyLatency({
@@ -4351,7 +4351,7 @@ test("V3.3 Closure P1: E1 ignores anomalous & duplicate-ID credits, E3 caps hori
       type: "transfer",
       attributes: {
         tx_hash: "txB0",
-        block_timestamp: new Date((baseSec + 5 * 240 + 5) * 1_000).toISOString(),
+        block_timestamp: new Date((baseSec + 5 * 420 + 5) * 1_000).toISOString(),
         from_address: "Sender1111111111111111111111111111111111111",
         to_address: wallet,
         token_address: mintA,
@@ -4535,4 +4535,196 @@ test("TKT-01022 P1: missing/undefined RPC authority preserves CoinGecko yes/yes 
     explicitActiveRpc.preBuyChecks.cloneAndLiquidity.headline,
     "Contract authority risk (mint/freeze active)"
   );
+});
+
+test("Path 2 live guards: <1h multi-token burst (BvovJ-style 1B/5S in 2m) and >=5% buy-entry drag (E5KPz-style) cap <=68 amber", () => {
+  const solMint = "So11111111111111111111111111111111111111112";
+  const mintA = "TokGuardA11111111111111111111111111111111111";
+  const mintB = "TokGuardB11111111111111111111111111111111111";
+  const poolA = "PoolGuardA1111111111111111111111111111111111";
+  const poolB = "PoolGuardB1111111111111111111111111111111111";
+  const baseSec = 1_796_255_400;
+
+  // Flat candles spanning 4 hours
+  const flatCandles = Array.from({ length: 240 }, (_, m) => [
+    baseSec + m * 60,
+    0.1,
+    0.1002,
+    0.0998,
+    0.1,
+    25_000,
+  ]);
+
+  const makePnl = (addr) => ({
+    data: {
+      id: addr,
+      type: "wallet_pnl",
+      attributes: {
+        wallet_address: addr,
+        total_realized_pnl_usd: "42000",
+        total_unrealized_pnl_usd: "0",
+        win_rate: 62,
+        total_tokens: 4,
+        networks: [],
+        token_stats: [
+          {
+            network: "solana",
+            address: mintA,
+            name: "GA",
+            symbol: "GA",
+            decimals: 6,
+            realized_pnl_usd: "22000",
+            unrealized_pnl_usd: "0",
+            average_buy_price_usd: "0.10",
+            average_sell_price_usd: "0.15",
+            total_buy_count: 4,
+            total_sell_count: 4,
+            total_buy_token_amount: "1000",
+            total_sell_token_amount: "1000",
+            total_buy_usd: "100",
+            total_sell_usd: "150",
+          },
+          {
+            network: "solana",
+            address: mintB,
+            name: "GB",
+            symbol: "GB",
+            decimals: 6,
+            realized_pnl_usd: "20000",
+            unrealized_pnl_usd: "0",
+            average_buy_price_usd: "0.10",
+            average_sell_price_usd: "0.15",
+            total_buy_count: 4,
+            total_sell_count: 4,
+            total_buy_token_amount: "1000",
+            total_sell_token_amount: "1000",
+            total_buy_usd: "100",
+            total_sell_usd: "150",
+          },
+        ],
+      },
+    },
+  });
+
+  // Case 1: BvovJ-style — 6 swaps across 2 tokens inside 2 minutes (1 buy / 5 sells) MUST cap <= 68 amber Narrow Sample
+  const bvovAddr = "BvovGuard11111111111111111111111111111111111";
+  const bvovTrades = [0, 1, 2, 3, 4, 5].map((i) => ({
+    id: `bv-${i}`,
+    type: "trade",
+    attributes: {
+      tx_hash: `bvTx${i}`,
+      block_number: 100 + i,
+      block_timestamp: new Date((baseSec + i * 24 + 5) * 1_000).toISOString(),
+      tx_from_address: bvovAddr,
+      kind: i === 0 ? "buy" : "sell",
+      volume_in_usd: "250",
+      pool_address: i % 2 === 0 ? poolA : poolB,
+      pool_dex: "meteora",
+      from_token_address: i === 0 ? solMint : i % 2 === 0 ? mintA : mintB,
+      to_token_address: i === 0 ? mintA : solMint,
+      from_token_amount: i === 0 ? "2.5" : "250",
+      to_token_amount: i === 0 ? "250" : "2.5",
+      price_from_in_usd: i === 0 ? "100" : "0.10",
+      price_to_in_usd: i === 0 ? "0.10" : "100",
+      is_anomalous: false,
+    },
+  }));
+  const bvovRes = simulateWalletCopyLatency({
+    walletAddress: bvovAddr,
+    walletPnl: makePnl(bvovAddr),
+    walletTrades: { data: bvovTrades },
+    walletTransfers: { data: [] },
+    walletBalances: { data: { id: bvovAddr, type: "wallet_balance", attributes: { wallet_address: bvovAddr, total_value_usd: "0", total_holdings: 0, balances: [] } } },
+    ohlcvByPool: {
+      [poolA]: { baseAddress: mintA, candles: flatCandles },
+      [poolB]: { baseAddress: mintB, candles: flatCandles },
+    },
+    sourceStatus: { pnl: "ok", trades: "ok", transfers: "ok", balances: "ok", ohlcvRequested: 2, ohlcvRequestedPools: [poolA, poolB], ohlcvErroredPools: 0, ohlcvSkippedBudget: false },
+  });
+  assert.equal(bvovRes.cadence.isSmallRecentSample, true);
+  assert.equal(bvovRes.verdictTone, "amber");
+  assert.ok(bvovRes.copyabilityScore !== null && bvovRes.copyabilityScore <= 68);
+  assert.equal(bvovRes.verdictLabel, "Narrow Sample · Verify Before Copying");
+
+  // Case 2: E5KPz-style — >1h span, 2 buys (-12% drag each) + 8 flat sells (overall median ~-0.35%) MUST cap <=68 amber High Entry Drag
+  const ekAddr = "E5kpGuard11111111111111111111111111111111111";
+  const spikedCandles = flatCandles.map((c, m) => {
+    // Buys happen at minute 10 and minute 30 -> spike high on +1m candle (minutes 11 and 31) so buy drag > 10%
+    if (m === 11 || m === 31) {
+      return [c[0], 0.1, 0.125, 0.1, 0.115, 25_000];
+    }
+    return c;
+  });
+  const ekTrades = [
+    // 2 buys at minutes 10 and 30
+    ...[10, 30].map((m, i) => ({
+      id: `ek-b-${i}`,
+      type: "trade",
+      attributes: {
+        tx_hash: `ekBuy${i}`,
+        block_number: 200 + i,
+        block_timestamp: new Date((baseSec + m * 60 + 10) * 1_000).toISOString(),
+        tx_from_address: ekAddr,
+        kind: "buy",
+        volume_in_usd: "400",
+        pool_address: i === 0 ? poolA : poolB,
+        pool_dex: "meteora",
+        from_token_address: solMint,
+        to_token_address: i === 0 ? mintA : mintB,
+        from_token_amount: "4",
+        to_token_amount: "400",
+        price_from_in_usd: "100",
+        price_to_in_usd: "0.10",
+        is_anomalous: false,
+      },
+    })),
+    // 8 sells across minutes 50..190 (20 min apart) on flat candles
+    ...Array.from({ length: 8 }, (_, i) => {
+      const m = 50 + i * 20;
+      return {
+        id: `ek-s-${i}`,
+        type: "trade",
+        attributes: {
+          tx_hash: `ekSell${i}`,
+          block_number: 210 + i,
+          block_timestamp: new Date((baseSec + m * 60 + 10) * 1_000).toISOString(),
+          tx_from_address: ekAddr,
+          kind: "sell",
+          volume_in_usd: "400",
+          pool_address: i % 2 === 0 ? poolA : poolB,
+          pool_dex: "meteora",
+          from_token_address: i % 2 === 0 ? mintA : mintB,
+          to_token_address: solMint,
+          from_token_amount: "400",
+          to_token_amount: "4",
+          price_from_in_usd: "0.10",
+          price_to_in_usd: "100",
+          is_anomalous: false,
+        },
+      };
+    }),
+  ];
+  const ekRes = simulateWalletCopyLatency({
+    walletAddress: ekAddr,
+    walletPnl: makePnl(ekAddr),
+    walletTrades: { data: ekTrades },
+    walletTransfers: { data: [] },
+    walletBalances: { data: { id: ekAddr, type: "wallet_balance", attributes: { wallet_address: ekAddr, total_value_usd: "0", total_holdings: 0, balances: [] } } },
+    ohlcvByPool: {
+      [poolA]: { baseAddress: mintA, candles: spikedCandles },
+      [poolB]: { baseAddress: mintB, candles: spikedCandles },
+    },
+    sourceStatus: { pnl: "ok", trades: "ok", transfers: "ok", balances: "ok", ohlcvRequested: 2, ohlcvRequestedPools: [poolA, poolB], ohlcvErroredPools: 0, ohlcvSkippedBudget: false },
+  });
+  const ekP30 = ekRes.latencyPresets.find((p) => p.delaySec === 30);
+  assert.ok((ekP30?.buyMedianDragBps ?? 0) >= 500, "Buy median drag should be >=500 bps");
+  assert.ok((ekP30?.medianDragBps ?? 999) < 275, "Overall median drag still looks low (<275 bps)");
+  assert.equal(ekRes.cadence.isHighEntryDrag, true);
+  assert.equal(ekRes.verdictTone, "amber");
+  assert.ok(ekRes.copyabilityScore !== null && ekRes.copyabilityScore <= 68);
+  assert.equal(ekRes.verdictLabel, "High Entry Drag · Verify Before Copying");
+
+  const cmpEk = rankComparedWallets([ekRes, bvovRes], 60);
+  assert.equal(cmpEk.entries[0].effectiveTone, "amber");
+  assert.ok(cmpEk.entries[0].delayAdjustedScore !== null && cmpEk.entries[0].delayAdjustedScore <= 68);
 });

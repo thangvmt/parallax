@@ -14,8 +14,10 @@ import {
   toXrayTrace,
 } from "@/lib/coingecko";
 import {
+  KNOWN_AUTOMATED_BOTS,
   KNOWN_MANAGED_SOLANA_MINTS,
   KNOWN_PROTOCOL_SOLANA_MINTS,
+  KNOWN_SOLANA_RELAYERS,
   type OhlcvPoolData,
   type SourceStatus,
   type WalletAuditResult,
@@ -46,6 +48,39 @@ import {
 import { inspectSolanaAccount, isValidSolanaAddress } from "@/lib/solana";
 
 export const maxDuration = 30;
+
+function extractNextWalletTradesCursor(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const meta = (payload as { meta?: Record<string, unknown> }).meta;
+  if (!meta || typeof meta !== "object") return null;
+  const pagination =
+    meta.pagination && typeof meta.pagination === "object"
+      ? (meta.pagination as Record<string, unknown>)
+      : null;
+  const raw =
+    (typeof meta.next_cursor === "string" ? meta.next_cursor : null) ??
+    (pagination && typeof pagination.next_cursor === "string"
+      ? pagination.next_cursor
+      : null) ??
+    (typeof meta.next === "string" ? meta.next : null);
+  return raw && raw.trim().length > 0 ? raw.trim() : null;
+}
+
+function countUniqueRecentTradeTxs(
+  items: Array<{
+    id?: string;
+    attributes?: { tx_hash?: string; is_anomalous?: boolean };
+  }>
+): number {
+  const seen = new Set<string>();
+  for (let i = 0; i < items.length; i += 1) {
+    const it = items[i];
+    if (it?.attributes?.is_anomalous) continue;
+    const key = it?.attributes?.tx_hash?.trim() || it?.id || `row-${i}`;
+    seen.add(key);
+  }
+  return seen.size;
+}
 
 interface CachedWalletPayload {
   status: number;
@@ -252,6 +287,49 @@ export async function GET(request: NextRequest) {
                 tradesRes.value
               )
             );
+            const isKnownOperator = Boolean(
+              KNOWN_SOLANA_RELAYERS[address] || KNOWN_AUTOMATED_BOTS[address]
+            );
+            let nextCursor = extractNextWalletTradesCursor(walletTrades);
+            let pageIdx = 2;
+            const seenTradeIds = new Set(walletTrades.data.map((it) => it.id));
+            while (
+              nextCursor &&
+              !isKnownOperator &&
+              pageIdx <= 3 &&
+              countUniqueRecentTradeTxs(walletTrades.data) < 20 &&
+              Date.now() < deadlineMs - 6_500
+            ) {
+              try {
+                const nextRes = await getSolanaWalletTrades(address, {
+                  cursor: nextCursor,
+                  deadlineMs: Math.min(deadlineMs - 4_500, Date.now() + 4_500),
+                  allowRetry: false,
+                });
+                const nextValidated = validateWalletTradesPayload(nextRes.data);
+                if (!nextValidated) break;
+                for (const item of nextValidated.data) {
+                  if (!seenTradeIds.has(item.id)) {
+                    seenTradeIds.add(item.id);
+                    walletTrades.data.push(item);
+                  }
+                }
+                xray.push(
+                  toXrayTrace(
+                    `Wallet DEX Trades (p${pageIdx})`,
+                    "https://docs.coingecko.com/reference/wallet-trades",
+                    nextRes
+                  )
+                );
+                const candidateCursor = extractNextWalletTradesCursor(nextValidated);
+                if (!candidateCursor || candidateCursor === nextCursor) break;
+                nextCursor = candidateCursor;
+                pageIdx += 1;
+              } catch {
+                // Fail-open on extra pages: keep Page 1 intact without inflating quota on errors
+                break;
+              }
+            }
           } else {
             tradesStatus = "invalid_schema";
             xray.push({

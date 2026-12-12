@@ -355,11 +355,15 @@ export async function getSolanaWalletPnl(
 
 export async function getSolanaWalletTrades(
   walletAddress: string,
-  fetchOpts?: ForwardedFetchOptions
+  fetchOpts?: ForwardedFetchOptions & { cursor?: string | null }
 ) {
+  const cleanCursor =
+    typeof fetchOpts?.cursor === "string" && fetchOpts.cursor.trim()
+      ? fetchOpts.cursor.trim()
+      : null;
   return cgFetch<WalletTradesResponse>(
     `/onchain/networks/${SOLANA_NETWORK}/wallets/${encodeURIComponent(walletAddress)}/trades`,
-    undefined,
+    cleanCursor ? { cursor: cleanCursor } : undefined,
     { ...fetchOpts }
   );
 }

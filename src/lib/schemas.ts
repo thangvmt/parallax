@@ -79,6 +79,9 @@ export function validateWalletTradesPayload(
   }
   return {
     data: validItems as unknown as WalletTradesResponse["data"],
+    ...(isPlainObject(raw.meta)
+      ? { meta: raw.meta as WalletTradesResponse["meta"] }
+      : {}),
   };
 }
 

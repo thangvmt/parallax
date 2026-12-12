@@ -1016,6 +1016,9 @@ export function WalletAuditView({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
             <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5C647D]">
+                Cadence Score
+              </div>
               <div className={`text-3xl font-bold tracking-tight ${toneColors}`}>
                 {audit.copyabilityScore !== null ? (
                   <>
@@ -1037,11 +1040,10 @@ export function WalletAuditView({
                 <div className="mt-1 inline-flex items-center gap-1 rounded-md border border-[#FECDD3] bg-[#FFF1F2] px-2 py-0.5 text-[11px] font-semibold text-[#9F1239]">
                   <AlertTriangle className="h-3 w-3 shrink-0" />
                   <span>
-                    Size-capped{" "}
+                    Size Gate (${copySizeUsd.toLocaleString("en-US")}): FAIL · Max{" "}
                     {safeCopySizeUsd !== null
                       ? `${formatSafeSizeApprox(safeCopySizeUsd)}/order`
-                      : "$0/order"}{" "}
-                    · ${copySizeUsd.toLocaleString("en-US")} exceeds 10% 1m flow
+                      : "$0/order"}
                   </span>
                 </div>
               ) : copyCapacity.status === "tight" ||
@@ -1049,11 +1051,18 @@ export function WalletAuditView({
                 <div className="mt-1 inline-flex items-center gap-1 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[11px] font-semibold text-[#92400E]">
                   <AlertTriangle className="h-3 w-3 shrink-0" />
                   <span>
-                    Size-capped{" "}
+                    Size Gate (${copySizeUsd.toLocaleString("en-US")}): TIGHT · Max{" "}
                     {safeCopySizeUsd !== null
                       ? `${formatSafeSizeApprox(safeCopySizeUsd)}/order`
-                      : "<$10/order"}{" "}
-                    · tight for ${copySizeUsd.toLocaleString("en-US")}
+                      : "<$10/order"}
+                  </span>
+                </div>
+              ) : copyCapacity.status === "ok" &&
+                typeof copyCapacity.shareOf1mVolPct === "number" ? (
+                <div className="mt-1 inline-flex items-center gap-1 rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-semibold text-[#065F46]">
+                  <CheckCircle2 className="h-3 w-3 shrink-0" />
+                  <span>
+                    Size Gate (${copySizeUsd.toLocaleString("en-US")}): PASS ({copyCapacity.shareOf1mVolPct.toFixed(1)}% 1m flow)
                   </span>
                 </div>
               ) : null}

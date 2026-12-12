@@ -451,7 +451,8 @@ export function ParallaxApp({
     async (
       targetMode: "token" | "wallet",
       address: string,
-      pushUrl = true
+      pushUrl = true,
+      preferSnapshot = false
     ) => {
       activeAbortRef.current?.abort();
       setError(null);
@@ -508,7 +509,7 @@ export function ParallaxApp({
         const endpoint =
           targetMode === "wallet"
             ? `/api/audit/wallet?address=${encodeURIComponent(address)}`
-            : `/api/audit/token?address=${encodeURIComponent(address)}`;
+            : `/api/audit/token?address=${encodeURIComponent(address)}${preferSnapshot ? "&source=snapshot" : ""}`;
         const res = await fetch(endpoint, { signal: controller.signal });
         const json = (await res.json()) as {
           audit?: TokenAuditResult | WalletAuditResult;
@@ -688,7 +689,15 @@ export function ParallaxApp({
       if (nextTab === "token") {
         setTab("token");
         if (!tokenAudit) {
-          void executeAudit("token", FEATURED_STONK_TOKEN);
+          if (initialTokenAudit?.audit.tokenAddress === FEATURED_STONK_TOKEN) {
+            tokenXrayRef.current = initialTokenAudit.xray;
+            setTokenAudit(initialTokenAudit.audit);
+            setTokenIsSnapshot(true);
+            setXrayTraces(initialTokenAudit.xray);
+            syncUrlQuery("token", FEATURED_STONK_TOKEN);
+          } else {
+            void executeAudit("token", FEATURED_STONK_TOKEN, true, true);
+          }
         } else {
           setXrayTraces(tokenXrayRef.current);
           syncUrlQuery("token", tokenAudit.tokenAddress);
@@ -723,6 +732,7 @@ export function ParallaxApp({
       compareQueue,
       executeAudit,
       initialCompareSnapshots,
+      initialTokenAudit,
       openCompareWith,
       syncUrlQuery,
       tokenAudit,
@@ -2235,6 +2245,9 @@ export function ParallaxApp({
 
                           <div className="flex items-baseline justify-between gap-3 pt-1">
                             <div>
+                              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5C647D]">
+                                Cadence Score
+                              </div>
                               <div className={`text-3xl font-bold tracking-tight ${cardConfig.scoreCls}`}>
                                 {score !== null ? score : "N/A"}
                                 <span className="text-sm font-normal text-[#5C647D]">
@@ -2264,16 +2277,28 @@ export function ParallaxApp({
                             </div>
                           </div>
 
-                          <div className="pt-3 border-t border-[#E4E7F0] text-xs space-y-1">
+                          <div className="pt-3 border-t border-[#E4E7F0] text-xs space-y-1.5">
                             {idx === 0 && maxOrder10 !== null ? (
-                              <div className="font-semibold text-[#111526]">
-                                10% of sampled median 1m flow ≈ ${maxOrder10}/order
-                                {bucketStats && bucketStats.zeroExternalFlowBuckets > 0 ? (
-                                  <span className="font-normal text-[#5C647D]">
-                                    {" "}· {bucketStats.zeroExternalFlowBuckets}/{bucketStats.bucketCount} zero-flow min
-                                  </span>
+                              <>
+                                {pass25 !== null && pass1000 !== null && totalBuckets > 0 ? (
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                                    <span className="rounded-md border border-[#FECDD3] bg-[#FFF1F2] px-2 py-0.5 text-[#9F1239]">
+                                      $1,000 Gate: FAIL ({pass1000}/{totalBuckets})
+                                    </span>
+                                    <span className="rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[#065F46]">
+                                      $25 Gate: PASS ({pass25}/{totalBuckets})
+                                    </span>
+                                  </div>
                                 ) : null}
-                              </div>
+                                <div className="font-semibold text-[#111526]">
+                                  10% of sampled median 1m flow ≈ ${maxOrder10}/order
+                                  {bucketStats && bucketStats.zeroExternalFlowBuckets > 0 ? (
+                                    <span className="font-normal text-[#5C647D]">
+                                      {" "}· {bucketStats.zeroExternalFlowBuckets}/{bucketStats.bucketCount} zero-flow min
+                                    </span>
+                                  ) : null}
+                                </div>
+                              </>
                             ) : null}
                             <p className="text-[#5C647D] leading-relaxed">
                               {cardConfig.reason}

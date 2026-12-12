@@ -1007,6 +1007,7 @@ export interface WalletCadenceSummary {
   latestTradeAt?: string | null;
   isSmallRecentSample?: boolean;
   isExitUnverified?: boolean;
+  isHighEntryDrag?: boolean;
 }
 
 export interface WalletAuditResult {
@@ -2863,7 +2864,7 @@ export interface PrimaryOhlcvWindowTarget {
  */
 export function selectRecentValidWalletTrades(
   rawTrades: WalletTradeItem[] | null | undefined,
-  limit = 20
+  limit = 40
 ): WalletTradeItem[] {
   if (!Array.isArray(rawTrades) || limit <= 0) {
     return [];
@@ -2897,7 +2898,7 @@ export function selectPrimaryOhlcvWindows(
     volumeUsd: number;
   }
 
-  const recent = selectRecentValidWalletTrades(rawTrades, 20);
+  const recent = selectRecentValidWalletTrades(rawTrades, 40);
   const primaryByTx = new Map<string, PrimaryLegEntry>();
 
   for (let idx = 0; idx < recent.length; idx += 1) {
@@ -3842,7 +3843,7 @@ export function simulateWalletCopyLatency(params: {
     dexReceivedByTxMint.set(key, (dexReceivedByTxMint.get(key) ?? 0) + toAmt);
   }
 
-  const recentTrades = selectRecentValidWalletTrades(params.walletTrades?.data, 20);
+  const recentTrades = selectRecentValidWalletTrades(params.walletTrades?.data, 40);
 
   // Track sold non-benchmark tokens (latest sell timestamp + sold amount) for transfer matching
   const soldStatsByToken = new Map<
@@ -4255,9 +4256,22 @@ export function simulateWalletCopyLatency(params: {
   const isSingleTokenNarrow =
     distinctTokenCount === 1 &&
     (spanSeconds === null || spanSeconds < 21_600);
+  const isShortSpanSample =
+    uniqueRecentTxCount > 0 && (spanSeconds === null || spanSeconds < 3_600);
+  const isTooFewBuys = uniqueRecentTxCount > 0 && buyTxCount < 2;
   const isTooFewTxs = uniqueRecentTxCount > 0 && uniqueRecentTxCount < 5;
   const isSmallRecentSample = Boolean(
-    uniqueRecentTxCount > 0 && (isTooFewTxs || isSingleTokenNarrow)
+    uniqueRecentTxCount > 0 &&
+      (isTooFewTxs || isSingleTokenNarrow || isShortSpanSample || isTooFewBuys)
+  );
+  const preset30Meta = latencyPresets.find((p) => p.delaySec === 30);
+  const buyDrag30Bps = preset30Meta?.buyMedianDragBps ?? null;
+  const buyModeled30 = preset30Meta?.buyModeledCount ?? 0;
+  const isHighEntryDrag = Boolean(
+    !isAutomatedOperator &&
+      buyModeled30 > 0 &&
+      buyDrag30Bps !== null &&
+      buyDrag30Bps >= 500
   );
   const pricedSellCount = uniqueOhlcvReplays.filter(
     (r) =>
@@ -4288,6 +4302,7 @@ export function simulateWalletCopyLatency(params: {
     latestTradeAt,
     isSmallRecentSample,
     isExitUnverified,
+    isHighEntryDrag,
   };
 
   const buildPreCopyChecks = (
@@ -4716,7 +4731,10 @@ export function simulateWalletCopyLatency(params: {
     }
     verdictTone = copyabilityScore >= 45 ? "amber" : "red";
     verdictLabel = "One-Hit Wonder · Verify Before Copying";
-  } else if (isSmallRecentSample) {
+  } else if (
+    isSmallRecentSample &&
+    (clampedScore > 68 || (inboundFundedSymbols.length === 0 && !hasBurst))
+  ) {
     copyabilityScore = Math.min(68, clampedScore);
     if (copyabilityScore < clampedScore) {
       scoreBreakdown.push({
@@ -4726,7 +4744,7 @@ export function simulateWalletCopyLatency(params: {
     }
     verdictTone = copyabilityScore >= 45 ? "amber" : "red";
     verdictLabel = "Narrow Sample · Verify Before Copying";
-  } else if (isExitUnverified) {
+  } else if (isExitUnverified && (clampedScore > 68 || (inboundFundedSymbols.length === 0 && !hasBurst))) {
     copyabilityScore = Math.min(68, clampedScore);
     if (copyabilityScore < clampedScore) {
       scoreBreakdown.push({
@@ -4740,6 +4758,22 @@ export function simulateWalletCopyLatency(params: {
       sellTxCount === 0
         ? `Exit unverified (0 measured sells across ${buyTxCount} recent buy${buyTxCount === 1 ? "" : "s"})`
         : "Exit unverified (0 measured sell fills with 1m OHLCV candles)"
+    );
+  } else if (
+    isHighEntryDrag &&
+    (clampedScore > 68 || (inboundFundedSymbols.length === 0 && !hasBurst))
+  ) {
+    copyabilityScore = Math.min(68, clampedScore);
+    if (copyabilityScore < clampedScore) {
+      scoreBreakdown.push({
+        label: "Amber cap: High +30s buy-entry drag (>=5.00%)",
+        delta: copyabilityScore - clampedScore,
+      });
+    }
+    verdictTone = copyabilityScore >= 45 ? "amber" : "red";
+    verdictLabel = "High Entry Drag · Verify Before Copying";
+    flags.push(
+      `High +30s buy-entry median drag (-${((buyDrag30Bps ?? 0) / 100).toFixed(2)}% across ${buyModeled30} buy${buyModeled30 === 1 ? "" : "s"})`
     );
   } else {
     verdictTone =
@@ -4998,8 +5032,20 @@ export function rankComparedWallets(
           isHorizonExitUnverified ||
           (audit.cadence.sellTxCount === 0 && (audit.cadence.buyTxCount ?? 0) > 0)
       );
+      const isHorizonHighEntryDrag = Boolean(
+        typeof preset?.buyMedianDragBps === "number" &&
+          Number.isFinite(preset.buyMedianDragBps) &&
+          preset.buyMedianDragBps >= 500 &&
+          (preset.buyModeledCount ?? 0) > 0
+      );
+      const isBuyDragCapped = Boolean(
+        audit.cadence.isHighEntryDrag || isHorizonHighEntryDrag
+      );
       delayAdjustedScore =
-        isOneHitCapped || isNarrowCapped || isExitUnverifiedCapped
+        isOneHitCapped ||
+        isNarrowCapped ||
+        isExitUnverifiedCapped ||
+        isBuyDragCapped
           ? Math.min(68, shifted)
           : shifted;
       if (effectiveTone !== "neutral") {
@@ -5012,13 +5058,24 @@ export function rankComparedWallets(
       }
     }
 
+    const isHorizonBuyDragVerdict = Boolean(
+      typeof preset?.buyMedianDragBps === "number" &&
+        Number.isFinite(preset.buyMedianDragBps) &&
+        preset.buyMedianDragBps >= 500 &&
+        (preset.buyModeledCount ?? 0) > 0
+    );
     const effectiveVerdictLabel =
       isHorizonExitUnverified &&
       !audit.knownOperator &&
       !audit.coverage.degraded &&
       audit.verdictTone === "green"
         ? "Exit Unverified · Verify Before Copying"
-        : audit.verdictLabel;
+        : isHorizonBuyDragVerdict &&
+            !audit.knownOperator &&
+            !audit.coverage.degraded &&
+            audit.verdictTone === "green"
+          ? "High Entry Drag · Verify Before Copying"
+          : audit.verdictLabel;
 
     const effectiveScore = delayAdjustedScore ?? audit.copyabilityScore;
     const eligibleWinner =

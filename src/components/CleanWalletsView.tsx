@@ -42,6 +42,7 @@ export function CleanWalletsView({
 }: CleanWalletsViewProps) {
   const [onlyHolding, setOnlyHolding] = useState(false);
   const [hideTrump, setHideTrump] = useState(true);
+  const [hideSellHeavy, setHideSellHeavy] = useState(true);
   const [onlyMultiCoin, setOnlyMultiCoin] = useState(false);
   const [onlyMidSize, setOnlyMidSize] = useState(false);
   const [sortMode, setSortMode] = useState<"holding_first" | "pnl">("holding_first");
@@ -49,11 +50,19 @@ export function CleanWalletsView({
 
   const stats = summary.watchlistStats;
   const hasMultiCoin = summary.cleanHumanWallets.some((w) => w.tokenCount >= 2);
+  const isSellHeavy10x = (w: CleanHumanWalletRow) =>
+    (w.totalBuyCount === 0 && w.totalSellCount > 0) ||
+    (w.totalBuyCount > 0 && w.totalSellCount / w.totalBuyCount >= 10);
+  const sellHeavyCount = useMemo(
+    () => summary.cleanHumanWallets.filter(isSellHeavy10x).length,
+    [summary.cleanHumanWallets]
+  );
 
   const filteredWallets = useMemo(() => {
     const filtered = summary.cleanHumanWallets.filter((w) => {
       if (onlyHolding && !w.stillHolding) return false;
       if (hideTrump && w.isTrumpOnly) return false;
+      if (hideSellHeavy && isSellHeavy10x(w)) return false;
       if (onlyMultiCoin && w.tokenCount < 2) return false;
       if (onlyMidSize && w.totalRealizedPnlUsd >= 50_000) return false;
       return true;
@@ -75,6 +84,7 @@ export function CleanWalletsView({
     summary.cleanHumanWallets,
     onlyHolding,
     hideTrump,
+    hideSellHeavy,
     onlyMultiCoin,
     onlyMidSize,
     sortMode,
@@ -228,6 +238,20 @@ export function CleanWalletsView({
             >
               Ex-$TRUMP Outliers
             </button>
+            {sellHeavyCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => setHideSellHeavy((v) => !v)}
+                title="Excludes wallets whose sell count is >=10x buy count (or 0 buys) from table and export"
+                className={`rounded-lg border px-3 py-1.5 transition ${
+                  hideSellHeavy
+                    ? "border-[#4F5BFF] bg-[#EEF0FF] text-[#4F5BFF]"
+                    : "border-[#D5D9E6] bg-white text-[#474F66] hover:border-[#111526]"
+                }`}
+              >
+                Hide &gt;=10x Sells ({sellHeavyCount})
+              </button>
+            ) : null}
             {hasMultiCoin ? (
               <button
                 type="button"

@@ -96,20 +96,23 @@ export async function GET(request: NextRequest) {
   if (!isValidSolanaAddress(address)) {
     return noStoreJson({ error: "Invalid Solana token address." }, 400);
   }
-  if (!isCoinGeckoConfigured()) {
+  const sourceParam = request.nextUrl.searchParams.get("source")?.trim() ?? "";
+  if (!isCoinGeckoConfigured() || sourceParam === "snapshot") {
     const demo = getDemoTokenAudit(address);
     if (demo) {
       return noStoreJson({ ...demo, mode: "demo", demoMode: true }, 200);
     }
-    return noStoreJson(
-      {
-        error:
-          "Running in Zero-Key Demo Mode (30 indexed tokens available offline). Add COINGECKO_API_KEY to .env.local to audit any arbitrary Solana token live.",
-        mode: "demo",
-        demoMode: true,
-      },
-      503
-    );
+    if (!isCoinGeckoConfigured()) {
+      return noStoreJson(
+        {
+          error:
+            "Running in Zero-Key Demo Mode (30 indexed tokens available offline). Add COINGECKO_API_KEY to .env.local to audit any arbitrary Solana token live.",
+          mode: "demo",
+          demoMode: true,
+        },
+        503
+      );
+    }
   }
 
   let metricOutcome: "ok" | "error" = "error";

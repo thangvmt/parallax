@@ -2717,3 +2717,183 @@ test("NVDAx audit applies scaledUiAmountConfig, deduplicates RWA issuers, fails 
     else process.env.VERCEL = prevVercel;
   }
 });
+
+test("Path 2 route checks: wallet/trades cursor pagination merges unique swaps and /api/audit/token?source=snapshot uses 0 CG calls", async () => {
+  const prevFetch = globalThis.fetch;
+  const prevKey = process.env.COINGECKO_API_KEY;
+  process.env.COINGECKO_API_KEY = "CG-TEST-LIVE-KEY-PAGE";
+
+  const PAGE_WALLET = new PublicKey(new Uint8Array(32).fill(42)).toBase58();
+  const MINT_A = "PageMintA11111111111111111111111111111111111";
+  const POOL_A = "PagePoolA11111111111111111111111111111111111";
+  const SOL_MINT = "So11111111111111111111111111111111111111112";
+  const STONK_MINT = "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx";
+  const baseSec = 1_796_255_400;
+
+  let cgCallsOnSnapshotToken = 0;
+  const walletTradeUrls = [];
+
+  globalThis.fetch = async (input) => {
+    const url = typeof input === "string" ? input : input.url;
+    if (url.includes("api.mainnet-beta.solana.com")) {
+      return jsonRes({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { value: { owner: "11111111111111111111111111111111", executable: false } },
+      });
+    }
+    if (url.includes("pro-api.coingecko.com")) {
+      if (url.includes(STONK_MINT)) {
+        cgCallsOnSnapshotToken += 1;
+      }
+      if (url.includes("/pnl")) {
+        return jsonRes({
+          data: {
+            id: PAGE_WALLET,
+            type: "wallet_pnl",
+            attributes: {
+              wallet_address: PAGE_WALLET,
+              total_realized_pnl_usd: "12000",
+              total_unrealized_pnl_usd: "0",
+              win_rate: 60,
+              total_tokens: 2,
+              networks: [],
+              token_stats: [
+                {
+                  network: "solana",
+                  address: MINT_A,
+                  name: "PA",
+                  symbol: "PA",
+                  decimals: 6,
+                  realized_pnl_usd: "12000",
+                  unrealized_pnl_usd: "0",
+                  average_buy_price_usd: "0.10",
+                  average_sell_price_usd: "0.15",
+                  total_buy_count: 6,
+                  total_sell_count: 6,
+                  total_buy_token_amount: "1000",
+                  total_sell_token_amount: "1000",
+                  total_buy_usd: "100",
+                  total_sell_usd: "150",
+                },
+              ],
+            },
+          },
+        });
+      }
+      if (url.includes("/trades")) {
+        walletTradeUrls.push(url);
+        const u = new URL(url);
+        const cur = u.searchParams.get("cursor");
+        const mk = (id, txHash, mOffset, kind) => ({
+          id,
+          type: "trade",
+          attributes: {
+            pool_address: POOL_A,
+            pool_dex: "meteora",
+            block_number: 500 + mOffset,
+            block_timestamp: new Date((baseSec + mOffset * 60 + 5) * 1_000).toISOString(),
+            tx_hash: txHash,
+            tx_from_address: PAGE_WALLET,
+            kind,
+            from_token_address: kind === "buy" ? SOL_MINT : MINT_A,
+            to_token_address: kind === "buy" ? MINT_A : SOL_MINT,
+            from_token_amount: "1",
+            to_token_amount: "100",
+            price_from_in_usd: kind === "buy" ? "100" : "0.10",
+            price_to_in_usd: kind === "buy" ? "0.10" : "100",
+            volume_in_usd: "100",
+            is_anomalous: false,
+          },
+        });
+        if (!cur) {
+          return jsonRes({
+            data: Array.from({ length: 8 }, (_, i) =>
+              mk(`p1-${i}`, `tx-p1-${i}`, 60 + i * 20, i % 2 === 0 ? "buy" : "sell")
+            ),
+            meta: { next_cursor: "cursor-page-2" },
+          });
+        }
+        if (cur === "cursor-page-2") {
+          return jsonRes({
+            data: [
+              // Duplicate item id from page 1 must be deduplicated
+              mk("p1-0", "tx-p1-0", 60, "buy"),
+              ...Array.from({ length: 6 }, (_, i) =>
+                mk(`p2-${i}`, `tx-p2-${i}`, i * 8, i % 2 === 0 ? "buy" : "sell")
+              ),
+            ],
+            meta: { next_cursor: "cursor-page-3" },
+          });
+        }
+        if (cur === "cursor-page-3") {
+          // Simulate upstream 500 on page 3: fail-open preserves pages 1 + 2!
+          return jsonRes({ error: "transient" }, 500);
+        }
+      }
+      if (url.includes("/transfers")) {
+        return jsonRes({ data: [] });
+      }
+      if (url.includes("/balances")) {
+        return jsonRes({
+          data: {
+            id: PAGE_WALLET,
+            type: "wallet_balance",
+            attributes: { wallet_address: PAGE_WALLET, total_value_usd: "0", total_holdings: 0, balances: [] },
+          },
+        });
+      }
+      if (url.includes("/ohlcv/minute")) {
+        return jsonRes({
+          data: {
+            attributes: {
+              ohlcv_list: Array.from({ length: 240 }, (_, m) => [
+                baseSec + m * 60,
+                0.1,
+                0.1003,
+                0.0998,
+                0.1001,
+                20_000,
+              ]),
+            },
+          },
+          meta: { base: { address: MINT_A, symbol: "PA" }, quote: { address: SOL_MINT, symbol: "SOL" } },
+        });
+      }
+    }
+    return jsonRes({}, 404);
+  };
+
+  try {
+    // 1. Token snapshot query parameter returns demo snapshot with 0 CoinGecko calls even when API key is configured
+    const snapTokenRes = await tokenRoute.GET(
+      makeMockRequest(
+        `https://parallax.tatthang.io/api/audit/token?address=${STONK_MINT}&source=snapshot`,
+        "203.0.113.220",
+        { origin: "https://parallax.tatthang.io", host: "parallax.tatthang.io" }
+      )
+    );
+    assert.equal(snapTokenRes.status, 200);
+    const snapTokenJson = await snapTokenRes.json();
+    assert.equal(snapTokenJson.demoMode, true);
+    assert.equal(cgCallsOnSnapshotToken, 0);
+
+    // 2. Wallet audit merges paginated trades (page 1: 8 + page 2: 6 unique = 14 unique swaps) and survives page 3 fail-open
+    const walletRes = await walletRoute.GET(
+      makeMockRequest(
+        `https://parallax.tatthang.io/api/audit/wallet?address=${PAGE_WALLET}`,
+        "203.0.113.221",
+        { origin: "https://parallax.tatthang.io", host: "parallax.tatthang.io" }
+      )
+    );
+    assert.equal(walletRes.status, 200);
+    const walletJson = await walletRes.json();
+    assert.equal(walletJson.audit.cadence.uniqueTxCount, 14);
+    assert.ok(walletTradeUrls.some((u) => u.includes("cursor=cursor-page-2")));
+    assert.ok(walletJson.xray.some((t) => String(t.label).includes("(p2)")));
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
+    else process.env.COINGECKO_API_KEY = prevKey;
+  }
+});
