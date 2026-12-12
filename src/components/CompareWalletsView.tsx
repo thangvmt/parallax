@@ -118,7 +118,11 @@ interface CompareWalletsViewProps {
   onSnapshotModeChange?: (isSnapshot: boolean) => void;
   onInspectWallet: (
     address: string,
-    opts?: { preferSnapshot?: boolean }
+    opts?: {
+      preferSnapshot?: boolean;
+      copySizeUsd?: number;
+      delaySec?: LatencyPresetSeconds;
+    }
   ) => void;
   onSyncQueue: (addresses: string[]) => void;
 }
@@ -1450,6 +1454,8 @@ export function CompareWalletsView({
                     onClick={() =>
                       onInspectWallet(winnerAudit.walletAddress, {
                         preferSnapshot: isShowingSnapshot || demoMode,
+                        copySizeUsd,
+                        delaySec: selectedDelaySec,
                       })
                     }
                     className="inline-flex items-center gap-1.5 rounded-lg bg-[#4F5BFF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3E4AE8] transition"
@@ -2028,6 +2034,8 @@ export function CompareWalletsView({
                             onClick={() =>
                               onInspectWallet(entry.walletAddress, {
                                 preferSnapshot: isShowingSnapshot || demoMode,
+                                copySizeUsd,
+                                delaySec: selectedDelaySec,
                               })
                             }
                             className="inline-flex items-center gap-1 text-xs font-semibold text-[#4F5BFF] hover:underline"
@@ -2616,6 +2624,8 @@ export function CompareWalletsView({
                             onClick={() =>
                               onInspectWallet(entry.walletAddress, {
                                 preferSnapshot: isShowingSnapshot || demoMode,
+                                copySizeUsd,
+                                delaySec: selectedDelaySec,
                               })
                             }
                             className="inline-flex items-center gap-1 rounded-lg bg-[#EEF0FF] border border-[#C7CEFF] px-3 py-1.5 text-xs font-semibold text-[#4F5BFF] hover:bg-[#4F5BFF] hover:text-white transition"

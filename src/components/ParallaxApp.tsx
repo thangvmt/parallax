@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import type { ApiXrayTrace } from "@/lib/coingecko-types";
 import {
+  type LatencyPresetSeconds,
   type SearchTokenItem,
   type TokenAuditResult,
   type WalletAuditResult,
@@ -256,6 +257,13 @@ export function ParallaxApp({
   const [compareRunNonce, setCompareRunNonce] = useState<number>(
     initialCompareToLoad.length > 0 ? 1 : 0
   );
+  const [walletInitialCopySizeUsd, setWalletInitialCopySizeUsd] = useState<
+    number | undefined
+  >(undefined);
+  const [walletInitialDelaySec, setWalletInitialDelaySec] = useState<
+    LatencyPresetSeconds | undefined
+  >(undefined);
+  const [walletOpenNonce, setWalletOpenNonce] = useState<number>(0);
   const [connectedAddress, setConnectedAddress] = useState<string | null>(null);
   const [connectedWalletName, setConnectedWalletName] = useState<string | null>(
     null
@@ -472,12 +480,17 @@ export function ParallaxApp({
       targetMode: "token" | "wallet",
       address: string,
       pushUrl = true,
-      preferSnapshot = false
+      preferSnapshot = false,
+      preserveInitialControls = false
     ) => {
       activeAbortRef.current?.abort();
       setError(null);
       setSearchOpen(false);
       setSearchHint(null);
+      if (targetMode === "wallet" && !preserveInitialControls) {
+        setWalletInitialCopySizeUsd(undefined);
+        setWalletInitialDelaySec(undefined);
+      }
       setTab(targetMode);
       setInputAddress(address);
 
@@ -588,7 +601,17 @@ export function ParallaxApp({
   );
 
   const openWalletFromOverview = useCallback(
-    (addr: string, opts?: { preferSnapshot?: boolean }) => {
+    (
+      addr: string,
+      opts?: {
+        preferSnapshot?: boolean;
+        copySizeUsd?: number;
+        delaySec?: LatencyPresetSeconds;
+      }
+    ) => {
+      setWalletInitialCopySizeUsd(opts?.copySizeUsd);
+      setWalletInitialDelaySec(opts?.delaySec);
+      setWalletOpenNonce((n) => n + 1);
       const snap = initialCompareSnapshots?.[addr];
       if (opts?.preferSnapshot && snap) {
         activeAbortRef.current?.abort();
@@ -634,7 +657,7 @@ export function ParallaxApp({
         return;
       }
       setMobileNavOpen(false);
-      void executeAudit("wallet", addr);
+      void executeAudit("wallet", addr, true, false, true);
     },
     [executeAudit, initialCompareSnapshots, syncUrlQuery]
   );
@@ -2047,7 +2070,7 @@ export function ParallaxApp({
                       <strong className="font-bold text-white tabular-nums">
                         {overviewStats.memesUncopyablePnlPct.toFixed(1)}%
                       </strong>{" "}
-                      of top-20 memecoin profit in our Dec 3 study went to wallets that fail copy checks. Audit 1m candle delay drag, pool flow size limits, and shared app relayers before you follow.
+                      of top-20 memecoin profit in our Dec 3 study went to wallets flagged by our copyability screen (shared app relayers, HFT/maker bots, transfer-funded or zero-buy sellers). Audit 1m candle delay drag, pool flow size limits, and live RPC signers before you follow.
                     </p>
                     <div className="flex flex-wrap items-center gap-3 pt-1">
                       <button
@@ -2343,7 +2366,7 @@ export function ParallaxApp({
                               pass25 !== null &&
                               pass1000 !== null &&
                               totalBuckets > 0
-                                ? `$1,000 stayed within our 10% pool-flow limit in ${pass1000} of ${totalBuckets} sampled minutes. $25 stayed within it in ${pass25} of ${totalBuckets}.`
+                                ? `Wallet-level cap ~$${Math.round(maxOrder10 ?? 35).toLocaleString("en-US")}/order (10% of median sampled 1m flow across pools): $1,000 fit in ${pass1000}/${totalBuckets} minutes vs ${pass25}/${totalBuckets} at $25. Latest FOLD buy hit the 25% model cap at +30s; median modeled drag was 0.69% across 10 swaps.`
                                 : "Balanced human DEX cadence with positive Ex-Top1 PnL.",
                             cta: "Inspect #1 Survivor",
                             ctaCls:
@@ -2356,7 +2379,7 @@ export function ParallaxApp({
                                 "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]",
                               scoreCls: "text-[#B45309]",
                               reason:
-                                "Sold tokens arrived via prior wallet transfers (ZEC, TTWO, ANT), not DEX buys. Verify funding origins before copying.",
+                                "Dec 6 snapshot flagged inbound transfers matching sold tokens (ZEC, TTWO, ANT) prior to same-tx filtering: ZEC and ANT show same-tx cross-pool legs, while only a sell is visible for TTWO.",
                               cta: "Inspect Caution Wallet",
                               ctaCls:
                                 "border border-[#FDE68A] bg-[#FFFBEB] text-[#92400E] hover:bg-[#FEF3C7]",
@@ -2539,13 +2562,21 @@ export function ParallaxApp({
             />
           ) : tab === "wallet" && walletAudit ? (
             <WalletAuditView
-              key={walletAudit.walletAddress}
+              key={`${walletAudit.walletAddress}-${walletOpenNonce}`}
               audit={walletAudit}
+              initialCopySizeUsd={walletInitialCopySizeUsd}
+              initialDelaySec={walletInitialDelaySec}
               demoMode={demoMode}
               isSnapshot={walletIsSnapshot}
               connectedAddress={connectedAddress}
               onRefreshLive={() =>
-                void executeAudit("wallet", walletAudit.walletAddress, true)
+                void executeAudit(
+                  "wallet",
+                  walletAudit.walletAddress,
+                  true,
+                  false,
+                  true
+                )
               }
               resolvedDomainLabel={
                 resolvedDomainsByAddress[walletAudit.walletAddress] ?? null

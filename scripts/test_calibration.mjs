@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { fetchCalibrationOhlcv } from "./fetch_calibration_ohlcv.mjs";
 import {
   analyzeCalibration,
   loadForensicsRuntime,
+  sha256PlanFile,
   sha256Text,
   verifyAndParseHashChain,
 } from "./verify_calibration.mjs";
@@ -150,6 +154,14 @@ test("analyzeCalibration computes deterministic metrics, confusion matrix, boots
   assert.equal(pilotReport.collection.deadPools.length, 5);
   assert.equal(pilotReport.primary.horizon30s_100usd.pairedCount, 10);
   assert.equal(pilotReport.primary.horizon30s_100usd.conservativeCoverage, 0.8);
+  assert.equal(pilotReport.supplemental.flat35Baseline30s100.pairedCount, 10);
+  assert.equal(pilotReport.supplemental.flat35Baseline30s100.modelCoverage, 0.8);
+  assert.equal(
+    pilotReport.supplemental.flat35Baseline30s100.note,
+    "Post-hoc, same sample, not pre-registered"
+  );
+  assert.equal(typeof pilotReport.supplemental.flat35Baseline30s100.modelMaeBps, "number");
+  assert.equal(typeof pilotReport.supplemental.flat35Baseline30s100.flat35MaeBps, "number");
   assert.equal(pilotReport.primary.horizon30s_100usd.underestimateCount, 2);
   // 90th percentile between 40 and 80 via linear interp = 76
   assert.equal(pilotReport.primary.horizon30s_100usd.underestimateP90Bps, 76);
@@ -278,5 +290,36 @@ test("fetchCalibrationOhlcv honors strict maxCalls cap and sends only x-cg-pro-a
   }
   for (const redir of seenRedirects) {
     assert.equal(redir, "error");
+  }
+});
+
+test("sha256PlanFile is LF/CRLF invariant while rejecting 1-byte real content mutation", () => {
+  const realPlanPath = path.resolve(import.meta.dirname, "..", "retest", "calibration_plan.md");
+  const expectedRoot = "22c6f5feab1237ca6fb340ca6eef6a690c08516f06d9d262b45b8c79580b77e4";
+  assert.equal(sha256PlanFile(realPlanPath), expectedRoot);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "parallax-plan-test-"));
+  try {
+    const lfText = fs.readFileSync(realPlanPath, "utf8").replace(/\r\n/g, "\n");
+    const crlfText = lfText.replace(/\n/g, "\r\n");
+    const lfPath = path.join(tmpDir, "plan-lf.md");
+    const crlfPath = path.join(tmpDir, "plan-crlf.md");
+    const editedPath = path.join(tmpDir, "plan-edited.md");
+
+    fs.writeFileSync(lfPath, lfText, "utf8");
+    fs.writeFileSync(crlfPath, crlfText, "utf8");
+    fs.writeFileSync(editedPath, lfText.replace("Version", "Versi0n"), "utf8");
+
+    assert.equal(sha256PlanFile(lfPath), expectedRoot);
+    assert.equal(sha256PlanFile(crlfPath), expectedRoot);
+    assert.notEqual(sha256PlanFile(editedPath), expectedRoot);
+
+    const validChain = makeHashChain([{ type: "exclusion", reason: "zero_delta", sig: "sig1" }], expectedRoot);
+    assert.throws(
+      () => verifyAndParseHashChain(validChain, sha256PlanFile(editedPath)),
+      /Hash chain break/
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

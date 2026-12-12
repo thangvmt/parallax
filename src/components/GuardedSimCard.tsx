@@ -217,7 +217,7 @@ export function GuardedSimCard({
             </span>
           </div>
           <p className="text-[10px] text-slate-500">
-            Read-Only · sigVerify: false · Nothing is signed or broadcast · 1m flow from this Wallet Audit (limit 3 req/min per IP).
+            Read-Only · sigVerify: false · Nothing is signed or broadcast · Uses wallet-level median 1m flow from this audit (limit 3 req/min per IP).
           </p>
         </div>
 

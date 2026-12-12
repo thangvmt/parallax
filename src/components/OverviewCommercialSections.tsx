@@ -42,7 +42,7 @@ export function OverviewCommercialSections({
     {
       id: "893",
       question: `Why did ${memesUncopyablePnlPct.toFixed(1)}% of top-20 memecoin profit fail copy checks?`,
-      answer: `In our Dec 3 study across ${memesCount} Solana memecoins (340 top-20 slots, part of ${totalSlotsAnalyzed} slots across 30 pools), most headline leaderboard profit went to shared app relayers, multi-pool HFT/maker bots, transfer-funded sellers, or wallets with high modeled 1-minute delay drag. Copying those addresses mirrors leaderboard numbers that vanish once you arrive later.`,
+      answer: `In our Dec 3 sample of ${memesCount} Solana memecoins (340 top-20 slots across ${totalSlotsAnalyzed} total slots in 30 pools), wallets flagged by our copyability screen (shared app relayers, HFT/maker bots, transfer-funded or zero-buy sellers) accounted for ${memesUncopyablePnlPct.toFixed(1)}% of reported Top-20 realized PnL. We tested copy delay separately on individual wallet audits and our timed Jupiter quote check.`,
     },
     {
       id: "size-gate",

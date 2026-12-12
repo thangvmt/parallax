@@ -4918,4 +4918,18 @@ test("May P1 & August mutation guards: <2 modeled buys, short-span alone, too-fe
   assert.equal(cmpHorizonLowBuy.entries[0].effectiveTone, "amber");
   assert.ok(cmpHorizonLowBuy.entries[0].delayAdjustedScore !== null && cmpHorizonLowBuy.entries[0].delayAdjustedScore <= 68);
   assert.equal(cmpHorizonLowBuy.entries[0].verdictLabel, "Narrow Sample · Verify Before Copying");
+
+  // Compare -> Wallet Audit initial control carryover vs direct default
+  assert.deepEqual(
+    forensics.resolveInitialWalletAuditControls({ copySizeUsd: 25, delaySec: 180 }),
+    { copySizeUsd: 25, delaySec: 180 }
+  );
+  assert.deepEqual(forensics.resolveInitialWalletAuditControls(), {
+    copySizeUsd: 1000,
+    delaySec: 30,
+  });
+  assert.deepEqual(
+    forensics.resolveInitialWalletAuditControls({ copySizeUsd: 999, delaySec: 999 }),
+    { copySizeUsd: 1000, delaySec: 30 }
+  );
 });

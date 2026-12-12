@@ -8,8 +8,8 @@
 
 | Role | Wallet | Score & Verdict | +30s Drag | Key Decision Check |
 |---|---|---|---|---|
-| **#1 Survivor** | `3WxibuvN...PxJS` | **90/100** · `Copyable Cadence` | **-0.69%** (`10/10 exact`) | 10% of sampled median 1m flow ≈ `$35/order` (`1/10` zero-flow; `$25` within limit in `7/10` buckets; `$1,000` within limit in `0/10` buckets, `283.6%` of median) |
-| **#2 Caution** | `GZetT3...J2vq` | **45/100** · `Transfer-Funded Sells` | **-0.48%** (`4/8 exact`) | Prior inbound transfers matched sold tokens (`ZEC`, `TTWO`, `ANT`). `STONK` accounts for 74% of positive PnL in the sampled top 30. |
+| **#1 Survivor** | `3WxibuvN...PxJS` | **90/100** · `Copyable Cadence` | **-0.69%** (`10/10` exact) | Wallet-level 10% cap across pools ≈ `$35/order` (`1/10` zero-flow; `$25` fits `7/10` buckets; `$1,000` fits `0/10`, `283.6%` of median). Latest `FOLD` buy hit 25% model cap at `+30s`. |
+| **#2 Caution** | `GZetT3...J2vq` | **45/100** · `Transfer-Funded Sells` | **-0.48%** (`4/8` exact) | Flagged `ZEC`, `TTWO`, `ANT`; `STONK` is 74% of top-30 profit. Dec 6 snapshot predates same-tx filtering (`ZEC`/`ANT` show same-tx cross-pool legs; only a sell is visible for `TTWO`). |
 | **#3 Trap** | `AgmLJB...zN51` | **12/100** · `Shared Relayer` | **-1.57%** (`0/8 exact`) | Shared FOMO app relayer across `10/30` pools (`2.11M+` in-pool swaps; `7.26M` lifetime) |
 
 - **Live App:** https://parallax.tatthang.io · **Methodology:** https://parallax.tatthang.io/method
@@ -45,10 +45,6 @@ Full ledger: [retest/RESULTS.md](./retest/RESULTS.md) · Machine-readable proof:
 |---|---|
 | ![Parallax Q&A and Model Limits](./docs/screenshots/overview-qa.png) | ![Wallet Audit Verdict and Execution Fingerprint](./docs/screenshots/wallet-audit.png) |
 
-| Watchlist & Caution Guard (`53` Export Candidates / `70` Screened) |
-|---|
-| ![Watchlist Caution Guard and Export Filter](./docs/screenshots/watchlist.png) |
-
 ---
 
 ## What Parallax Solves
@@ -70,7 +66,7 @@ flowchart LR
   CG["CoinGecko API (14 Endpoint Families)"] --> Proxy["Server-Side Proxy & Guardrails (Key Isolation · Same-Origin · Upstash Redis L2 Cache/Budget)"]
   RPC["Solana Mainnet RPC (getAccountInfo & getTransaction v1)"] --> Proxy
   JUP["Jupiter Swap v1 (Two-Quote Round-Trip)"] --> Proxy
-  Proxy --> Engine["Deterministic Forensics Engine (1m OHLCV Replay · 10% Flow Guard · 68/68 Tests · verify:retest)"]
+  Proxy --> Engine["Deterministic Forensics Engine (1m OHLCV Replay · 10% Flow Guard · 74/74 Tests · verify:retest)"]
   Engine --> UI["Next.js UI (Zero-Key Snapshot Mode · Live Mainnet Desk · Read-Only Wallet Standard)"]
 ```
 
@@ -84,7 +80,7 @@ Parallax is a **100% greenfield build created during the December 1–15, 2026 h
 - **Deterministic Scoring & Latency Engine (`src/lib/forensics.ts`):** Implemented CoinGecko 1m OHLCV swap-window replay (`limit=1000`, cursor pagination up to 3 pages / 40 valid swap legs, multi-hop transaction deduplication), conservative intra-candle slippage curves (`+10s`/`+30s`/`+60s`/`+3m`), transfer-dumper cross-checks, clone-token warnings, and head-to-head wallet ranking.
 - **Full-Stack Next.js App (`src/components/*`, `src/app/api/*`):** Shipped Clean `Overview` landing, Head-to-Head Compare, Deep Wallet Audit + PNG/CSV/JSON exporters, Token Top-20 Risk Inspector + Global RWA Benchmark, Pre-Screened Watchlist (`Still Holding` first, `Ex-$TRUMP Outliers` & `Hide >=10x Sells` defaults), `30-Pool Scan Log`, Methodology page (`/method`), and an in-app `API Trace` drawer showing live endpoints and latencies.
 - **Read-Only Wallet Connect (`src/lib/wallet-connect.ts`, `src/components/WalletConnectButton.tsx`):** Authored a strictly read-only Wallet Standard + injected Phantom/Solflare/Backpack fallback module portaled cleanly outside sticky blur containers, enforcing Solana chain filtering and manual Base58 fallback.
-- **Security Hardening & Quota Protection (`src/lib/rate-limit.ts`):** Added server-only API key isolation, host/RPC/Jupiter SSRF egress validation, Same-Origin request guards (`403 no-store` on direct external API scrapes across all 10 protected API routes), Upstash Redis SHA-256 L2 response caching + atomic minute budgets, `0`-call Overview & snapshot hydration (`Refresh Live Data` / `Load Live Trending` strictly on demand), keyed-HMAC anonymized route telemetry on admitted API requests (`USAGE_METRIC_SALT`, zero writes on pre-handler Same-Origin `403` / per-IP `429` blocks and zero search queries persisted), and a `68`-case automated Node test suite (`npm test`) plus offline `600`-slot deterministic verifier (`npm run verify:retest`).
+- **Security Hardening & Quota Protection (`src/lib/rate-limit.ts`):** Added server-only API key isolation, host/RPC/Jupiter SSRF egress validation, Same-Origin request guards (`403 no-store` on direct external API scrapes across all 11 protected API routes), Upstash Redis SHA-256 L2 response caching + atomic minute budgets, `0`-call Overview & snapshot hydration (`Refresh Live Data` / `Load Live Trending` strictly on demand), keyed-HMAC anonymized route telemetry on admitted API requests (`USAGE_METRIC_SALT`, zero writes on pre-handler Same-Origin `403` / per-IP `429` blocks and zero search queries persisted), and a `74`-case automated Node test suite (`npm test`) plus offline `600`-slot deterministic verifier (`npm run verify:retest`).
 
 ---
 
@@ -125,6 +121,7 @@ Collected in one `6.4h` live session on Dec 12 (`08:08–14:35 UTC`; `118` regul
 | **`$1,000`** | `93` | `0 / 7 / 2` | **`62.4%`** | `40.4%–84.6%` | `35` (`+573.8 bps`) | `155.2 bps` | `+34.0` vs `35.0 bps` |
 
 - **10% Pool-Flow Guard (`+30s`, retrospective event-minute proxy):** In this sample a `$1,000` clip exceeded 10% of the event minute's flow (ex-leader) in `91` of `93` swaps (`TP=35, FP=56, TN=1, FN=1`; precision `38.5%` vs `38.7%` base failure rate), blocking almost every `$1,000` clip. At `$25` it flagged `60` of `100` (`TP=7, FP=53, TN=35, FN=5`; precision `11.7%` vs `12.0%` base rate). Read it as a blunt size cap on a retrospective single-minute proxy (distinct from `Wallet Audit`'s multi-bucket median), paired with on-demand `POST /api/simulate` for checking specific routes.
+- **Supplemental `$100` / `+30s` Flat 35 bps Comparison (`n=100`, post-hoc, same sample, not pre-registered):** `1m OHLCV` model vs constant `35 bps` floor: `MAE` `76.9` vs `144.0 bps`, conservative coverage `88.0%` vs `74.0%`. Calm-minute median sits at the `35 bps` fee floor; the model ignores order size.
 
 ---
 
@@ -153,7 +150,7 @@ Parallax runs out of the box with **no API keys required**, and behaves **fail-c
 
 ```bash
 npm install
-npm test            # 73 automated unit, hardening, calibration & route tests
+npm test            # 74 automated unit, hardening, calibration & route tests
 npm run verify:retest       # Deterministic 0-key recomputation of 600 slots, buckets & RWA fixture
 npm run verify:calibration -- --check  # Deterministic SHA-256 chain & 120-swap calibration check
 npm run lint

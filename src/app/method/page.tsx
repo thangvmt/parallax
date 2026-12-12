@@ -602,7 +602,16 @@ export default function MethodPage() {
             metering + server-side Redis response caching behind Same-Origin,{" "}
             <code className="font-mono">private, max-age</code> cache headers on
             healthy live responses, strict <code className="font-mono">no-store</code>{" "}
-            on demo, error &amp; degraded paths, keyed-HMAC anonymized route telemetry on admitted requests (zero telemetry writes on pre-handler Same-Origin <code className="font-mono">403</code> and per-IP <code className="font-mono">429</code> blocks; post-admission upstream errors still count as route <code className="font-mono">error</code>, and zero search queries are persisted), and CSP/security headers.
+            on demo, error &amp; degraded paths, keyed-HMAC anonymized route telemetry on admitted requests (zero telemetry writes on pre-handler Same-Origin <code className="font-mono">403</code> and per-IP <code className="font-mono">429</code> blocks; post-admission upstream errors still count as route <code className="font-mono">error</code>, and zero search queries are persisted), and CSP/security headers.{" "}
+            <a
+              href="https://www.coingecko.com/en/api"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[#4F5BFF] underline underline-offset-2 hover:text-[#3E4AE8]"
+            >
+              Data by CoinGecko API
+            </a>
+            .
           </p>
         </section>
       </main>

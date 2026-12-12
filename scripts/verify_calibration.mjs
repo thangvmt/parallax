@@ -24,6 +24,11 @@ export function sha256File(absPath) {
   return createHash("sha256").update(fs.readFileSync(absPath)).digest("hex");
 }
 
+export function sha256PlanFile(absPath) {
+  const normalized = fs.readFileSync(absPath, "utf8").replace(/\r\n/g, "\n");
+  return sha256Text(normalized);
+}
+
 function round1(val) {
   return Math.round(val * 10) / 10;
 }
@@ -352,6 +357,52 @@ function computeSizeGateConfusion(swapEvents, c0VolExLeaderByEventId, forensics,
   };
 }
 
+function computeFlat35Baseline(swapEvents, modeledByEventId, horizonSec = 30, sizeUsd = 100) {
+  let pairedCount = 0;
+  let modelAbsErr = 0;
+  let flat35AbsErr = 0;
+  let modelCovered = 0;
+  let flat35Covered = 0;
+  let aboveFloorCount = 0;
+  let aboveFloorCoveredCount = 0;
+
+  for (const ev of swapEvents) {
+    const modeled = modeledByEventId.get(ev.signature);
+    const modeledBps = modeled?.dragBpsBySec?.[horizonSec];
+    if (typeof modeledBps !== "number" || !Number.isFinite(modeledBps)) continue;
+    const q = Array.isArray(ev.quotes)
+      ? ev.quotes.find((item) => item.horizonSec === horizonSec && item.sizeUsd === sizeUsd)
+      : null;
+    if (!q || q.status !== "ok" || typeof q.realizedDragBps !== "number" || !Number.isFinite(q.realizedDragBps)) {
+      continue;
+    }
+
+    const realizedBps = q.realizedDragBps;
+    pairedCount += 1;
+    modelAbsErr += Math.abs(realizedBps - modeledBps);
+    flat35AbsErr += Math.abs(realizedBps - 35);
+    if (realizedBps <= modeledBps) modelCovered += 1;
+    if (realizedBps <= 35) flat35Covered += 1;
+    if (modeledBps > 35) {
+      aboveFloorCount += 1;
+      if (realizedBps <= modeledBps) aboveFloorCoveredCount += 1;
+    }
+  }
+
+  return {
+    horizonSec,
+    sizeUsd,
+    pairedCount,
+    modelMaeBps: pairedCount > 0 ? round1(modelAbsErr / pairedCount) : null,
+    flat35MaeBps: pairedCount > 0 ? round1(flat35AbsErr / pairedCount) : null,
+    modelCoverage: pairedCount > 0 ? round4(modelCovered / pairedCount) : null,
+    flat35Coverage: pairedCount > 0 ? round4(flat35Covered / pairedCount) : null,
+    aboveFloorCount,
+    aboveFloorCoveredCount,
+    note: "Post-hoc, same sample, not pre-registered",
+  };
+}
+
 export function analyzeCalibration({
   rawLines,
   ohlcvByPool,
@@ -579,6 +630,9 @@ export function analyzeCalibration({
         [25, 1000]
       ),
     },
+    supplemental: {
+      flat35Baseline30s100: computeFlat35Baseline(alignedEvents, modeledByEventId, 30, 100),
+    },
   };
 }
 
@@ -616,7 +670,7 @@ async function main() {
   if (!fs.existsSync(opts.input)) throw new Error(`Missing raw JSONL file: ${opts.input}`);
   if (!fs.existsSync(opts.ohlcv)) throw new Error(`Missing OHLCV JSON file: ${opts.ohlcv}`);
 
-  const planSha256 = sha256File(opts.plan);
+  const planSha256 = sha256PlanFile(opts.plan);
   const manifest = JSON.parse(fs.readFileSync(opts.manifest, "utf8"));
   const rawLines = fs.readFileSync(opts.input, "utf8").split(/\r?\n/);
   const ohlcvRaw = JSON.parse(fs.readFileSync(opts.ohlcv, "utf8"));

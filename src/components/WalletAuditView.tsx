@@ -48,6 +48,7 @@ import {
   formatTicker,
   formatTokenPriceUsd,
   isBase58String,
+  resolveInitialWalletAuditControls,
   resolvePresetSideStats,
   summarizePoolFlowBuckets,
   summarizeUniqueTradeReplays,
@@ -61,6 +62,8 @@ import {
 
 interface WalletAuditViewProps {
   audit: WalletAuditResult;
+  initialCopySizeUsd?: number;
+  initialDelaySec?: LatencyPresetSeconds;
   demoMode: boolean;
   isSnapshot?: boolean;
   onRefreshLive?: () => void;
@@ -258,6 +261,8 @@ function getKnownExecutionOperator(address: string): {
 
 export function WalletAuditView({
   audit,
+  initialCopySizeUsd,
+  initialDelaySec,
   demoMode,
   isSnapshot = false,
   onRefreshLive,
@@ -271,9 +276,15 @@ export function WalletAuditView({
   onToggleCompare,
   onOpenCompare,
 }: WalletAuditViewProps) {
+  const initialControls = resolveInitialWalletAuditControls({
+    copySizeUsd: initialCopySizeUsd,
+    delaySec: initialDelaySec,
+  });
   const [selectedDelaySec, setSelectedDelaySec] =
-    useState<LatencyPresetSeconds>(30);
-  const [copySizeUsd, setCopySizeUsd] = useState<number>(1000);
+    useState<LatencyPresetSeconds>(initialControls.delaySec);
+  const [copySizeUsd, setCopySizeUsd] = useState<number>(
+    initialControls.copySizeUsd
+  );
   const [sideFilter, setSideFilter] = useState<"all" | "buy" | "sell">("all");
   const [showAllRawLegs, setShowAllRawLegs] = useState(false);
   const [showFlowProvenance, setShowFlowProvenance] = useState(false);
@@ -823,7 +834,7 @@ export function WalletAuditView({
       return "No modeled swaps in the recent window. Historical lifetime PnL is preserved below without inventing a live score.";
     }
     if (copyCapacity.status === "exceeds" && safeCopySizeUsd !== null) {
-      return `Sample-based size limit: ${formatSafeSizeApprox(safeCopySizeUsd)}/order; $${copySizeUsd.toLocaleString("en-US")} is ${(typeof copyCapacity.shareOf1mVolPct === "number" ? copyCapacity.shareOf1mVolPct / 100 : 1).toFixed(1)}x this pool's typical 1-minute volume.`;
+      return `Wallet-level cap: ${formatSafeSizeApprox(safeCopySizeUsd)}/order (10% of this wallet's median sampled 1m flow across pools); $${copySizeUsd.toLocaleString("en-US")} is ${(typeof copyCapacity.shareOf1mVolPct === "number" ? copyCapacity.shareOf1mVolPct / 100 : 1).toFixed(1)}x that median flow.`;
     }
     if (audit.cadence.isHighEntryDrag) {
       return "Recent entries moved 5%+ adversely within 30 seconds, eroding copy follower fills.";
@@ -832,10 +843,10 @@ export function WalletAuditView({
       return "Recent sample is too narrow or has fewer than 2 modeled buys to confirm repeatable cadence.";
     }
     if (audit.transfers.inboundFundedSymbols.length > 0) {
-      return `Prior inbound transfers matched sold tokens (${audit.transfers.inboundFundedSymbols.slice(0, 2).join(", ")}); verify token origin before following.`;
+      return `Prior inbound transfers matched sold tokens (${audit.transfers.inboundFundedSymbols.slice(0, 3).join(", ")}); verify token origin before following.`;
     }
     if (audit.verdictTone === "green" && safeCopySizeUsd !== null) {
-      return `Human cadence verified; sample-based size limit: ${formatSafeSizeApprox(safeCopySizeUsd)}/order (10% of sampled 1m pool flow).`;
+      return `Human cadence verified; wallet-level cap ${formatSafeSizeApprox(safeCopySizeUsd)}/order (10% of this wallet's median sampled 1m flow across pools).`;
     }
     return "Caution signals appeared in recent swaps. Review the four forensic checks below before following.";
   })();
@@ -1767,7 +1778,7 @@ export function WalletAuditView({
               {safeCopySizeUsd !== null ? (
                 <div className="w-full flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold text-slate-500">
                   <span>
-                    Est. Max Order (10% of sampled median 1m flow):{" "}
+                    Wallet-Level Max Order (10% of median sampled 1m flow across pools):{" "}
                     <strong className="font-mono text-[#111526]">
                       {safeCopySizeUsd >= 10
                         ? `${formatSafeSizeApprox(safeCopySizeUsd)}/order`
@@ -1791,7 +1802,7 @@ export function WalletAuditView({
               ) : poolFlow.medianCandleVolumeUsd === 0 && poolFlow.sampleCount > 0 ? (
                 <div className="w-full flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold text-rose-700">
                   <span>
-                    Est. Max Order (10% of sampled median 1m flow):{" "}
+                    Wallet-Level Max Order (10% of median sampled 1m flow across pools):{" "}
                     <strong className="font-mono">$0/order</strong> (no external 1m pool flow)
                   </span>
                   <button
@@ -1913,6 +1924,18 @@ export function WalletAuditView({
         {checkCards.map(({ title, item }) => {
           const meta = checkStatusStyle(item.status);
           const StatusIcon = meta.Icon;
+          const isCadenceFundingCard =
+            title.startsWith("3.") &&
+            audit.transfers.inboundFundedSymbols.length > 0;
+          const displayHeadline =
+            isCadenceFundingCard &&
+            item.headline.startsWith("Inbound transfers matched sold tokens (")
+              ? `Inbound transfers matched sold tokens (${audit.transfers.inboundFundedSymbols.slice(0, 3).join(", ")})`
+              : item.headline;
+          const isPreE1SnapshotGzet =
+            isCadenceFundingCard &&
+            isSnapshot &&
+            audit.walletAddress === "GZetT3iRmhuzuT1gkSk69MXMe8hRJZJGz1PPdKW1J2vq";
           return (
             <div
               key={title}
@@ -1930,11 +1953,16 @@ export function WalletAuditView({
                 </span>
               </div>
               <div className="text-sm font-extrabold text-[#111526]">
-                {item.headline}
+                {displayHeadline}
               </div>
               <p className="text-xs text-[#5C647D] leading-relaxed">
                 {normalizeSwapDetailCopy(item.detail)}
               </p>
+              {isPreE1SnapshotGzet ? (
+                <p className="text-[11px] text-amber-800/90 leading-relaxed border-t border-amber-200/70 pt-1.5">
+                  Dec 6 snapshot predates same-transaction filtering. ZEC and ANT show cross-pool buys and sells in the same transaction. Only a sell is visible for TTWO in this sample.
+                </p>
+              ) : null}
             </div>
           );
         })}
@@ -2436,6 +2464,23 @@ export function WalletAuditView({
                       : "-"}
                   </span>
                 </div>
+                {replaySummary.worst && replaySummary.worst.dragBps >= 2500 ? (
+                  <p className="mt-1.5 text-[11px] text-rose-800 leading-snug">
+                    At {activePreset.label}, the worst{" "}
+                    {formatTicker(replaySummary.worst.tokenSymbol)}{" "}
+                    {replaySummary.uniqueReplays.find(
+                      (r) =>
+                        r.tokenSymbol === replaySummary.worst?.tokenSymbol &&
+                        r.dragBpsBySec[selectedDelaySec] ===
+                          replaySummary.worst?.dragBps
+                    )?.kind ?? "trade"}{" "}
+                    hit the model&apos;s 25% drag cap. Median modeled drag was{" "}
+                    {replaySummary.medianDragBps !== null
+                      ? `${(replaySummary.medianDragBps / 100).toFixed(2)}%`
+                      : "N/A"}{" "}
+                    across {replaySummary.measuredCount} swaps.
+                  </p>
+                ) : null}
               </div>
             </div>
           </div>

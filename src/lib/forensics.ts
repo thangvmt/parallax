@@ -4414,9 +4414,9 @@ export function simulateWalletCopyLatency(params: {
       : inboundFundedSymbols.length > 0
         ? {
             status: "warn",
-            headline: `Inbound transfers matched sold tokens (${inboundFundedSymbols.slice(0, 2).join(", ")})`,
+            headline: `Inbound transfers matched sold tokens (${inboundFundedSymbols.slice(0, 3).join(", ")})`,
             detail:
-              "Some sold tokens arrived via wallet transfers prior to recent sells instead of clean DEX buys.",
+              "Some sold tokens arrived via wallet transfers prior to recent sells rather than clean standalone DEX buys; verify token origin before following.",
           }
         : isSmallRecentSample
           ? {
@@ -5470,4 +5470,24 @@ export function computeTickDelayReplay(params: {
     targetTxFound,
     horizons,
   };
+}
+
+const VALID_AUDIT_DELAY_PRESETS: readonly LatencyPresetSeconds[] = [10, 30, 60, 180];
+const VALID_AUDIT_COPY_SIZES: readonly number[] = [25, 500, 1000, 5000];
+
+export function resolveInitialWalletAuditControls(opts?: {
+  copySizeUsd?: number;
+  delaySec?: LatencyPresetSeconds;
+}): { copySizeUsd: number; delaySec: LatencyPresetSeconds } {
+  const delaySec =
+    opts?.delaySec !== undefined &&
+    VALID_AUDIT_DELAY_PRESETS.includes(opts.delaySec)
+      ? opts.delaySec
+      : 30;
+  const copySizeUsd =
+    typeof opts?.copySizeUsd === "number" &&
+    VALID_AUDIT_COPY_SIZES.includes(opts.copySizeUsd)
+      ? opts.copySizeUsd
+      : 1000;
+  return { copySizeUsd, delaySec };
 }

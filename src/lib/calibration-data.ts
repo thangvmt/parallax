@@ -39,6 +39,19 @@ export interface CalibrationConfusion {
   accuracy: number | null;
 }
 
+export interface CalibrationFlat35Baseline {
+  horizonSec: number;
+  sizeUsd: number;
+  pairedCount: number;
+  modelMaeBps: number | null;
+  flat35MaeBps: number | null;
+  modelCoverage: number | null;
+  flat35Coverage: number | null;
+  aboveFloorCount: number;
+  aboveFloorCoveredCount: number;
+  note: string;
+}
+
 export interface EmpiricalCalibrationReport {
   version: string;
   generatedAt: string;
@@ -95,6 +108,9 @@ export interface EmpiricalCalibrationReport {
     usd1000At30s: CalibrationConfusion;
     usd25At30s: CalibrationConfusion;
     combined25And1000At30s: CalibrationConfusion;
+  };
+  supplemental?: {
+    flat35Baseline30s100: CalibrationFlat35Baseline;
   };
 }
 

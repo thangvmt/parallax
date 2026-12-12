@@ -46,6 +46,10 @@ export function EmpiricalCheckCard({
   const s1000 = report.primary.horizon30s_1000usd;
   const gate1000 = report.sizeGateConfusion.usd1000At30s;
   const gate25 = report.sizeGateConfusion.usd25At30s;
+  const flat35 = report.supplemental?.flat35Baseline30s100 ?? null;
+  const flat35Line = flat35
+    ? `$${flat35.sizeUsd} · +${flat35.horizonSec}s · ${flat35.pairedCount} paired Jupiter quotes. Model vs flat 35 bps: MAE ${flat35.modelMaeBps !== null ? flat35.modelMaeBps.toFixed(1) : "N/A"} vs ${flat35.flat35MaeBps !== null ? flat35.flat35MaeBps.toFixed(1) : "N/A"} bps, coverage ${fmtPct(flat35.modelCoverage)} vs ${fmtPct(flat35.flat35Coverage)} (in-sample average error; post-hoc, same sample, not pre-registered). Calm-minute median sits at the 35 bps fee floor; the model ignores order size.`
+    : null;
   const planShort = report.chain.planSha256.slice(0, 8);
   const headShort = report.chain.headHash.slice(0, 8);
 
@@ -169,6 +173,11 @@ export function EmpiricalCheckCard({
             </span>
           </div>
         </div>
+        {flat35Line ? (
+          <p className="text-[11px] text-slate-600 leading-relaxed">
+            {flat35Line}
+          </p>
+        ) : null}
       </section>
     );
   }
@@ -275,6 +284,11 @@ export function EmpiricalCheckCard({
           </tbody>
         </table>
       </div>
+      {flat35Line ? (
+        <p className="text-[11px] text-slate-600 leading-relaxed">
+          {flat35Line}
+        </p>
+      ) : null}
 
       {/* 10% Pool-Flow Guard Confusion Matrix + Exclusions */}
       <div className="grid gap-4 lg:grid-cols-2">

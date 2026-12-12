@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-12T16:04:57.904Z",
+  "generatedAt": "2026-12-12T17:05:12.695Z",
   "qualification": "full",
   "label": "Empirical Mainnet Check",
   "gates": {
@@ -430,6 +430,20 @@
       "precision": 0.2781,
       "recall": 0.875,
       "accuracy": 0.4041
+    }
+  },
+  "supplemental": {
+    "flat35Baseline30s100": {
+      "horizonSec": 30,
+      "sizeUsd": 100,
+      "pairedCount": 100,
+      "modelMaeBps": 76.9,
+      "flat35MaeBps": 144,
+      "modelCoverage": 0.88,
+      "flat35Coverage": 0.74,
+      "aboveFloorCount": 46,
+      "aboveFloorCoveredCount": 39,
+      "note": "Post-hoc, same sample, not pre-registered"
     }
   }
 }
