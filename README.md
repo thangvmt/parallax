@@ -13,7 +13,7 @@
 | **#3 Trap** | `AgmLJB...zN51` | **12/100** · `Shared Relayer` | **-1.57%** (`0/8 exact`) | Shared FOMO app relayer across `10/30` pools (`2.11M+` in-pool swaps; `7.26M` lifetime) |
 
 - **Live App:** https://parallax.tatthang.io · **Methodology:** https://parallax.tatthang.io/method
-- **Demo Video (1:50):** [Watch Live Demo on YouTube](https://youtu.be/KpTgMW0C6DQ)
+- **Demo Video (1:42):** [Watch Live Demo on YouTube](https://youtu.be/h0MsUBJnQyo)
 
 Verify all numbers locally from the pinned processed snapshots (`0` CoinGecko calls, `0` unexplained drift):
 
